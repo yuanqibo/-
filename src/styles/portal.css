@@ -2684,9 +2684,9 @@ button.asset-code-rule-field-name {
 
 .asset-label-template-ticket.is-access {
   overflow: hidden;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
-  color: #111111;
+  color: #000000;
 }
 
 .access-template-preview-content {
@@ -2700,7 +2700,7 @@ button.asset-code-rule-field-name {
   gap: var(--access-gap);
   place-content: start;
   padding: 0.4mm 0.3mm;
-  color: #111111;
+  color: #000000;
 }
 
 .access-template-preview-qr {
@@ -2711,7 +2711,7 @@ button.asset-code-rule-field-name {
   display: grid;
   place-items: center;
   padding: 0.8mm;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
 }
 
@@ -2729,7 +2729,7 @@ button.asset-code-rule-field-name {
   display: flex;
   align-items: center;
   padding: 0 2mm;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
   font-family: Arial, "Microsoft YaHei", sans-serif;
   font-size: 4mm;
@@ -2753,7 +2753,7 @@ button.asset-code-rule-field-name {
   align-items: center;
   justify-content: center;
   padding: 0 2mm;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
   font-family: Arial, "Microsoft YaHei", sans-serif;
   font-size: 3.3mm;
@@ -3139,10 +3139,10 @@ button.asset-code-rule-field-name {
   place-content: start;
   padding: 0.4mm 0.3mm;
   background: #ffffff;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2);
-  color: #111111;
+  color: #000000;
   transform: translate(var(--label-offset-x, 0mm), var(--label-offset-y, 0mm)) scale(var(--label-content-scale, 1));
   transform-origin: center;
 }
@@ -3156,7 +3156,7 @@ button.asset-code-rule-field-name {
   display: grid;
   place-items: center;
   padding: 0.8mm;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
 }
 
@@ -3174,7 +3174,7 @@ button.asset-code-rule-field-name {
   display: flex;
   align-items: center;
   padding: 0 2mm;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
   font-family: Arial, "Microsoft YaHei", sans-serif;
   font-size: 4mm;
@@ -3198,7 +3198,7 @@ button.asset-code-rule-field-name {
   align-items: center;
   justify-content: center;
   padding: 0 2mm;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
   font-family: Arial, "Microsoft YaHei", sans-serif;
   font-size: 3.3mm;
@@ -14257,7 +14257,7 @@ body.is-resizing-column * {
 .is-access-template {
   position: relative;
   box-sizing: border-box;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
 }
 
@@ -14273,7 +14273,7 @@ body.is-resizing-column * {
   gap: var(--access-gap);
   place-content: start;
   padding: 0.4mm 0.3mm;
-  color: #111111;
+  color: #000000;
   transform: translate(var(--label-offset-x), var(--label-offset-y)) scale(var(--label-content-scale));
   transform-origin: top left;
 }
@@ -14287,7 +14287,7 @@ body.is-resizing-column * {
   display: grid;
   place-items: center;
   padding: 0.8mm;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
 }
 
@@ -14305,7 +14305,7 @@ body.is-resizing-column * {
   display: flex;
   align-items: center;
   padding: 0 2mm;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
   font-family: Arial, "Microsoft YaHei", sans-serif;
   font-size: 4mm;
@@ -14329,7 +14329,7 @@ body.is-resizing-column * {
   align-items: center;
   justify-content: center;
   padding: 0 2mm;
-  border: 0.4mm solid #111111;
+  border: 0.4mm solid #000000;
   border-radius: 1.6mm;
   font-family: Arial, "Microsoft YaHei", sans-serif;
   font-size: 3.3mm;
@@ -14368,7 +14368,7 @@ body.is-resizing-column * {
   height: 34mm;
   overflow: visible;
   background: #ffffff;
-  color: #111111;
+  color: #000000;
   font-family: Arial, "Microsoft YaHei", "PingFang SC", sans-serif;
   text-rendering: geometricPrecision;
 }
@@ -14376,7 +14376,7 @@ body.is-resizing-column * {
 .access-template-svg-code,
 .access-template-svg-name,
 .access-template-svg-owner {
-  fill: #111111;
+  fill: #000000;
   font-family: Arial, "Microsoft YaHei", "PingFang SC", sans-serif;
   font-weight: 500;
   line-height: 1;
