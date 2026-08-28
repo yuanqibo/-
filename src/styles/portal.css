@@ -14349,7 +14349,7 @@ body.is-resizing-column * {
 
 .access-template-svg-print-content {
   position: absolute;
-  left: 4mm;
+  left: 5mm;
   top: 3mm;
   right: auto;
   bottom: auto;
