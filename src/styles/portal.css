@@ -14349,10 +14349,10 @@ body.is-resizing-column * {
 
 .access-template-svg-print-content {
   position: absolute;
-  left: 5mm;
-  right: 5mm;
-  top: 3mm;
-  bottom: 3mm;
+  left: 4mm;
+  right: 4mm;
+  top: 2.32mm;
+  bottom: 2.32mm;
   box-sizing: border-box;
   display: block;
   margin: 0;
@@ -14362,8 +14362,8 @@ body.is-resizing-column * {
 
 .access-template-svg-print {
   display: block;
-  width: 50mm;
-  height: 34mm;
+  width: 52mm;
+  height: 35.36mm;
   overflow: visible;
   background: #ffffff;
   color: #111111;
