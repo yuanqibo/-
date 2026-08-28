@@ -14341,18 +14341,22 @@ body.is-resizing-column * {
 /* Access labels use the supplied artwork's geometry, but render the live print
    frame directly so all four cells stay sharp and inside the printable area. */
 .is-access-template {
-  display: grid;
-  place-items: center;
+  position: relative;
+  display: block;
   border: 0;
   border-radius: 0;
 }
 
 .access-template-svg-print-content {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   width: 50mm;
   height: 34mm;
   box-sizing: border-box;
   display: block;
   margin: 0;
+  transform: translate(-50%, -50%);
   overflow: hidden;
   background: #ffffff;
 }
