@@ -14348,18 +14348,18 @@ body.is-resizing-column * {
 }
 
 .access-template-svg-print-content {
-  width: 54mm;
+  width: 50mm;
   height: 34mm;
   box-sizing: border-box;
   display: block;
-  margin: 0 1mm 0 5mm;
+  margin: 0;
   overflow: hidden;
   background: #ffffff;
 }
 
 .access-template-svg-print {
   display: block;
-  width: 54mm;
+  width: 50mm;
   height: 34mm;
   overflow: visible;
   background: #ffffff;
