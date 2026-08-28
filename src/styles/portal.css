@@ -16383,6 +16383,14 @@ td .asset-code-text {
   html,
   body,
   body.printing-asset-labels {
+    width: 60mm !important;
+    height: 40mm !important;
+    min-width: 60mm !important;
+    min-height: 40mm !important;
+    max-width: 60mm !important;
+    max-height: 40mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
     background: #ffffff !important;
     background-image: none !important;
   }
@@ -16474,11 +16482,23 @@ td .asset-code-text {
     box-shadow: none !important;
   }
 
+  body.printing-asset-labels .asset-label-print-workspace,
+  body.printing-asset-labels .asset-label-print-area,
+  body.printing-asset-labels .asset-label-sheet {
+    width: 60mm !important;
+    height: 40mm !important;
+    min-width: 60mm !important;
+    min-height: 40mm !important;
+    max-width: 60mm !important;
+    max-height: 40mm !important;
+  }
+
   body.printing-asset-labels .asset-label-sheet {
     display: grid !important;
     grid-template-columns: repeat(var(--label-columns), var(--label-width));
     gap: var(--label-row-gap) var(--label-column-gap);
-    width: max-content !important;
+    width: 60mm !important;
+    height: 40mm !important;
     min-height: 0 !important;
     padding: 0 !important;
     border: 0 !important;
@@ -16500,6 +16520,9 @@ td .asset-code-text {
   }
 
   body.printing-asset-labels .asset-print-label {
+    width: 60mm !important;
+    height: 40mm !important;
+    margin: 0 !important;
     border: 0 !important;
     border-radius: 0 !important;
     box-shadow: none !important;
