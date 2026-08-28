@@ -14355,7 +14355,7 @@ body.is-resizing-column * {
   bottom: auto;
   box-sizing: border-box;
   display: block;
-  width: 50mm;
+  width: 52mm;
   height: 34mm;
   margin: 0;
   overflow: hidden;
@@ -14364,7 +14364,7 @@ body.is-resizing-column * {
 
 .access-template-svg-print {
   display: block;
-  width: 50mm;
+  width: 52mm;
   height: 34mm;
   overflow: visible;
   background: #ffffff;
