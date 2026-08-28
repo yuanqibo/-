@@ -14341,7 +14341,6 @@ body.is-resizing-column * {
 /* Access labels use the supplied artwork's geometry, but render the live print
    frame directly so all four cells stay sharp and inside the printable area. */
 .is-access-template {
-  --access-gap: 0.8mm;
   display: grid;
   place-items: center;
   border: 0;
@@ -14349,106 +14348,42 @@ body.is-resizing-column * {
 }
 
 .access-template-svg-print-content {
-  width: 58.4mm;
-  height: 38.4mm;
+  width: 56mm;
+  height: 36mm;
   box-sizing: border-box;
-  display: grid;
-  place-items: stretch;
+  display: block;
   margin: auto;
   overflow: hidden;
-  border: 0.4mm solid #111111;
-  border-radius: 0;
   background: #ffffff;
 }
 
-.access-template-svg-art {
-  display: none;
-}
-
-.access-template-svg-overlay {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
+.access-template-svg-print {
   display: block;
-  padding: 0;
+  width: 56mm;
+  height: 36mm;
+  overflow: visible;
+  background: #ffffff;
   color: #111111;
   font-family: Arial, "Microsoft YaHei", "PingFang SC", sans-serif;
+  text-rendering: geometricPrecision;
 }
 
-.access-template-svg-qr,
 .access-template-svg-code,
 .access-template-svg-name,
 .access-template-svg-owner {
-  box-sizing: border-box;
-  overflow: hidden;
-  background: #ffffff;
-}
-
-.access-template-svg-qr {
-  position: absolute;
-  top: var(--access-gap);
-  left: var(--access-gap);
-  width: 17.2mm;
-  height: calc(10.8mm + var(--access-gap) + 10.8mm);
-  display: grid;
-  place-items: center;
-  padding: 0.5mm;
-  border: 0.4mm solid #111111;
-  border-radius: 0;
-}
-
-.access-template-svg-qr .asset-label-qr {
-  width: 15.8mm;
-  height: 15.8mm;
-}
-
-.access-template-svg-code,
-.access-template-svg-name {
-  position: absolute;
-  left: calc(var(--access-gap) + 17.2mm + var(--access-gap));
-  right: var(--access-gap);
-  width: auto;
-  height: 10.8mm;
-  display: flex;
-  align-items: center;
-  padding: 0 1.5mm;
-  border: 0.4mm solid #111111;
-  border-radius: 0;
-  font-size: 4mm;
+  fill: #111111;
+  font-family: Arial, "Microsoft YaHei", "PingFang SC", sans-serif;
   font-weight: 500;
   line-height: 1;
-  text-overflow: clip;
-  white-space: nowrap;
+  white-space: pre;
 }
 
-.access-template-svg-code {
-  top: var(--access-gap);
-}
-
-.access-template-svg-name {
-  top: calc(var(--access-gap) + 10.8mm + var(--access-gap));
-  font-size: 3.8mm;
-}
-
-.access-template-svg-owner {
-  position: absolute;
-  top: calc(var(--access-gap) + 10.8mm + var(--access-gap) + 10.8mm + var(--access-gap));
-  right: var(--access-gap);
-  bottom: var(--access-gap);
-  left: var(--access-gap);
-  width: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 1.5mm;
-  border: 0.4mm solid #111111;
-  border-radius: 0;
-  font-size: 3.3mm;
-  line-height: 1;
-  text-align: center;
-  text-overflow: clip;
-  white-space: nowrap;
+/* Kept only for the editable template preview; the print surface is the
+   single SVG above so no CSS borders can overlap or be rasterized differently. */
+.access-template-svg-overlay {
+  width: 100%;
+  height: 100%;
+  display: none;
 }
 
 .asset-label-main {

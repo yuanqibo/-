@@ -39,8 +39,6 @@ const props = defineProps<{
   customTemplates: Array<Record<string, unknown>>
 }>()
 
-const accessTemplateUrl = '/assets/asset-code-template.svg'
-
 const emit = defineEmits<{
   print: [options: Pick<LabelSettings, 'labelWidth' | 'labelHeight' | 'columns' | 'rows' | 'columnGap' | 'rowGap'>]
 }>()
@@ -281,13 +279,27 @@ const templateRows = (entry: LabelEntry, count: number): LabelRow[] => {
               </template>
               <template v-else-if="baseTemplateKey === 'access'">
                 <div class="access-template-svg-print-content">
-                  <img class="access-template-svg-art" :src="accessTemplateUrl" alt="">
-                  <div class="access-template-svg-overlay">
-                    <div class="access-template-svg-qr"><svg class="asset-label-qr" :viewBox="entry.accessQr.viewBox" role="img" :aria-label="entry.accessQr.label"><rect width="100%" height="100%" fill="#fff"/><path :d="entry.accessQr.path" fill="#000"/></svg></div>
-                    <strong class="access-template-svg-code" :style="{ fontSize: `${accessFontSize(displayAssetCode(entry.asset), 4, 35.1, 2.4)}mm` }">{{ displayAssetCode(entry.asset) }}</strong>
-                    <strong class="access-template-svg-name" :style="{ fontSize: `${accessFontSize(entry.asset.name || '-', 3.8, 35.1, 1.4)}mm` }">{{ entry.asset.name || '-' }}</strong>
-                    <span class="access-template-svg-owner" :style="{ fontSize: `${accessFontSize(normalizedSettings.ownershipText || '', 3.3, 53.8, 2)}mm` }">{{ normalizedSettings.ownershipText }}</span>
-                  </div>
+                  <svg class="access-template-svg-print" viewBox="0 0 560 360" role="img" aria-label="Access资产标签" shape-rendering="crispEdges">
+                    <rect x="0" y="0" width="560" height="360" fill="#111111"/>
+                    <rect x="4" y="4" width="552" height="352" fill="#ffffff"/>
+
+                    <rect x="12" y="12" width="165" height="208" fill="#111111"/>
+                    <rect x="16" y="16" width="157" height="200" fill="#ffffff"/>
+                    <rect x="185" y="12" width="363" height="100" fill="#111111"/>
+                    <rect x="189" y="16" width="355" height="92" fill="#ffffff"/>
+                    <rect x="185" y="120" width="363" height="100" fill="#111111"/>
+                    <rect x="189" y="124" width="355" height="92" fill="#ffffff"/>
+                    <rect x="12" y="228" width="536" height="120" fill="#111111"/>
+                    <rect x="16" y="232" width="528" height="112" fill="#ffffff"/>
+
+                    <svg x="22" y="43" width="145" height="145" :viewBox="entry.accessQr.viewBox" preserveAspectRatio="none" role="img" :aria-label="entry.accessQr.label" shape-rendering="crispEdges">
+                      <rect width="100%" height="100%" fill="#ffffff"/>
+                      <path :d="entry.accessQr.path" fill="#000000"/>
+                    </svg>
+                    <text class="access-template-svg-code" x="201" y="62" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(displayAssetCode(entry.asset), 4, 33.5, 2.4) * 10">{{ displayAssetCode(entry.asset) }}</text>
+                    <text class="access-template-svg-name" x="201" y="170" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(entry.asset.name || '-', 3.8, 33.5, 1.4) * 10">{{ entry.asset.name || '-' }}</text>
+                    <text class="access-template-svg-owner" x="280" y="288" text-anchor="middle" dominant-baseline="middle" :font-size="accessFontSize(normalizedSettings.ownershipText || '', 3.3, 50.8, 2) * 10">{{ normalizedSettings.ownershipText }}</text>
+                  </svg>
                 </div>
               </template>
               <div v-else class="asset-label-content">
