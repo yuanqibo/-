@@ -184,6 +184,12 @@ const accessFontSize = (value: string, baseMm: number, widthMm: number, minMm: n
   const safeWidthMm = Math.max(1, widthMm - 0.8)
   return Math.round(Math.max(minMm, Math.min(baseMm, baseMm * safeWidthMm / estimatedWidthMm)) * 100) / 100
 }
+const accessQrViewBox = (viewBox: string): string => {
+  const values = viewBox.split(/\s+/).map(Number)
+  if (values.length !== 4 || values.some((value) => !Number.isFinite(value))) return viewBox
+  const [, , width, height] = values
+  return `2 2 ${Math.max(1, width - 4)} ${Math.max(1, height - 4)}`
+}
 const rowsFor = (asset: AssetRecord, settings: LabelSettings): LabelRow[] => [
   ...settings.fields.map((key, index) => ({ label: fieldLabels[key] || key, value: fieldValue(asset, key), fontSize: rowFontSize(settings, index) })),
   ...customFields(settings.customFields).map((field, index) => ({ label: field.label, value: customValue(asset, field.source), fontSize: rowFontSize(settings, settings.fields.length + index) }))
@@ -292,7 +298,7 @@ const templateRows = (entry: LabelEntry, count: number): LabelRow[] => {
                     <rect x="12" y="208" width="516" height="120" fill="#000000"/>
                     <rect x="16" y="212" width="508" height="112" fill="#ffffff"/>
 
-                    <svg x="16" y="30" width="151" height="151" :viewBox="entry.accessQr.viewBox" preserveAspectRatio="none" role="img" :aria-label="entry.accessQr.label" shape-rendering="crispEdges">
+                    <svg x="20" y="34" width="143" height="143" :viewBox="accessQrViewBox(entry.accessQr.viewBox)" preserveAspectRatio="none" role="img" :aria-label="entry.accessQr.label" shape-rendering="crispEdges">
                       <rect width="100%" height="100%" fill="#ffffff"/>
                       <path :d="entry.accessQr.path" fill="#000000"/>
                     </svg>

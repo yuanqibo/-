@@ -14352,7 +14352,7 @@ body.is-resizing-column * {
   height: 34mm;
   box-sizing: border-box;
   display: block;
-  margin: auto;
+  margin: 0 1mm 0 5mm;
   overflow: hidden;
   background: #ffffff;
 }
