@@ -302,9 +302,9 @@ const templateRows = (entry: LabelEntry, count: number): LabelRow[] => {
                       <rect width="100%" height="100%" fill="#ffffff"/>
                       <path :d="entry.accessQr.path" fill="#000000"/>
                     </svg>
-                    <text class="access-template-svg-code" x="195" y="57" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(displayAssetCode(entry.asset), 4, 29.5, 2.4) * 10">{{ displayAssetCode(entry.asset) }}</text>
-                    <text class="access-template-svg-name" x="195" y="155" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(entry.asset.name || '-', 3.8, 29.5, 1.4) * 10">{{ entry.asset.name || '-' }}</text>
-                    <text class="access-template-svg-owner" x="250" y="268" text-anchor="middle" dominant-baseline="middle" :font-size="accessFontSize(normalizedSettings.ownershipText || '', 3.3, 46.5, 2) * 10">{{ normalizedSettings.ownershipText }}</text>
+                    <text class="access-template-svg-code" x="195" y="57" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(displayAssetCode(entry.asset), 4, 27.5, 2.4) * 10">{{ displayAssetCode(entry.asset) }}</text>
+                    <text class="access-template-svg-name" x="195" y="155" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(entry.asset.name || '-', 3.8, 27.5, 1.4) * 10">{{ entry.asset.name || '-' }}</text>
+                    <text class="access-template-svg-owner" x="250" y="268" text-anchor="middle" dominant-baseline="middle" :font-size="accessFontSize(normalizedSettings.ownershipText || '', 3.3, 43.8, 2) * 10">{{ normalizedSettings.ownershipText }}</text>
                   </svg>
                 </div>
               </template>
