@@ -14349,14 +14349,13 @@ body.is-resizing-column * {
 
 .access-template-svg-print-content {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 50mm;
-  height: 34mm;
+  left: 5mm;
+  right: 5mm;
+  top: 3mm;
+  bottom: 3mm;
   box-sizing: border-box;
   display: block;
   margin: 0;
-  transform: translate(-50%, -50%);
   overflow: hidden;
   background: #ffffff;
 }
