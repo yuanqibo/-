@@ -285,26 +285,26 @@ const templateRows = (entry: LabelEntry, count: number): LabelRow[] => {
               </template>
               <template v-else-if="baseTemplateKey === 'access'">
                 <div class="access-template-svg-print-content">
-                  <svg class="access-template-svg-print" viewBox="0 0 540 340" role="img" aria-label="Access资产标签" shape-rendering="crispEdges">
-                    <rect x="0" y="0" width="540" height="340" fill="#000000"/>
-                    <rect x="4" y="4" width="532" height="332" fill="#ffffff"/>
+                  <svg class="access-template-svg-print" viewBox="0 0 530 340" role="img" aria-label="Access资产标签" shape-rendering="crispEdges">
+                    <rect x="0" y="0" width="530" height="340" fill="#000000"/>
+                    <rect x="4" y="4" width="522" height="332" fill="#ffffff"/>
 
                     <rect x="12" y="12" width="159" height="188" fill="#000000"/>
                     <rect x="16" y="16" width="151" height="180" fill="#ffffff"/>
-                    <rect x="179" y="12" width="349" height="90" fill="#000000"/>
-                    <rect x="183" y="16" width="341" height="82" fill="#ffffff"/>
-                    <rect x="179" y="110" width="349" height="90" fill="#000000"/>
-                    <rect x="183" y="114" width="341" height="82" fill="#ffffff"/>
-                    <rect x="12" y="208" width="516" height="120" fill="#000000"/>
-                    <rect x="16" y="212" width="508" height="112" fill="#ffffff"/>
+                    <rect x="179" y="12" width="339" height="90" fill="#000000"/>
+                    <rect x="183" y="16" width="331" height="82" fill="#ffffff"/>
+                    <rect x="179" y="110" width="339" height="90" fill="#000000"/>
+                    <rect x="183" y="114" width="331" height="82" fill="#ffffff"/>
+                    <rect x="12" y="208" width="506" height="120" fill="#000000"/>
+                    <rect x="16" y="212" width="498" height="112" fill="#ffffff"/>
 
                     <svg x="20" y="34" width="143" height="143" :viewBox="accessQrViewBox(entry.accessQr.viewBox)" preserveAspectRatio="none" role="img" :aria-label="entry.accessQr.label" shape-rendering="crispEdges">
                       <rect width="100%" height="100%" fill="#ffffff"/>
                       <path :d="entry.accessQr.path" fill="#000000"/>
                     </svg>
-                    <text class="access-template-svg-code" x="195" y="57" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(displayAssetCode(entry.asset), 4, 31.5, 2.4) * 10">{{ displayAssetCode(entry.asset) }}</text>
-                    <text class="access-template-svg-name" x="195" y="155" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(entry.asset.name || '-', 3.8, 31.5, 1.4) * 10">{{ entry.asset.name || '-' }}</text>
-                    <text class="access-template-svg-owner" x="270" y="268" text-anchor="middle" dominant-baseline="middle" :font-size="accessFontSize(normalizedSettings.ownershipText || '', 3.3, 47.8, 2) * 10">{{ normalizedSettings.ownershipText }}</text>
+                    <text class="access-template-svg-code" x="195" y="57" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(displayAssetCode(entry.asset), 4, 30.5, 2.4) * 10">{{ displayAssetCode(entry.asset) }}</text>
+                    <text class="access-template-svg-name" x="195" y="155" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(entry.asset.name || '-', 3.8, 30.5, 1.4) * 10">{{ entry.asset.name || '-' }}</text>
+                    <text class="access-template-svg-owner" x="265" y="268" text-anchor="middle" dominant-baseline="middle" :font-size="accessFontSize(normalizedSettings.ownershipText || '', 3.3, 46.8, 2) * 10">{{ normalizedSettings.ownershipText }}</text>
                   </svg>
                 </div>
               </template>
