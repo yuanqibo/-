@@ -40,11 +40,13 @@
     "@element-plus/icons-vue": "^2.3.2",
     "element-plus": "^2.13.2",
     "jszip": "^3.10.1",
-    "pinyin-pro": "^3.28.1"
+    "pinyin-pro": "^3.28.1",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@playwright/test": "1.38.1",
     "@types/node": "^16.18.0",
+    "@types/qrcode": "^1.5.5",
     "@types/sortablejs": "^1.15.9",
     "@vitejs/plugin-vue": "4.6.2",
     "@vue/test-utils": "^2.4.11",
