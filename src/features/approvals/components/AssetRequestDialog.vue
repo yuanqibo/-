@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { Aim, Close, Delete, Plus, Search } from '@element-plus/icons-vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { Close, Delete, Plus, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import SignaturePad from '../../../shared/components/SignaturePad.vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
@@ -32,9 +32,6 @@ const { user } = usePortalSession()
 const submitting = ref(false)
 const assetQuery = ref('')
 const selectedCategory = ref('')
-const scanOpen = ref(false)
-const scanCode = ref('')
-const scanInput = ref<{ focus: () => void }>()
 const receiverQuery = ref('')
 const requestSignatureOpen = ref(false)
 const requestSignatureImage = ref('')
@@ -153,9 +150,13 @@ const requestAssets = computed(() => assets.value.filter((item) => {
   return item.status === '空闲'
 }))
 const filteredRequestAssets = computed(() => {
+  const query = assetQuery.value.trim().toLowerCase()
+  const exactQueryCode = extractScannedAssetCode(assetQuery.value).toLowerCase()
   return requestAssets.value.filter((item) => {
     const categoryMatch = !isAvailableSelfService.value || !selectedCategory.value || item.category === selectedCategory.value
-    const keywordMatch = matchesPinyinSearch([displayAssetCode(item), item.id, item.name, item.brand, item.model, item.sn, item.assetTag], assetQuery.value)
+    const keywordMatch = !query
+      || matchesPinyinSearch([displayAssetCode(item), item.id, item.name, item.brand, item.model, item.sn, item.assetTag], assetQuery.value)
+      || [displayAssetCode(item), item.id, item.sn, item.assetTag].some((value) => String(value || '').trim().toLowerCase() === exactQueryCode)
     return categoryMatch && keywordMatch
   })
 })
@@ -203,8 +204,6 @@ const prepare = async (): Promise<void> => {
   })
   assetQuery.value = ''
   selectedCategory.value = ''
-  scanOpen.value = false
-  scanCode.value = ''
   receiverQuery.value = ''
   requestConfirmed.value = false
   requestSignatureImage.value = ''
@@ -249,24 +248,16 @@ const setAssetSelected = (id: string, selected: boolean): void => {
   if (selected && !form.assetIds.includes(id)) form.assetIds.push(id)
   if (!selected) form.assetIds = form.assetIds.filter((item) => item !== id)
 }
-const toggleScan = async (): Promise<void> => {
-  scanOpen.value = !scanOpen.value
-  if (!scanOpen.value) return
-  scanCode.value = ''
-  await nextTick()
-  scanInput.value?.focus()
-}
-const selectScannedAsset = (): void => {
-  const code = extractScannedAssetCode(scanCode.value).toLowerCase()
-  if (!code) { ElMessage.warning('请扫描资产编码、序列号或资产标签'); return }
+const selectAssetFromSearch = (): void => {
+  const code = extractScannedAssetCode(assetQuery.value).toLowerCase()
+  if (!code) return
   const item = requestAssets.value.find((asset) => [displayAssetCode(asset), asset.id, asset.sn, asset.assetTag]
     .some((value) => String(value || '').trim().toLowerCase() === code))
-  if (!item) { ElMessage.warning(`未找到符合${isSelfBorrow.value ? '借用' : '领用'}范围的空闲资产`); return }
+  if (!item) return
   selectedCategory.value = item.category
   setAssetSelected(item.id, true)
-  scanCode.value = ''
+  assetQuery.value = ''
   ElMessage.success(`已选择资产 ${displayAssetCode(item)}`)
-  void nextTick(() => scanInput.value?.focus())
 }
 const assetModel = (item: AssetRecord): string => [item.brand, item.model].filter(Boolean).join(' ') || '-'
 const assetMeta = (item: AssetRecord): string => isSelfGiveBack.value
@@ -460,14 +451,9 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
           <div class="handover-asset-column-head">
             <strong>{{ isAvailableSelfService ? '请选择资产' : isHandover ? '选择资产' : isSelfReturn ? '选择退还资产' : isSelfGiveBack ? '选择归还资产' : isSelfBorrow ? '选择借用资产' : '选择领用资产' }}</strong>
             <div class="self-receive-search">
-              <el-input v-model="assetQuery" clearable :placeholder="isAvailableSelfService ? '模糊搜索' : '按编码、名称或序列号筛选'" :prefix-icon="Search" />
+              <el-input v-model="assetQuery" clearable :placeholder="isAvailableSelfService ? '模糊搜索' : '按编码、名称或序列号筛选'" :prefix-icon="Search" @keyup.enter="isAvailableSelfService ? selectAssetFromSearch() : undefined" />
               <el-button v-if="isAvailableSelfService" class="self-receive-search-submit" :icon="Search" title="搜索资产" aria-label="搜索资产" @click="assetQuery = assetQuery.trim()" />
-              <el-button v-if="isAvailableSelfService" class="self-receive-scan-trigger" :icon="Aim" title="扫码精确查询" aria-label="扫码精确查询" @click="toggleScan" />
             </div>
-          </div>
-          <div v-if="isAvailableSelfService && scanOpen" class="self-receive-scan-bar">
-            <el-input ref="scanInput" v-model="scanCode" clearable autocomplete="off" placeholder="扫描资产编码、SN 或资产标签" aria-label="扫码内容" @keyup.enter="selectScannedAsset" />
-            <el-button type="primary" @click="selectScannedAsset">精确查询</el-button>
           </div>
           <div class="handover-asset-list">
             <label v-for="item in filteredRequestAssets" :key="item.id" class="handover-asset-card" :class="{ selected: form.assetIds.includes(item.id) }">
