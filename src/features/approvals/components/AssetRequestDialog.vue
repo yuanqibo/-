@@ -6,6 +6,7 @@ import SignaturePad from '../../../shared/components/SignaturePad.vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { searchDirectoryPeople } from '../../assets/api/assets.api'
 import { useAssets } from '../../assets/composables/useAssets'
+import { extractScannedAssetCode } from '../../assets/composables/assetScan'
 import type { ApprovalRecord } from '../types/approval'
 import { displayAssetCode, type AssetRecord, type CatalogNode, type DirectoryPerson } from '../../assets/types/assets'
 import { fetchRequestOperators, type RequestOperator } from '../api/approvals.api'
@@ -256,7 +257,7 @@ const toggleScan = async (): Promise<void> => {
   scanInput.value?.focus()
 }
 const selectScannedAsset = (): void => {
-  const code = scanCode.value.trim().toLowerCase()
+  const code = extractScannedAssetCode(scanCode.value).toLowerCase()
   if (!code) { ElMessage.warning('请扫描资产编码、序列号或资产标签'); return }
   const item = requestAssets.value.find((asset) => [displayAssetCode(asset), asset.id, asset.sn, asset.assetTag]
     .some((value) => String(value || '').trim().toLowerCase() === code))
