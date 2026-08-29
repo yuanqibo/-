@@ -72,6 +72,7 @@ describe('resizableColumns asset mode', () => {
     const firstColumn = table.querySelector<HTMLTableColElement>('col')!
 
     expect(table.classList.contains('asset-disposal-resize-table')).toBe(true)
+    expect(table.style.width).toBe('100%')
     expect(handle.getAttribute('role')).toBe('separator')
     expect(handle.getAttribute('aria-orientation')).toBe('vertical')
     expect(handle.getAttribute('aria-valuemin')).toBe('48')

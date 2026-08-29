@@ -68,8 +68,14 @@ const syncTableWidth = (table: HTMLTableElement, state: ResizeState, columns: HT
   const total = columns.reduce((sum, column) => sum + (Number.parseFloat(column.style.width) || 0), 0)
   if (total <= 0) return
   const width = `${Math.round(total)}px`
+  if (state.mode === 'asset-disposal') {
+    // Asset tables should use all available desktop space while retaining a
+    // minimum width for their configured columns on narrow screens.
+    table.style.width = '100%'
+    table.style.minWidth = width
+    return
+  }
   table.style.width = width
-  if (state.mode === 'asset-disposal') table.style.minWidth = width
 }
 const setColumnWidth = (table: HTMLTableElement, state: ResizeState, header: HTMLTableCellElement, index: number, id: string, width: number): void => {
   const columns = ensureColumns(table, table.tHead?.rows[0]?.cells.length || 0)
