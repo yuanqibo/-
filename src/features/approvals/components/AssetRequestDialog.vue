@@ -458,8 +458,12 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
         </aside>
         <div class="handover-asset-column">
           <div class="handover-asset-column-head">
-            <strong>{{ isHandover ? '选择资产' : isSelfReturn ? '选择退还资产' : isSelfGiveBack ? '选择归还资产' : isSelfBorrow ? '选择借用资产' : '选择领用资产' }}</strong>
-            <div class="self-receive-search"><el-input v-model="assetQuery" clearable placeholder="按编码、名称或序列号筛选" :prefix-icon="Search" /><el-button v-if="isAvailableSelfService" :icon="Aim" title="扫码精确查询" aria-label="扫码精确查询" @click="toggleScan" /></div>
+            <strong>{{ isAvailableSelfService ? '请选择资产' : isHandover ? '选择资产' : isSelfReturn ? '选择退还资产' : isSelfGiveBack ? '选择归还资产' : isSelfBorrow ? '选择借用资产' : '选择领用资产' }}</strong>
+            <div class="self-receive-search">
+              <el-input v-model="assetQuery" clearable :placeholder="isAvailableSelfService ? '模糊搜索' : '按编码、名称或序列号筛选'" :prefix-icon="Search" />
+              <el-button v-if="isAvailableSelfService" class="self-receive-search-submit" :icon="Search" title="搜索资产" aria-label="搜索资产" @click="assetQuery = assetQuery.trim()" />
+              <el-button v-if="isAvailableSelfService" class="self-receive-scan-trigger" :icon="Aim" title="扫码精确查询" aria-label="扫码精确查询" @click="toggleScan" />
+            </div>
           </div>
           <div v-if="isAvailableSelfService && scanOpen" class="self-receive-scan-bar">
             <el-input ref="scanInput" v-model="scanCode" clearable autocomplete="off" placeholder="扫描资产编码、SN 或资产标签" aria-label="扫码内容" @keyup.enter="selectScannedAsset" />

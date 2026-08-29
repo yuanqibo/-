@@ -929,7 +929,7 @@ test.describe('登录后门户质量回归', () => {
     const dialog = page.getByRole('dialog', { name: '资产领用' })
     await expect(dialog).toBeVisible()
     await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
-    for (const label of ['领用人', '领用类型', '所属公司', '所在部门', '领用后位置', '经办人', '领用日期', '领用备注', '资产分类', '选择领用资产']) {
+    for (const label of ['领用人', '领用类型', '所属公司', '所在部门', '领用后位置', '经办人', '领用日期', '领用备注', '资产分类', '请选择资产']) {
       await expect(dialog.getByText(label, { exact: true }).first()).toBeVisible()
     }
     await expect(dialog.getByLabel('领用类型')).toHaveValue('个人领用')
@@ -1016,7 +1016,7 @@ test.describe('登录后门户质量回归', () => {
     await page.getByRole('button', { name: '资产借用', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '资产借用' })
     await expect(dialog).toBeVisible()
-    for (const label of ['借用人', '所属公司', '所在部门', '借用后位置', '经办人', '借用日期', '预计归还日期', '借用备注', '资产分类', '选择借用资产']) {
+    for (const label of ['借用人', '所属公司', '所在部门', '借用后位置', '经办人', '借用日期', '预计归还日期', '借用备注', '资产分类', '请选择资产']) {
       await expect(dialog.getByText(label, { exact: true }).first()).toBeVisible()
     }
     await expect(dialog).toContainText('AST-BORROW-001')

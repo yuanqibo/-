@@ -11865,6 +11865,8 @@ body.is-resizing-column * {
 
 .handover-asset-picker.self-receive-asset-picker {
   grid-template-columns: 190px minmax(0, 1fr) minmax(0, 1fr);
+  border-radius: 0;
+  border-color: #e5e7eb;
 }
 
 .self-receive-categories {
@@ -11883,6 +11885,19 @@ body.is-resizing-column * {
   font-size: 14px;
 }
 
+/* Keep the employee picker close to the compact two-pane reference layout. */
+.self-receive-category-head {
+  min-height: 48px;
+  justify-content: center;
+  padding: 0 12px;
+  background: #ffffff;
+}
+
+.self-receive-category-head span,
+.self-receive-category-list button em {
+  display: none !important;
+}
+
 .self-receive-category-head span {
   min-width: 22px;
   height: 20px;
@@ -11897,16 +11912,16 @@ body.is-resizing-column * {
 
 .self-receive-category-list {
   max-height: 330px;
-  padding: 8px;
+  padding: 0;
   overflow-y: auto;
 }
 
 .self-receive-category-list button {
   width: 100%;
-  min-height: 38px;
-  padding: 7px 9px;
+  min-height: 34px;
+  padding: 6px 10px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -11914,6 +11929,15 @@ body.is-resizing-column * {
   color: #536174;
   background: transparent;
   text-align: left;
+}
+
+.self-receive-category-list button:not(:first-child) span::before {
+  content: '▾';
+  display: inline-block;
+  width: 14px;
+  margin-right: 2px;
+  color: #30343b;
+  font-size: 10px;
 }
 
 .self-receive-category-list button:hover {
@@ -11960,6 +11984,18 @@ body.is-resizing-column * {
   border-bottom: 1px solid #e7ebf1;
 }
 
+.self-receive-asset-picker .handover-asset-column-head {
+  min-height: 48px;
+  padding: 0 8px;
+  background: #ffffff;
+}
+
+.self-receive-asset-picker .handover-asset-column-head > strong {
+  color: #30343b;
+  font-size: 14px;
+  font-weight: 400;
+}
+
 .handover-asset-column-head > strong { flex: none; color: #263244; font-size: 14px; }
 .handover-asset-column-head .el-input { width: min(250px, 62%); }
 .handover-asset-column-head .self-receive-search {
@@ -11967,6 +12003,47 @@ body.is-resizing-column * {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.self-receive-search .el-input {
+  flex: 1 1 auto;
+  width: auto !important;
+  min-width: 0;
+}
+
+.self-receive-search .el-input .el-input__wrapper {
+  min-height: 32px;
+  border-radius: 4px 0 0 4px;
+}
+
+.self-receive-search .self-receive-search-submit,
+.self-receive-search .self-receive-scan-trigger {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 32px;
+  margin-left: 0;
+  border-radius: 0;
+}
+
+.self-receive-search .self-receive-search-submit {
+  color: #ffffff;
+  background: #2698df;
+  border-color: #2698df;
+}
+
+.self-receive-search .self-receive-search-submit:hover,
+.self-receive-search .self-receive-search-submit:focus-visible {
+  color: #ffffff;
+  background: #1686ca;
+  border-color: #1686ca;
+}
+
+.self-receive-search .self-receive-scan-trigger {
+  margin-left: 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  color: #52606f;
+  background: #ffffff;
 }
 
 .handover-asset-column-head .self-receive-search .el-input {
