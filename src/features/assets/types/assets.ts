@@ -7,6 +7,8 @@ export type AssetRecord = {
   legacyAssetStatus?: number
   legacyUseStatus?: number
   legacyQuoteStatus?: number | null
+  legacyOwnerJobStatus?: number | null
+  ownerIsOffboarded?: boolean
   legacyStatusDisplay?: string
   legacyStatusKind?: 'STABLE' | 'WORKFLOW' | 'UNMAPPED' | 'SOURCE_DELETED' | string
   legacyStatusVerified?: boolean
@@ -55,6 +57,20 @@ export const displayAssetStatus = (asset: Pick<AssetRecord, 'status' | 'legacySt
   const status = String(asset?.status || '').trim()
   return status === '借用中' ? '借用' : status || '-'
 }
+
+/** The legacy AMS asset payload uses jobStatus=2 for an offboarded owner. */
+export const isOffboardedAssetOwner = (asset: Pick<AssetRecord, 'ownerIsOffboarded' | 'legacyOwnerJobStatus'> | null | undefined): boolean =>
+  asset?.ownerIsOffboarded === true || Number(asset?.legacyOwnerJobStatus) === 2
+
+export const displayAssetOwner = (asset: Pick<AssetRecord, 'owner' | 'ownerIsOffboarded' | 'legacyOwnerJobStatus'> | null | undefined): string => {
+  const owner = String(asset?.owner || '').trim()
+  if (!owner || owner === '未分配') return ''
+  if (!isOffboardedAssetOwner(asset) || /[（(]离职[）)]$/.test(owner)) return owner
+  return `${owner}（离职）`
+}
+
+export const isOffboardedAssetAwaitingReturn = (asset: Pick<AssetRecord, 'status' | 'ownerIsOffboarded' | 'legacyOwnerJobStatus'>): boolean =>
+  isOffboardedAssetOwner(asset) && ['领用', '领用中', '借用', '借用中'].includes(asset.status)
 
 /** Legacy AMS counts active return and handover workflows as claimed assets. */
 export const isClaimedAssetStatus = (value: unknown): boolean => [

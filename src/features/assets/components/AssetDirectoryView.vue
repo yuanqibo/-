@@ -8,7 +8,7 @@ import { searchDirectoryPeople } from '../api/assets.api'
 import { buildManagedCatalogTree, flattenManagedCatalog, managedCatalogNames, type ManagedCatalogOption, type ManagedCatalogTreeOption } from '../composables/managedCatalog'
 import type { AssetImportMode } from '../composables/parseAssetWorkbook'
 import { useAssets } from '../composables/useAssets'
-import { displayAssetCode, displayAssetStatus, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
+import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
 import { hasPortalPermission } from '../../../authz/permission-aliases'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 import type { AssetOrderPrintKind } from './AssetOrderPrintPreview.vue'
@@ -568,18 +568,13 @@ const assetStatusLabel = (value: unknown): string => {
   return status === '借用中' ? '借用' : status
 }
 
-const listOwnerValue = (value: unknown): string => {
-  const owner = String(value ?? '').trim()
-  return owner && owner !== '未分配' ? owner : ''
-}
-
 const listCellValue = (item: AssetRecord, key: ListColumnKey): string | number => {
   if (key === 'code') return displayAssetCode(item)
   if (key === 'date') return String(item.receiveDate || '-')
   if (key === 'purchase') return String(item.purchaseMethod || '-')
   if (key === 'rent') return Number(item.rent || 0)
   if (key === 'status') return displayAssetStatus(item)
-  if (key === 'owner') return listOwnerValue(item.owner)
+  if (key === 'owner') return displayAssetOwner(item)
   const value = item[key]
   return value === undefined || value === null || value === '' ? '-' : String(value)
 }
@@ -1657,7 +1652,7 @@ onMounted(() => {
         <div class="asset-detail-content">
           <div class="asset-detail-title-row"><h3>资产详情</h3><el-tag class="asset-status-pill asset-status-detail" :class="assetStatusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</el-tag></div>
           <section class="asset-detail-section"><h3>领用信息</h3><div class="asset-detail-form-grid">
-            <label class="asset-detail-form-item"><span>人员姓名：</span><div class="asset-detail-readonly"><strong>{{ detailText(detail.owner === '未分配' ? '' : detail.owner) }}</strong></div></label>
+            <label class="asset-detail-form-item"><span>人员姓名：</span><div class="asset-detail-readonly"><strong>{{ detailText(displayAssetOwner(detail)) }}</strong></div></label>
             <label class="asset-detail-form-item"><span>使用公司：</span><div class="asset-detail-readonly"><strong>{{ detailText(hasCurrentUsage(detail) ? detail.company : '') }}</strong></div></label>
             <label class="asset-detail-form-item"><span>使用部门：</span><div class="asset-detail-readonly"><strong>{{ detailText(hasCurrentUsage(detail) ? detail.department : '') }}</strong></div></label>
             <label class="asset-detail-form-item"><span>领用/借用日期：</span><div class="asset-detail-readonly"><strong>{{ detailText(hasCurrentUsage(detail) ? detail.receiveDate || detail.borrowDate : '') }}</strong></div></label>

@@ -89,6 +89,10 @@ public class LegacyAssetSyncWriter {
         asset.put("note", textOr(source, "remark", ""));
         asset.put("legacyUseStatus", source.path("useStatus").asInt(0));
         asset.put("legacyAssetStatus", source.path("assetStatus").asInt(0));
+        if (source.hasNonNull("jobStatus")) asset.put("legacyOwnerJobStatus", source.path("jobStatus").asInt());
+        else asset.putNull("legacyOwnerJobStatus");
+        // Verified against the legacy asset list: jobStatus=2 is rendered as "离职".
+        asset.put("ownerIsOffboarded", source.path("jobStatus").asInt() == 2);
         if (source.hasNonNull("quoteStatus")) asset.put("legacyQuoteStatus", source.path("quoteStatus").asInt());
         else asset.putNull("legacyQuoteStatus");
         // Keep the vendor response intact so undocumented status fields remain auditable.

@@ -31,7 +31,7 @@ class LegacyAssetSyncWriterTest {
             .put("assetsCategoryName", "电脑").put("assetStatus", 9).put("useStatus", 1)
             .put("brand", "Lenovo").put("assetSequenceNo", "SN-007")
             .put("employeeName", "李雷").put("departmentName", "研发部")
-            .put("placeName", "总部").put("amount", 5000);
+            .put("placeName", "总部").put("amount", 5000).put("jobStatus", 2);
 
         writer.upsert(source, syncedAt);
 
@@ -48,6 +48,8 @@ class LegacyAssetSyncWriterTest {
         assertThat(mapped.path("legacyStatusVerified").asBoolean()).isTrue();
         assertThat(mapped.path("legacySourcePayload").path("assetStatus").asInt()).isEqualTo(9);
         assertThat(mapped.path("owner").asText()).isEqualTo("李雷");
+        assertThat(mapped.path("legacyOwnerJobStatus").asInt()).isEqualTo(2);
+        assertThat(mapped.path("ownerIsOffboarded").asBoolean()).isTrue();
         verify(assets).appendAudit("legacy-asset-7", "LEGACY_SYNC", "", "借用", syncedAt);
     }
 

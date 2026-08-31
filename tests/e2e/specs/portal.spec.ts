@@ -132,6 +132,22 @@ test.describe('登录后门户质量回归', () => {
     }
   })
 
+  test('资产列表和详情展示老系统标记的离职使用人', async ({ page }) => {
+    await openApp(page, '/assets', {
+      assets: [{
+        id: 'AST-OFFBOARDED-1', name: '离职人员设备', status: '领用', category: 'IT设备', type: '设备',
+        owner: '吴伟强', ownerIsOffboarded: true, department: '研发部', company: '示例公司', location: '杭州仓库',
+        custodian: '资产管理员', brand: '测试品牌', model: 'L-1', sn: 'OFFBOARDED-SN', assetTag: '', price: 5000
+      }]
+    })
+
+    const table = page.locator('.asset-list-table')
+    await expect(table).toContainText('吴伟强（离职）')
+    await table.getByRole('button', { name: 'AST-OFFBOARDED-1', exact: true }).click()
+    const drawer = page.getByRole('dialog', { name: '资产详情' })
+    await expect(drawer.locator('.asset-detail-section').filter({ hasText: '人员姓名' })).toContainText('吴伟强（离职）')
+  })
+
   test('资产交接作为独立模块直接打开交接台账', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '资产交接台账在桌面项目执行')
     await openApp(page, '/assets/handover')
@@ -1223,13 +1239,14 @@ test.describe('登录后门户质量回归', () => {
     await expectPortalSelectOpensBelow(page, page.locator('.dashboard-card-filters .el-select').first())
   })
 
-  test('首页按离职退还申请统计待归还资产', async ({ page, isMobile }) => {
+  test('首页按老系统离职标记统计待归还资产', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '仪表盘完整板块在桌面项目执行')
     await openApp(page, '/', {
-      approvals: [
-        { id: 'REQ-EXIT-1', type: '资产退还', applicant: '张三', assetIds: ['AST-0001', 'AST-0002'], assetCount: 2, reason: '员工离职退还', status: '待审批' },
-        { id: 'REQ-OTHER-1', type: '资产退还', applicant: '李四', assetIds: ['AST-0003'], assetCount: 1, reason: '常规退还', status: '待审批' },
-        { id: 'REQ-EXIT-2', type: '资产退还', applicant: '王五', assetIds: ['AST-0004'], assetCount: 1, reason: '离职退还', status: '已同意' }
+      assets: [
+        { id: 'AST-EXIT-1', name: '离职领用设备', status: '领用', category: 'IT设备', owner: '吴伟强', ownerIsOffboarded: true },
+        { id: 'AST-EXIT-2', name: '离职借用设备', status: '借用', category: 'IT设备', owner: '韩梅梅', legacyOwnerJobStatus: 2 },
+        { id: 'AST-EXIT-3', name: '交接中的离职设备', status: '交接审批中', category: 'IT设备', owner: '李四', ownerIsOffboarded: true },
+        { id: 'AST-ACTIVE-1', name: '在职领用设备', status: '领用', category: 'IT设备', owner: '张三', legacyOwnerJobStatus: 1 }
       ]
     })
 
