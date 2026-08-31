@@ -1184,12 +1184,13 @@ test.describe('登录后门户质量回归', () => {
     await expect(remark.locator('textarea')).toHaveAttribute('placeholder', '请填写领用用途和项目名称')
   })
 
-  test('首页保留迁移前的统计与仪表盘板块', async ({ page, isMobile }) => {
+  test('首页展示数量统计与仪表盘板块', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '仪表盘完整板块在桌面项目执行')
     await openApp(page, '/')
-    for (const text of ['资产总数', '领用资产', '待处理单据', '资产原值', '资产状态占比', '资产分布情况', '领用资产统计', '资产分类统计']) {
+    for (const text of ['资产总数', '领用资产', '待处理单据', '资产状态占比', '资产分布情况', '领用资产统计', '资产分类统计']) {
       await expect(page.getByText(text, { exact: true }).first()).toBeVisible()
     }
+    await expect(page.getByText('资产原值', { exact: true })).toHaveCount(0)
     await expect(page.getByText('最近资产', { exact: true })).toHaveCount(0)
     await expect(page.getByText('最近审批', { exact: true })).toHaveCount(0)
     const bars = page.locator('.asset-distribution-bar:has(strong)')
