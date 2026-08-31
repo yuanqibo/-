@@ -69,9 +69,6 @@ export const displayAssetOwner = (asset: Pick<AssetRecord, 'owner' | 'ownerIsOff
   return `${owner}（离职）`
 }
 
-export const isOffboardedAssetAwaitingReturn = (asset: Pick<AssetRecord, 'status' | 'ownerIsOffboarded' | 'legacyOwnerJobStatus'>): boolean =>
-  isOffboardedAssetOwner(asset) && ['领用', '领用中', '借用', '借用中'].includes(asset.status)
-
 /** Legacy AMS counts active return and handover workflows as claimed assets. */
 export const isClaimedAssetStatus = (value: unknown): boolean => [
   '领用', '退库审批中', '交接审批中', '交接待签字'

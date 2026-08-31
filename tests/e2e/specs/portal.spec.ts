@@ -1239,7 +1239,7 @@ test.describe('登录后门户质量回归', () => {
     await expectPortalSelectOpensBelow(page, page.locator('.dashboard-card-filters .el-select').first())
   })
 
-  test('首页按老系统离职标记统计待归还资产', async ({ page, isMobile }) => {
+  test('首页展示全部老系统标记的离职资产', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '仪表盘完整板块在桌面项目执行')
     await openApp(page, '/', {
       assets: [
@@ -1251,7 +1251,7 @@ test.describe('登录后门户质量回归', () => {
     })
 
     const exitReturnCard = page.locator('.stat-card').filter({ hasText: '离职待归还' })
-    await expect(exitReturnCard.locator('.stat-value')).toHaveText('2')
+    await expect(exitReturnCard.locator('.stat-value')).toHaveText('3')
     await expect(exitReturnCard.getByText('待处理', { exact: true })).toBeVisible()
   })
 
