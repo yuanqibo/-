@@ -1436,6 +1436,9 @@ onMounted(() => {
           <button v-if="can('asset:item:printLabel')" class="table-action" type="button" @click="openPrint()">打印标签</button>
           <a v-if="exportUrl" ref="exportLink" :href="exportUrl" :download="`资产列表_${new Date().toISOString().slice(0, 10)}.csv`" hidden>下载</a>
           </template>
+          <div v-if="isOffboardedOwnerFilterActive" class="asset-list-filter-summary" role="status">
+            <span>使用人状态：<strong>离职</strong><button type="button" aria-label="清除使用人状态离职筛选" @click="clearOffboardedOwnerFilter">×</button></span>
+          </div>
         </div>
         <div class="asset-list-search">
           <input v-model="query" class="local-search" type="search" placeholder="搜索" autocomplete="off" aria-label="搜索资产">
@@ -1445,10 +1448,7 @@ onMounted(() => {
 
       <el-alert v-if="state.errorMessage" :title="state.errorMessage" type="error" show-icon :closable="false" />
       <div v-loading="state.loading" class="asset-table-shell" :class="`density-${listDensity}`">
-        <div class="asset-table-actions" :class="{ 'asset-table-actions-compact': isOffboardedOwnerFilterActive }">
-          <div v-if="isOffboardedOwnerFilterActive" class="asset-list-filter-summary" role="status">
-            <span>使用人状态：<strong>离职</strong><button type="button" aria-label="清除使用人状态离职筛选" @click="clearOffboardedOwnerFilter">×</button></span>
-          </div>
+        <div class="asset-table-actions">
           <button v-if="can('asset:item:advancedSearch')" class="link" type="button" @click="openAdvancedSearch">高级搜索</button>
           <button v-if="can('asset:item:columnSettings')" class="list-settings-button" type="button" title="列表设置" aria-label="列表设置" @click="openAdvancedColumns">⚙</button>
         </div>
