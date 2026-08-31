@@ -9968,14 +9968,12 @@ td .link {
 }
 
 .asset-list-filter-summary {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  min-height: 36px;
-  margin-bottom: 8px;
-  padding: 0 12px;
-  border: 1px solid #dbeafe;
-  border-radius: 4px;
-  background: #f8fbff;
+  min-height: 26px;
+  margin-right: auto;
+  padding: 0;
+  border: 0;
   color: #188ec7;
   font-size: 13px;
 }
