@@ -1256,7 +1256,9 @@ test.describe('登录后门户质量回归', () => {
     await exitReturnCard.click()
 
     await expect(page).toHaveURL(/\/assets\?ownerStatus=offboarded$/)
-    await expect(page.locator('.asset-list-filter-summary')).toContainText('使用人状态：离职')
+    const offboardedFilter = page.locator('.asset-table-actions .asset-list-filter-summary')
+    await expect(offboardedFilter).toContainText('使用人状态：离职')
+    await expect(page.locator('.asset-list-actions .asset-list-filter-summary')).toHaveCount(0)
     const assetTable = page.locator('.asset-list-table')
     await expect(assetTable).toContainText('离职领用设备')
     await expect(assetTable).toContainText('离职借用设备')

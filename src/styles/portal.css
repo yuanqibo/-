@@ -9970,21 +9970,21 @@ td .link {
 .asset-list-filter-summary {
   display: inline-flex;
   align-items: center;
-  min-height: 26px;
-  margin-left: 4px;
+  min-height: 22px;
+  margin-right: auto;
   padding: 0;
   border: 0;
   color: #188ec7;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .asset-list-filter-summary > span {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 26px;
-  padding: 0 8px;
-  border-radius: 13px;
+  gap: 3px;
+  min-height: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
   background: #e0f2fe;
 }
 
@@ -9994,15 +9994,15 @@ td .link {
 }
 
 .asset-list-filter-summary button {
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   color: #ffffff;
   background: #28a9e4;
   font: inherit;
-  line-height: 18px;
+  line-height: 15px;
   cursor: pointer;
 }
 
