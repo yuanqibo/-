@@ -10011,6 +10011,10 @@ td .link {
   background: #0e88c3;
 }
 
+.asset-table-actions-compact .asset-list-filter-summary {
+  margin-right: 0;
+}
+
 .asset-list-advanced {
   display: none;
   justify-content: flex-end;
@@ -10347,6 +10351,14 @@ td .link {
   padding: 0 10px;
   border-bottom: 1px solid #e6ebf2;
   background: #f8fafc;
+}
+
+.asset-table-actions-compact {
+  width: fit-content;
+  max-width: 100%;
+  align-self: flex-start;
+  border-right: 1px solid #e6ebf2;
+  border-bottom-right-radius: 4px;
 }
 
 .asset-table-actions .link {

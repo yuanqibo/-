@@ -1445,7 +1445,7 @@ onMounted(() => {
 
       <el-alert v-if="state.errorMessage" :title="state.errorMessage" type="error" show-icon :closable="false" />
       <div v-loading="state.loading" class="asset-table-shell" :class="`density-${listDensity}`">
-        <div class="asset-table-actions">
+        <div class="asset-table-actions" :class="{ 'asset-table-actions-compact': isOffboardedOwnerFilterActive }">
           <div v-if="isOffboardedOwnerFilterActive" class="asset-list-filter-summary" role="status">
             <span>使用人状态：<strong>离职</strong><button type="button" aria-label="清除使用人状态离职筛选" @click="clearOffboardedOwnerFilter">×</button></span>
           </div>
