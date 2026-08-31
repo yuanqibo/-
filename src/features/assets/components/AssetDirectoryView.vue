@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type TableInstance } from 'element-plus'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useTerminalMode } from '../../../core/auth/terminal-mode'
@@ -8,7 +8,7 @@ import { searchDirectoryPeople } from '../api/assets.api'
 import { buildManagedCatalogTree, flattenManagedCatalog, managedCatalogNames, type ManagedCatalogOption, type ManagedCatalogTreeOption } from '../composables/managedCatalog'
 import type { AssetImportMode } from '../composables/parseAssetWorkbook'
 import { useAssets } from '../composables/useAssets'
-import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
+import { displayAssetCode, displayAssetOwner, displayAssetStatus, isOffboardedAssetOwner, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
 import { hasPortalPermission } from '../../../authz/permission-aliases'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 import type { AssetOrderPrintKind } from './AssetOrderPrintPreview.vue'
@@ -68,6 +68,7 @@ type EditForm = {
 type ManagedOption = ManagedCatalogOption
 
 const props = withDefaults(defineProps<{ mode?: Mode }>(), { mode: 'list' })
+const route = useRoute()
 const router = useRouter()
 const { state, assets, operations, business, store, load, loadAssets, loadOperations, loadStore, create, copy, importMany, replaceAll, command } = useAssets()
 const { user } = usePortalSession()
@@ -75,6 +76,7 @@ const { isEmployeeTerminal } = useTerminalMode()
 const query = ref('')
 const status = ref('全部')
 const category = ref('全部')
+const isOffboardedOwnerFilterActive = computed(() => props.mode === 'list' && route.query.ownerStatus === 'offboarded')
 const page = ref(1)
 const pageSize = ref(20)
 const receiveReturnTab = ref<ReceiveReturnTab>(props.mode === 'handover' ? 'handover' : 'receive')
@@ -397,6 +399,7 @@ const filteredAssets = computed(() => {
         ? ['闲置', '空闲', '借用', '借用中'].includes(item.status)
         : true
     return modeMatch
+      && (!isOffboardedOwnerFilterActive.value || isOffboardedAssetOwner(item))
       && matchesPinyinSearch(searchable(item), keyword)
       && (status.value === '全部' || item.status === status.value)
       && (category.value === '全部' || item.category === category.value)
@@ -409,6 +412,10 @@ const filteredAssets = computed(() => {
       && (!assetAdvanced.tag || (item.tags || []).some((tag) => equals(tag, assetAdvanced.tag)))
   })
 })
+const clearOffboardedOwnerFilter = (): void => {
+  const { ownerStatus: _ownerStatus, ...query } = route.query
+  void router.replace({ path: route.path, query })
+}
 const operationAsset = (record: AssetOperationRecord): AssetRecord => {
   const current = assets.value.find((item) => item.id === record.assetId)
   return {
@@ -1437,6 +1444,9 @@ onMounted(() => {
       </div>
 
       <el-alert v-if="state.errorMessage" :title="state.errorMessage" type="error" show-icon :closable="false" />
+      <div v-if="isOffboardedOwnerFilterActive" class="asset-list-filter-summary" role="status">
+        <span>使用人状态：<strong>离职</strong><button type="button" aria-label="清除使用人状态离职筛选" @click="clearOffboardedOwnerFilter">×</button></span>
+      </div>
       <div v-loading="state.loading" class="asset-table-shell" :class="`density-${listDensity}`">
         <div class="asset-table-actions">
           <button v-if="can('asset:item:advancedSearch')" class="link" type="button" @click="openAdvancedSearch">高级搜索</button>

@@ -4815,6 +4815,24 @@ button.asset-code-rule-field-name {
   overflow: hidden;
 }
 
+.stat-card-link {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stat-card-link:hover {
+  border-color: #9ed5ee;
+  box-shadow: 0 6px 18px rgba(18, 150, 219, 0.1);
+}
+
+.stat-card-link:focus-visible {
+  outline: 2px solid #1296db;
+  outline-offset: 2px;
+}
+
 .stat-card::after {
   display: none;
 }
@@ -9947,6 +9965,52 @@ td .link {
   height: 32px;
   border-radius: 0 4px 4px 0;
   padding: 0 12px;
+}
+
+.asset-list-filter-summary {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  margin-bottom: 8px;
+  padding: 0 12px;
+  border: 1px solid #dbeafe;
+  border-radius: 4px;
+  background: #f8fbff;
+  color: #188ec7;
+  font-size: 13px;
+}
+
+.asset-list-filter-summary > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: 13px;
+  background: #e0f2fe;
+}
+
+.asset-list-filter-summary strong {
+  color: #188ec7;
+  font-weight: 600;
+}
+
+.asset-list-filter-summary button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #ffffff;
+  background: #28a9e4;
+  font: inherit;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.asset-list-filter-summary button:hover,
+.asset-list-filter-summary button:focus-visible {
+  background: #0e88c3;
 }
 
 .asset-list-advanced {

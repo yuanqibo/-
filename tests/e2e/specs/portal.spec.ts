@@ -1253,6 +1253,16 @@ test.describe('登录后门户质量回归', () => {
     const exitReturnCard = page.locator('.stat-card').filter({ hasText: '离职待归还' })
     await expect(exitReturnCard.locator('.stat-value')).toHaveText('3')
     await expect(exitReturnCard.getByText('待处理', { exact: true })).toBeVisible()
+    await exitReturnCard.click()
+
+    await expect(page).toHaveURL(/\/assets\?ownerStatus=offboarded$/)
+    await expect(page.locator('.asset-list-filter-summary')).toContainText('使用人状态：离职')
+    const assetTable = page.locator('.asset-list-table')
+    await expect(assetTable).toContainText('离职领用设备')
+    await expect(assetTable).toContainText('离职借用设备')
+    await expect(assetTable).toContainText('交接中的离职设备')
+    await expect(assetTable).not.toContainText('在职领用设备')
+    await expect(page.locator('.asset-list-pagination')).toContainText('共 3 条')
   })
 
   test('首页总数排除已处置资产且状态占比保留处置记录', async ({ page, isMobile }) => {
