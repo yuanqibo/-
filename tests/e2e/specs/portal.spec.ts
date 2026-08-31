@@ -1187,7 +1187,7 @@ test.describe('登录后门户质量回归', () => {
   test('首页展示数量统计与仪表盘板块', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '仪表盘完整板块在桌面项目执行')
     await openApp(page, '/')
-    for (const text of ['资产总数', '领用资产', '待处理单据', '资产状态占比', '资产分布情况', '领用资产统计', '资产分类统计']) {
+    for (const text of ['资产总数', '领用资产', '待处理单据', '离职待归还', '资产状态占比', '资产分布情况', '领用资产统计', '资产分类统计']) {
       await expect(page.getByText(text, { exact: true }).first()).toBeVisible()
     }
     await expect(page.getByText('资产原值', { exact: true })).toHaveCount(0)
@@ -1221,6 +1221,21 @@ test.describe('登录后门户质量回归', () => {
     await expect(chartTooltip).toHaveClass(/compact/)
     await expect(chartTooltip).toContainText(/：\d+\(\d+%\)/)
     await expectPortalSelectOpensBelow(page, page.locator('.dashboard-card-filters .el-select').first())
+  })
+
+  test('首页按离职退还申请统计待归还资产', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '仪表盘完整板块在桌面项目执行')
+    await openApp(page, '/', {
+      approvals: [
+        { id: 'REQ-EXIT-1', type: '资产退还', applicant: '张三', assetIds: ['AST-0001', 'AST-0002'], assetCount: 2, reason: '员工离职退还', status: '待审批' },
+        { id: 'REQ-OTHER-1', type: '资产退还', applicant: '李四', assetIds: ['AST-0003'], assetCount: 1, reason: '常规退还', status: '待审批' },
+        { id: 'REQ-EXIT-2', type: '资产退还', applicant: '王五', assetIds: ['AST-0004'], assetCount: 1, reason: '离职退还', status: '已同意' }
+      ]
+    })
+
+    const exitReturnCard = page.locator('.stat-card').filter({ hasText: '离职待归还' })
+    await expect(exitReturnCard.locator('.stat-value')).toHaveText('2')
+    await expect(exitReturnCard.getByText('待处理', { exact: true })).toBeVisible()
   })
 
   test('首页总数排除已处置资产且状态占比保留处置记录', async ({ page, isMobile }) => {
