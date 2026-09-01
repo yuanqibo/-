@@ -1175,6 +1175,27 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.getByRole('button', { name: '＋ 添加范围规则', exact: true }).first()).toBeVisible()
   })
 
+  test('资产范围编码候选只展示空闲资产', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '员工自助管理配置在桌面项目执行')
+    await openApp(page, '/system/self-service', {
+      receiveCategories: ['显示器'],
+      assets: [
+        { id: 'IDLE-DISPLAY', name: '空闲显示器', status: '空闲', category: '显示器' },
+        { id: 'CLAIMED-DISPLAY', name: '已领用显示器', status: '领用', category: '显示器' }
+      ]
+    })
+
+    await page.getByRole('button', { name: '资产范围配置 资产池与适用人员', exact: true }).click()
+    const receiveBlock = page.locator('.self-service-scope-page-block').filter({ hasText: '自助资产领用' })
+    await receiveBlock.getByRole('button', { name: '＋ 添加范围规则', exact: true }).click()
+    await choosePortalSelectOption(page, receiveBlock.locator('.self-service-scope-page-rule-row').nth(1).locator('.el-select'), '指定资产编码')
+
+    const assetSelect = receiveBlock.locator('.self-service-scope-asset-select')
+    await assetSelect.click()
+    await expect(page.getByRole('option', { name: 'IDLE-DISPLAY · 空闲显示器', exact: true })).toBeVisible()
+    await expect(page.getByRole('option', { name: 'CLAIMED-DISPLAY · 已领用显示器', exact: true })).toHaveCount(0)
+  })
+
   test('签字设置菜单可以展开和收回', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '签字设置菜单交互在桌面项目执行')
     await openApp(page, '/system/self-service')

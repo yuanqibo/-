@@ -88,9 +88,10 @@ const addScopeRule = (key: string): void => {
 }
 const removeScopeRule = (key: string, index: number): void => { ensureScopeRules(key).splice(index, 1) }
 const scopeCategories = (key: string): string[] => (ensureItem(key).categories || []).map((value) => value.trim()).filter(Boolean)
+const isIdleAsset = (asset: AssetRecord): boolean => asset.status === '空闲'
 const assetOptionsForScope = (key: string): AssetRecord[] => {
   const categories = new Set(scopeCategories(key))
-  return categories.size ? assetOptions.value.filter((asset) => categories.has(asset.category)) : []
+  return categories.size ? assetOptions.value.filter((asset) => isIdleAsset(asset) && categories.has(asset.category)) : []
 }
 const scopeAssetPlaceholder = (key: string): string => scopeCategories(key).length ? '选择资产编码' : '请先选择上方资产分类'
 const handleScopeCategoriesChange = (key: string): void => {
