@@ -7701,6 +7701,7 @@ button.asset-code-rule-field-name {
 .self-service-scope-page-title h3 { margin: 0; color: #344054; font-size: 16px; line-height: 1.35; }
 .self-service-scope-page-default { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: start; padding-bottom: 12px; border-bottom: 1px solid #f0f2f5; color: #667085; font-size: 13px; }
 .self-service-scope-page-default-control { min-width: 0; }
+.self-service-scope-category-count { margin: 5px 0 0; color: #667085; font-size: 12px; line-height: 1.45; }
 .self-service-scope-category-hint { margin: 5px 0 0; font-size: 12px; line-height: 1.45; }
 .self-service-scope-category-hint.is-success { color: #16a34a; }
 .self-service-scope-category-hint.is-info { color: #2563eb; }

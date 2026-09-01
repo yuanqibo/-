@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, toRaw } from 'vue'
+import { computed, onActivated, onMounted, reactive, ref, toRaw } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useSystemSettings } from '../composables/useSystemSettings'
 import { usePortalSession } from '../../../core/auth/portal-session'
@@ -20,6 +20,7 @@ const activeSection = ref('main')
 const activeSignPage = ref('assetReceive')
 const signExpanded = ref(false)
 const savedSnapshot = ref('')
+const pageInitialized = ref(false)
 const canUpdate = computed(() => (user.value?.permissionCodes || []).includes('asset:self_service:update'))
 const assetCategoryOptions = computed(() => [...new Set(assetOptions.value.map((asset) => asset.category.trim()).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'zh-CN')))
 const formSnapshot = (): string => JSON.stringify(form)
@@ -161,12 +162,17 @@ const submit = async (): Promise<void> => {
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '保存失败') }
   finally { saving.value = false }
 }
-onMounted(async () => {
+const loadPageData = async (): Promise<void> => {
   await Promise.all([
     loadSelfService(),
     fetchAssets().then((items) => { assetOptions.value = items }).catch(() => { assetOptions.value = [] })
   ])
   sync()
+  pageInitialized.value = true
+}
+onMounted(() => { void loadPageData() })
+onActivated(() => {
+  if (pageInitialized.value) void loadPageData()
 })
 </script>
 
@@ -198,7 +204,7 @@ onMounted(async () => {
       <div class="self-service-scope-page-list">
         <section v-for="definition in scopeDefinitions" :key="definition.key" class="self-service-scope-page-block">
           <div class="self-service-scope-page-title"><h3>{{ definition.title }}</h3><button v-if="canUpdate" class="link" type="button" @click="addScopeRule(definition.key)">＋ 添加范围规则</button></div>
-          <div class="self-service-scope-page-default"><span>兼容默认分类</span><div class="self-service-scope-page-default-control"><el-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" multiple filterable collapse-tags :max-collapse-tags="3" collapse-tags-tooltip allow-create default-first-option placeholder="未设置分类" :disabled="!canUpdate" @change="handleScopeCategoriesChange(definition.key)"><el-option v-for="item in assetCategoryOptions" :key="item" :label="item" :value="item" /></el-select><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
+          <div class="self-service-scope-page-default"><span>兼容默认分类</span><div class="self-service-scope-page-default-control"><el-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" multiple filterable collapse-tags :max-collapse-tags="3" collapse-tags-tooltip allow-create default-first-option placeholder="未设置分类" :disabled="!canUpdate" :title="`已选择 ${scopeCategories(definition.key).length} 个分类，+N 表示未展开的已选分类`" @change="handleScopeCategoriesChange(definition.key)"><el-option v-for="item in assetCategoryOptions" :key="item" :label="item" :value="item" /></el-select><p v-if="scopeCategories(definition.key).length > 3" class="self-service-scope-category-count">已选择 {{ scopeCategories(definition.key).length }} 个分类，展开列表可滚动查看全部分类。</p><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
           <div v-if="!ensureScopeRules(definition.key).length" class="self-service-scope-page-empty">暂未配置范围规则。点击“添加范围规则”开始配置。</div>
           <div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-page-rule">
             <div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-input :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
