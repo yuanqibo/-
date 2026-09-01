@@ -3,8 +3,8 @@ import { computed, onActivated, onMounted, reactive, ref, toRaw } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useSystemSettings } from '../composables/useSystemSettings'
 import { usePortalSession } from '../../../core/auth/portal-session'
-import { fetchSelfServiceCandidates } from '../../assets/api/assets.api'
-import { displayAssetCode, type AssetRecord } from '../../assets/types/assets'
+import { fetchPortalStore, fetchSelfServiceCandidates } from '../../assets/api/assets.api'
+import { displayAssetCode, type AssetRecord, type CatalogNode } from '../../assets/types/assets'
 import type { SelfServiceItem, SelfServiceScopeRule, SelfServiceSettings, SelfServiceSignItem } from '../types/system-settings'
 
 type TimingDefinition = { key: string; label: string; defaultValue?: boolean; disabled?: boolean }
@@ -16,13 +16,17 @@ const { user } = usePortalSession()
 const form = reactive<SelfServiceSettings>({})
 const saving = ref(false)
 const assetOptions = ref<AssetRecord[]>([])
+const catalogCategoryOptions = ref<string[]>([])
 const activeSection = ref('main')
 const activeSignPage = ref('assetReceive')
 const signExpanded = ref(false)
 const savedSnapshot = ref('')
 const pageInitialized = ref(false)
 const canUpdate = computed(() => (user.value?.permissionCodes || []).includes('asset:self_service:update'))
-const assetCategoryOptions = computed(() => [...new Set(assetOptions.value.map((asset) => asset.category.trim()).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'zh-CN')))
+const assetCategoryOptions = computed(() => [...new Set([
+  ...catalogCategoryOptions.value,
+  ...assetOptions.value.map((asset) => asset.category.trim()).filter(Boolean)
+])].sort((left, right) => left.localeCompare(right, 'zh-CN')))
 const formSnapshot = (): string => JSON.stringify(form)
 const hasUnsavedChanges = computed(() => Boolean(savedSnapshot.value) && formSnapshot() !== savedSnapshot.value)
 
@@ -89,6 +93,10 @@ const addScopeRule = (key: string): void => {
 const removeScopeRule = (key: string, index: number): void => { ensureScopeRules(key).splice(index, 1) }
 const scopeCategories = (key: string): string[] => (ensureItem(key).categories || []).map((value) => value.trim()).filter(Boolean)
 const isIdleAsset = (asset: AssetRecord): boolean => asset.status === '空闲'
+const flattenCategoryNames = (nodes: CatalogNode[]): string[] => nodes.flatMap((node) => [
+  String(node.name || '').trim(),
+  ...flattenCategoryNames(node.children || [])
+]).filter(Boolean)
 const assetOptionsForScope = (key: string): AssetRecord[] => {
   const categories = new Set(scopeCategories(key))
   return categories.size ? assetOptions.value.filter((asset) => isIdleAsset(asset) && categories.has(asset.category)) : []
@@ -166,7 +174,10 @@ const submit = async (): Promise<void> => {
 const loadPageData = async (): Promise<void> => {
   await Promise.all([
     loadSelfService(),
-    fetchSelfServiceCandidates().then((items) => { assetOptions.value = items }).catch(() => { assetOptions.value = [] })
+    fetchSelfServiceCandidates().then((items) => { assetOptions.value = items }).catch(() => { assetOptions.value = [] }),
+    fetchPortalStore().then((store) => {
+      catalogCategoryOptions.value = flattenCategoryNames(store.assetCategoryTree || [])
+    }).catch(() => { catalogCategoryOptions.value = [] })
   ])
   sync()
   pageInitialized.value = true
