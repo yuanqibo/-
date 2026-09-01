@@ -58,15 +58,29 @@ public class SelfServiceAssetScopeService {
     public List<JsonNode> filterAvailable(List<JsonNode> assets, RequestIdentityService.Identity identity,
                                           JsonNode settings, String settingKey) {
         if (assets == null || assets.isEmpty()) return List.of();
+        java.util.Map<String, Boolean> domesticByLocation = domesticLocationCache(assets);
         if (identity != null && identity.manager()) {
             return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText()))
-                .filter(this::isDomesticLocation).toList();
+                .filter(asset -> domesticByLocation.getOrDefault(asset.path("location").asText(""), true)).toList();
         }
         JsonNode policy = settings == null ? null : settings.path(settingKey);
         Predicate<JsonNode> predicate = availablePredicate(identity, policy, settingKey);
         return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText()))
-            .filter(this::isDomesticLocation)
+            .filter(asset -> domesticByLocation.getOrDefault(asset.path("location").asText(""), true))
             .filter(predicate).toList();
+    }
+
+    public List<JsonNode> filterDomesticAvailable(List<JsonNode> assets) {
+        if (assets == null || assets.isEmpty()) return List.of();
+        java.util.Map<String, Boolean> domesticByLocation = domesticLocationCache(assets);
+        return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText()))
+            .filter(asset -> domesticByLocation.getOrDefault(asset.path("location").asText(""), true)).toList();
+    }
+
+    private java.util.Map<String, Boolean> domesticLocationCache(List<JsonNode> assets) {
+        if (referenceCatalog == null) return java.util.Map.of();
+        return assets.stream().map(asset -> asset.path("location").asText(""))
+            .distinct().collect(Collectors.toMap(value -> value, referenceCatalog::isDomesticLocation));
     }
 
     public boolean allows(JsonNode asset, RequestIdentityService.Identity identity, JsonNode policy,

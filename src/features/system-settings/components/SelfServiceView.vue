@@ -17,6 +17,7 @@ const form = reactive<SelfServiceSettings>({})
 const saving = ref(false)
 const assetOptions = ref<AssetRecord[]>([])
 const catalogCategoryOptions = ref<string[]>([])
+const assetOptionsError = ref('')
 const activeSection = ref('main')
 const activeSignPage = ref('assetReceive')
 const signExpanded = ref(false)
@@ -174,7 +175,10 @@ const submit = async (): Promise<void> => {
 const loadPageData = async (): Promise<void> => {
   await Promise.all([
     loadSelfService(),
-    fetchSelfServiceCandidates().then((items) => { assetOptions.value = items }).catch(() => { assetOptions.value = [] }),
+    fetchSelfServiceCandidates().then((items) => { assetOptions.value = items; assetOptionsError.value = '' }).catch((error) => {
+      assetOptions.value = []
+      assetOptionsError.value = error instanceof Error ? error.message : '空闲资产加载失败，请刷新后重试'
+    }),
     fetchPortalStore().then((store) => {
       catalogCategoryOptions.value = flattenCategoryNames(store.assetCategoryTree || [])
     }).catch(() => { catalogCategoryOptions.value = [] })
@@ -220,7 +224,7 @@ onActivated(() => {
           <div v-if="!ensureScopeRules(definition.key).length" class="self-service-scope-page-empty">暂未配置范围规则。点击“添加范围规则”开始配置。</div>
           <div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-page-rule">
             <div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-input :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
-            <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" class="self-service-scope-asset-select" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :disabled="!canUpdate || !scopeCategories(definition.key).length" :placeholder="scopeAssetPlaceholder(definition.key)"><el-option v-for="item in assetOptionsForScope(definition.key)" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
+            <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" class="self-service-scope-asset-select" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :disabled="!canUpdate || !scopeCategories(definition.key).length" :placeholder="assetOptionsError || scopeAssetPlaceholder(definition.key)"><el-option v-for="item in assetOptionsForScope(definition.key)" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
           </div>
         </section>
       </div>
