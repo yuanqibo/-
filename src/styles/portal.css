@@ -7679,6 +7679,11 @@ button.asset-code-rule-field-name {
 }
 .self-service-scope-page-header h2 { margin: 0 0 5px; color: #1f2937; font-size: 20px; line-height: 1.3; }
 .self-service-scope-page-header p { max-width: 760px; margin: 0; color: #667085; font-size: 13px; line-height: 1.55; }
+.self-service-scope-page-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 0 0 auto; }
+.self-service-unsaved-hint,
+.self-service-saved-hint { font-size: 12px; white-space: nowrap; }
+.self-service-unsaved-hint { color: #d97706; }
+.self-service-saved-hint { color: #16a34a; }
 .self-service-scope-page-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -7694,7 +7699,12 @@ button.asset-code-rule-field-name {
 .self-service-scope-page-block { min-width: 0; padding: 14px; border: 1px solid #e5eaf1; border-radius: 6px; background: #ffffff; }
 .self-service-scope-page-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .self-service-scope-page-title h3 { margin: 0; color: #344054; font-size: 16px; line-height: 1.35; }
-.self-service-scope-page-default { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid #f0f2f5; color: #667085; font-size: 13px; }
+.self-service-scope-page-default { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: start; padding-bottom: 12px; border-bottom: 1px solid #f0f2f5; color: #667085; font-size: 13px; }
+.self-service-scope-page-default-control { min-width: 0; }
+.self-service-scope-category-hint { margin: 5px 0 0; font-size: 12px; line-height: 1.45; }
+.self-service-scope-category-hint.is-success { color: #16a34a; }
+.self-service-scope-category-hint.is-info { color: #2563eb; }
+.self-service-scope-category-hint.is-warning { color: #d97706; }
 .self-service-scope-page-empty { padding: 18px 0 4px; color: #98a2b3; font-size: 13px; }
 .self-service-scope-page-rule { display: grid; gap: 8px; padding: 12px 0 2px; border-bottom: 1px dashed #edf2f7; }
 .self-service-scope-page-rule:last-child { border-bottom: 0; }
