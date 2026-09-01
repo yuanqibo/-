@@ -1165,6 +1165,16 @@ test.describe('登录后门户质量回归', () => {
     await expect(categoryRow).toContainText('IT设备')
   })
 
+  test('资产范围配置只在独立页面展示', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '员工自助管理配置在桌面项目执行')
+    await openApp(page, '/system/self-service')
+
+    await expect(page.locator('.self-service-config-panel .self-service-scope-editor')).toHaveCount(0)
+    await page.getByRole('button', { name: '资产范围配置 资产池与适用人员', exact: true }).click()
+    await expect(page.locator('.self-service-scope-panel')).toBeVisible()
+    await expect(page.getByRole('button', { name: '＋ 添加范围规则', exact: true }).first()).toBeVisible()
+  })
+
   test('签字设置菜单可以展开和收回', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '签字设置菜单交互在桌面项目执行')
     await openApp(page, '/system/self-service')

@@ -7650,25 +7650,6 @@ button.asset-code-rule-field-name {
   min-height: 54px;
 }
 
-.self-service-scope-editor {
-  display: grid;
-  gap: 10px;
-  padding: 14px 0 4px;
-}
-.self-service-scope-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.self-service-scope-heading label { font-weight: 600; color: var(--text-primary); }
-.self-service-scope-editor > p { margin: 0; font-size: 12px; }
-.self-service-scope-rule {
-  display: grid;
-  grid-template-columns: auto 130px minmax(140px, 1fr) 150px minmax(180px, 1.3fr) auto;
-  gap: 8px;
-  align-items: center;
-}
 .self-service-scope-select { min-width: 0; }
 .self-service-item small {
   display: block;
@@ -7727,8 +7708,7 @@ button.asset-code-rule-field-name {
 }
 .self-service-category-select,
 .self-service-scope-asset-select { min-width: 0; }
-.self-service-scope-page-rule-row > .link,
-.self-service-scope-rule > .link {
+.self-service-scope-page-rule-row > .link {
   width: max-content;
   justify-self: end;
   min-width: 0;
@@ -7741,11 +7721,9 @@ button.asset-code-rule-field-name {
   white-space: nowrap;
 }
 .self-service-scope-page-rule-row > .link:hover,
-.self-service-scope-page-rule-row > .link:focus-visible,
-.self-service-scope-rule > .link:hover,
-.self-service-scope-rule > .link:focus-visible { text-decoration: underline; }
+.self-service-scope-page-rule-row > .link:focus-visible { text-decoration: underline; }
 .self-service-scope-page-rule-row > .link.danger,
-.self-service-scope-rule > .link.danger { color: #dc2626; }
+.self-service-scope-page-rule-row > .link.danger { color: #dc2626; }
 .self-service-scope-page-list .el-select__wrapper,
 .self-service-scope-page-list .el-input__wrapper { min-height: 34px; }
 .receive-return-scope-settings {
@@ -7765,11 +7743,6 @@ button.asset-code-rule-field-name {
   .self-service-scope-page-rule-row:first-child { grid-template-columns: 1fr; }
   .self-service-scope-page-default { grid-template-columns: 1fr; }
 }
-@media (max-width: 900px) {
-  .self-service-scope-rule { grid-template-columns: auto 1fr; }
-  .self-service-scope-rule .el-input, .self-service-scope-rule .el-select { grid-column: span 1; }
-}
-
 .self-service-config-row > label {
   color: #666666;
   font-size: 14px;
