@@ -63,6 +63,22 @@ class AssetControllerTest {
     }
 
     @Test
+    void selfServiceCandidatesOnlyExposeIdleAssets() throws Exception {
+        var idle = mapper.createObjectNode().put("id", "PC-IDLE").put("name", "空闲电脑")
+            .put("category", "电脑").put("location", "总部").put("status", "空闲");
+        var claimed = idle.deepCopy().put("id", "PC-CLAIMED").put("name", "已领用电脑").put("status", "领用");
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "PC-IDLE", "空闲", idle.toString(), 1L, java.sql.Timestamp.from(java.time.Instant.now()));
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "PC-CLAIMED", "领用", claimed.toString(), 1L, java.sql.Timestamp.from(java.time.Instant.now()));
+
+        mvc.perform(get("/api/assets/self-service/candidates"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].id").value("PC-IDLE"));
+    }
+
+    @Test
     void excludesDisposedAssetsFromTheAssetCatalogAndItsTotal() throws Exception {
         mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
             {"item":{"id":"PC-ACTIVE","name":"在册电脑","category":"电脑","location":"总部"}}

@@ -60,6 +60,16 @@ public class AssetController {
         return Map.of("items", service.listAvailableFor(identity.get(), type));
     }
 
+    /** Configuration candidates are intentionally independent of the current employee's scope. */
+    @GetMapping("/self-service/candidates")
+    @RequireAnyPermission({
+        @PermissionSpec("asset:self_service:view"),
+        @PermissionSpec("asset:self_service:update")
+    })
+    public Map<String, Object> listSelfServiceCandidates() {
+        return Map.of("items", service.list().stream().filter(service::isAvailable).toList());
+    }
+
     @PostMapping
     @RequireAnyPermission({
         @PermissionSpec("asset:item:create"),

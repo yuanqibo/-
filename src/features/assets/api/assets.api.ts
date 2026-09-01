@@ -56,6 +56,11 @@ export const fetchSelfServiceAssets = async (type: 'receive' | 'borrow'): Promis
   return arrayValue<AssetRecord>(payload?.items).filter(isObjectRecord) as AssetRecord[]
 }
 
+export const fetchSelfServiceCandidates = async (): Promise<AssetRecord[]> => {
+  const payload = await apiRequest<{ items?: AssetRecord[] }>('/api/assets/self-service/candidates')
+  return arrayValue<AssetRecord>(payload?.items).filter(isObjectRecord) as AssetRecord[]
+}
+
 export const fetchAssetOperations = (): Promise<AssetOperationRecord[]> => cachedRead('operations', async () => {
   const records: AssetOperationRecord[] = []
   const size = 500

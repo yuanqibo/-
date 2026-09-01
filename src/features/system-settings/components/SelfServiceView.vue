@@ -3,7 +3,7 @@ import { computed, onActivated, onMounted, reactive, ref, toRaw } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useSystemSettings } from '../composables/useSystemSettings'
 import { usePortalSession } from '../../../core/auth/portal-session'
-import { fetchAssets } from '../../assets/api/assets.api'
+import { fetchSelfServiceCandidates } from '../../assets/api/assets.api'
 import { displayAssetCode, type AssetRecord } from '../../assets/types/assets'
 import type { SelfServiceItem, SelfServiceScopeRule, SelfServiceSettings, SelfServiceSignItem } from '../types/system-settings'
 
@@ -166,7 +166,7 @@ const submit = async (): Promise<void> => {
 const loadPageData = async (): Promise<void> => {
   await Promise.all([
     loadSelfService(),
-    fetchAssets().then((items) => { assetOptions.value = items }).catch(() => { assetOptions.value = [] })
+    fetchSelfServiceCandidates().then((items) => { assetOptions.value = items }).catch(() => { assetOptions.value = [] })
   ])
   sync()
   pageInitialized.value = true
