@@ -238,7 +238,7 @@ const exactMetricLabel = (value: number, mode: CategoryMetricMode = 'count'): st
     <article class="stat-card" data-watermark="ZC"><div class="stat-top"><span>资产总数</span><span class="tag blue">当前范围</span></div><div class="stat-value">{{ assets.length }}</div><div class="stat-note">账号范围内全部资产</div></article>
     <article class="stat-card" data-watermark="ZY"><div class="stat-top"><span>领用资产</span><span class="tag green">领用</span></div><div class="stat-value">{{ activeCount }}</div><div class="stat-note">已分配给员工或部门</div></article>
     <article class="stat-card" data-watermark="OA"><div class="stat-top"><span>待处理单据</span><span v-if="pendingCount > 0" class="tag amber">审批中</span></div><div class="stat-value">{{ pendingCount }}</div><div class="stat-note">资产动作等待审批或执行</div></article>
-    <button class="stat-card stat-card-link" data-watermark="LH" type="button" :aria-label="`查看 ${exitPendingReturnCount} 项离职人员资产`" @click="openOffboardedAssets"><div class="stat-top"><span>离职待归还</span><span v-if="exitPendingReturnCount > 0" class="tag amber">待处理</span></div><div class="stat-value">{{ exitPendingReturnCount }}</div><div class="stat-note">老系统标记为离职的资产，含交接中</div></button>
+    <button class="stat-card stat-card-link" data-watermark="LH" type="button" :aria-label="`查看 ${exitPendingReturnCount} 项离职人员资产`" @click="openOffboardedAssets"><div class="stat-top"><span>离职待退还</span><span v-if="exitPendingReturnCount > 0" class="tag amber">待处理</span></div><div class="stat-value">{{ exitPendingReturnCount }}</div><div class="stat-note">AMS 标记为离职的资产，含交接中</div></button>
   </section>
 
   <section class="grid content-grid session-only">

@@ -1,5 +1,5 @@
 import { apiRequest } from '../../../shared/api/http'
-import type { LegacyAssetSyncHistoryPage, LegacyAssetSyncStatus, SelfServiceSettings, SystemFormDefinition, SystemIntegration } from '../types/system-settings'
+import type { LegacyAssetSyncHistoryPage, LegacyAssetSyncRunItemPage, LegacyAssetSyncStatus, SelfServiceSettings, SystemFormDefinition, SystemIntegration } from '../types/system-settings'
 
 export const fetchIntegrations = async (): Promise<SystemIntegration[]> =>
   (await apiRequest<{ items: SystemIntegration[] }>('/api/system/integrations')).items || []
@@ -14,6 +14,9 @@ export const fetchLegacyAssetSyncStatus = (): Promise<LegacyAssetSyncStatus> =>
 
 export const fetchLegacyAssetSyncHistory = (page = 1, pageSize = 10): Promise<LegacyAssetSyncHistoryPage> =>
   apiRequest<LegacyAssetSyncHistoryPage>(`/api/system/legacy-asset-sync/history?page=${page}&pageSize=${pageSize}`)
+
+export const fetchLegacyAssetSyncRunItems = (runId: string, page = 1, pageSize = 20): Promise<LegacyAssetSyncRunItemPage> =>
+  apiRequest<LegacyAssetSyncRunItemPage>(`/api/system/legacy-asset-sync/history/${encodeURIComponent(runId)}/items?page=${page}&pageSize=${pageSize}`)
 
 export const runLegacyAssetFullSync = (): Promise<LegacyAssetSyncStatus> =>
   apiRequest<LegacyAssetSyncStatus>('/api/system/legacy-asset-sync/full-sync', { method: 'POST' })

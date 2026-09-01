@@ -1,23 +1,33 @@
 package team.acg.access.assets.sync;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PostConstruct;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 
 @Repository
 public class LegacyAssetSyncRepository {
     private static final String SYNC_CODE = "legacy-asset";
     private final JdbcTemplate jdbc;
+    private final com.fasterxml.jackson.databind.ObjectMapper mapper;
 
-    LegacyAssetSyncRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    LegacyAssetSyncRepository(JdbcTemplate jdbc, com.fasterxml.jackson.databind.ObjectMapper mapper) {
+        this.jdbc = jdbc;
+        this.mapper = mapper;
+    }
 
     @PostConstruct
     void initialize() {
@@ -55,6 +65,34 @@ public class LegacyAssetSyncRepository {
             )
             """);
         jdbc.execute("""
+            CREATE TABLE IF NOT EXISTS legacy_asset_sync_run_item (
+              run_item_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+              run_id VARCHAR(36) NOT NULL,
+              source_asset_id VARCHAR(64),
+              asset_code VARCHAR(128),
+              asset_name VARCHAR(512),
+              owner_name VARCHAR(256),
+              department_name VARCHAR(256),
+              asset_category VARCHAR(256),
+              brand VARCHAR(256),
+              model VARCHAR(512),
+              serial_no VARCHAR(512),
+              company_name VARCHAR(256),
+              owner_company_name VARCHAR(256),
+              location_name VARCHAR(256),
+              asset_status VARCHAR(512),
+              operation VARCHAR(32) NOT NULL,
+              result VARCHAR(16) NOT NULL,
+              error_message VARCHAR(2048),
+              source_payload LONGTEXT,
+              historical_inferred BOOLEAN NOT NULL DEFAULT FALSE,
+              recorded_at TIMESTAMP(3) NOT NULL,
+              INDEX idx_legacy_sync_run_item_run (run_id, run_item_id)
+            )
+            """);
+        ensureHistoricalInferredColumn();
+        backfillHistoricalRunItems();
+        jdbc.execute("""
             CREATE TABLE IF NOT EXISTS legacy_asset_sync_dead_letter (
               dead_letter_id VARCHAR(36) PRIMARY KEY,
               event_key VARCHAR(191) NOT NULL,
@@ -74,6 +112,20 @@ public class LegacyAssetSyncRepository {
               locked_until TIMESTAMP(3) NOT NULL
             )
             """);
+    }
+
+    private void ensureHistoricalInferredColumn() {
+        Integer columnCount = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM information_schema.columns "
+                + "WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?",
+            Integer.class,
+            "legacy_asset_sync_run_item",
+            "historical_inferred"
+        );
+        if (columnCount == null || columnCount == 0) {
+            jdbc.execute("ALTER TABLE legacy_asset_sync_run_item "
+                + "ADD COLUMN historical_inferred BOOLEAN NOT NULL DEFAULT FALSE");
+        }
     }
 
     boolean tryAcquireLock(String ownerId, Instant expiresAt) {
@@ -147,6 +199,48 @@ public class LegacyAssetSyncRepository {
             }, SYNC_CODE, pageSize, offset);
     }
 
+    boolean runExists(String runId) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM legacy_asset_sync_run WHERE sync_code = ? AND run_id = ?",
+            Integer.class, SYNC_CODE, runId);
+        return count != null && count > 0;
+    }
+
+    int runItemCount(String runId) {
+        Integer total = jdbc.queryForObject("SELECT COUNT(*) FROM legacy_asset_sync_run_item WHERE run_id = ?", Integer.class, runId);
+        return total == null ? 0 : total;
+    }
+
+    List<Map<String, Object>> runItems(String runId, int page, int pageSize) {
+        int offset = (page - 1) * pageSize;
+        return jdbc.query("SELECT run_item_id, source_asset_id, asset_code, asset_name, owner_name, department_name, asset_category, brand, model, serial_no, "
+                + "company_name, owner_company_name, location_name, asset_status, operation, result, error_message, source_payload, historical_inferred, recorded_at "
+                + "FROM legacy_asset_sync_run_item WHERE run_id = ? ORDER BY run_item_id ASC LIMIT ? OFFSET ?",
+            (rs, row) -> {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", rs.getLong("run_item_id"));
+                item.put("sourceAssetId", rs.getString("source_asset_id"));
+                item.put("assetCode", rs.getString("asset_code"));
+                item.put("assetName", rs.getString("asset_name"));
+                item.put("ownerName", rs.getString("owner_name"));
+                item.put("departmentName", rs.getString("department_name"));
+                item.put("assetCategory", rs.getString("asset_category"));
+                item.put("brand", rs.getString("brand"));
+                item.put("model", rs.getString("model"));
+                item.put("serialNo", rs.getString("serial_no"));
+                item.put("companyName", rs.getString("company_name"));
+                item.put("ownerCompanyName", rs.getString("owner_company_name"));
+                item.put("locationName", rs.getString("location_name"));
+                item.put("assetStatus", rs.getString("asset_status"));
+                item.put("operation", rs.getString("operation"));
+                item.put("result", rs.getString("result"));
+                if (rs.getString("error_message") != null) item.put("errorMessage", rs.getString("error_message"));
+                if (rs.getString("source_payload") != null) item.put("sourcePayload", rs.getString("source_payload"));
+                item.put("historicalInferred", rs.getBoolean("historical_inferred"));
+                item.put("recordedAt", rs.getTimestamp("recorded_at").toInstant().toString());
+                return item;
+            }, runId, pageSize, offset);
+    }
+
     List<Map<String, Object>> deadLetters(int limit) {
         int boundedLimit = Math.max(1, Math.min(limit, 200));
         return jdbc.query("SELECT dead_letter_id, event_key, source_asset_id, error_message, retry_count, status, created_at, updated_at "
@@ -192,6 +286,39 @@ public class LegacyAssetSyncRepository {
         resolveDeadLetters(eventKey, now);
     }
 
+    void recordRunItem(String runId, JsonNode source, String operation, String result, String assetStatus, String error) {
+        recordRunItem(runId, source, operation, result, assetStatus, error, false);
+    }
+
+    void recordRunItem(String runId, JsonNode source, String operation, String result, String assetStatus, String error, boolean historicalInferred) {
+        Instant now = Instant.now();
+        JsonNode values = source != null && source.path("legacySourcePayload").isObject()
+            ? source.path("legacySourcePayload") : source;
+        jdbc.update("INSERT INTO legacy_asset_sync_run_item (run_id, source_asset_id, asset_code, asset_name, owner_name, department_name, asset_category, brand, model, serial_no, "
+                + "company_name, owner_company_name, location_name, asset_status, operation, result, error_message, source_payload, historical_inferred, recorded_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            runId,
+            sourceText(values, "assetId", "legacyAssetId", 64),
+            sourceText(values, "assetCode", "legacyAssetCode", 128),
+            sourceText(values, "assetName", "name", 512),
+            sourceText(values, "employeeName", "owner", 256),
+            sourceText(values, "departmentName", "department", 256),
+            sourceText(values, "assetsCategoryName", "category", 256),
+            sourceText(values, "brand", "brand", 256),
+            sourceText(values, "model", "model", 512),
+            sourceText(values, "assetSequenceNo", "sn", 512),
+            sourceText(values, "useCompanyName", "company", 256),
+            sourceText(values, "belongCompanyName", "ownerCompany", 256),
+            sourceText(values, "placeName", "location", 256),
+            truncateField(assetStatus == null || assetStatus.isBlank() ? sourceText(values, "legacyStatusDisplay", "status", 512) : assetStatus, 512),
+            truncateField(operation, 32),
+            truncateField(result, 16),
+            error == null || error.isBlank() ? null : truncate(error),
+            values == null ? null : values.toString(),
+            historicalInferred,
+            Timestamp.from(now));
+    }
+
     void resolveDeadLetters(String eventKey) {
         resolveDeadLetters(eventKey, Instant.now());
     }
@@ -231,5 +358,112 @@ public class LegacyAssetSyncRepository {
     private String truncate(String value) {
         String text = value == null ? "Unknown error" : value;
         return text.length() <= 2_048 ? text : text.substring(0, 2_048);
+    }
+
+    private String sourceText(JsonNode source, String field, String fallbackField, int maxLength) {
+        if (source == null) return "";
+        String value = source.path(field).asText("");
+        if (value.isBlank() && fallbackField != null) value = source.path(fallbackField).asText("");
+        return truncateField(value, maxLength);
+    }
+
+    private String truncateField(String value, int maxLength) {
+        String text = value == null ? "" : value.trim();
+        return text.length() <= maxLength ? text : text.substring(0, maxLength);
+    }
+
+    /** Populate detail rows for runs created before per-asset audit logging existed. */
+    private void backfillHistoricalRunItems() {
+        List<String> runIds = jdbc.query("SELECT r.run_id FROM legacy_asset_sync_run r "
+                + "WHERE r.sync_code = ? AND r.status <> 'RUNNING' "
+                + "AND r.fetched_count > 0 AND NOT EXISTS (SELECT 1 FROM legacy_asset_sync_run_item i WHERE i.run_id = r.run_id) "
+                + "ORDER BY r.started_at", (rs, row) -> rs.getString(1), SYNC_CODE);
+        if (runIds.isEmpty()) return;
+        List<JsonNode> assets = jdbc.query("SELECT document FROM asset_record", (rs, row) -> read(rs.getString(1)));
+        String sql = "INSERT INTO legacy_asset_sync_run_item (run_id, source_asset_id, asset_code, asset_name, owner_name, department_name, asset_category, brand, model, serial_no, "
+            + "company_name, owner_company_name, location_name, asset_status, operation, result, error_message, source_payload, historical_inferred, recorded_at) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        jdbc.execute((Connection connection) -> {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                int pending = 0;
+                for (String runId : runIds) {
+                    Integer fetchedCount = jdbc.queryForObject(
+                        "SELECT fetched_count FROM legacy_asset_sync_run WHERE run_id = ?",
+                        Integer.class,
+                        runId
+                    );
+                    Set<String> eventAssetIds = new HashSet<>(jdbc.query(
+                        "SELECT DISTINCT source_asset_id FROM legacy_asset_sync_event WHERE run_id = ?",
+                        (rs, row) -> rs.getString(1), runId));
+                    // A run without events is only safe to infer when it was a full snapshot.
+                    // Small event batches created before audit logging must remain explicitly empty.
+                    boolean fullSnapshot = fetchedCount != null && fetchedCount >= assets.size();
+                    if (eventAssetIds.isEmpty() && !fullSnapshot) continue;
+                    for (JsonNode asset : assets) {
+                        if (!"bear-rental-ams".equals(asset.path("sourceSystem").asText())) continue;
+                        String sourceId = asset.path("legacyAssetId").asText("");
+                        if (!eventAssetIds.isEmpty() && !eventAssetIds.contains(sourceId)) continue;
+                        Object[] values = runItemParameters(runId, asset, "UPSERT", "WRITTEN", "", null, true);
+                        for (int index = 0; index < values.length; index++) statement.setObject(index + 1, values[index]);
+                        statement.addBatch();
+                        pending++;
+                        if (pending >= 500) {
+                            statement.executeBatch();
+                            connection.commit();
+                            pending = 0;
+                        }
+                    }
+                }
+                if (pending > 0) {
+                    statement.executeBatch();
+                    connection.commit();
+                }
+            } catch (Exception error) {
+                connection.rollback();
+                throw error;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
+            return null;
+        });
+    }
+
+    private Object[] runItemParameters(String runId, JsonNode source, String operation, String result,
+                                       String assetStatus, String error, boolean historicalInferred) {
+        Instant now = Instant.now();
+        JsonNode values = source != null && source.path("legacySourcePayload").isObject()
+            ? source.path("legacySourcePayload") : source;
+        return new Object[]{
+            runId,
+            sourceText(values, "assetId", "legacyAssetId", 64),
+            sourceText(values, "assetCode", "legacyAssetCode", 128),
+            sourceText(values, "assetName", "name", 512),
+            sourceText(values, "employeeName", "owner", 256),
+            sourceText(values, "departmentName", "department", 256),
+            sourceText(values, "assetsCategoryName", "category", 256),
+            sourceText(values, "brand", "brand", 256),
+            sourceText(values, "model", "model", 512),
+            sourceText(values, "assetSequenceNo", "sn", 512),
+            sourceText(values, "useCompanyName", "company", 256),
+            sourceText(values, "belongCompanyName", "ownerCompany", 256),
+            sourceText(values, "placeName", "location", 256),
+            truncateField(assetStatus == null || assetStatus.isBlank() ? sourceText(values, "legacyStatusDisplay", "status", 512) : assetStatus, 512),
+            truncateField(operation, 32),
+            truncateField(result, 16),
+            error == null || error.isBlank() ? null : truncate(error),
+            values == null ? null : values.toString(),
+            historicalInferred,
+            Timestamp.from(now)
+        };
+    }
+
+    private JsonNode read(String value) {
+        try {
+            return mapper.readTree(value);
+        } catch (Exception error) {
+            throw new IllegalStateException("Asset document is invalid", error);
+        }
     }
 }

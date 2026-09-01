@@ -71,11 +71,25 @@ public class StoreController {
             if (permissions != null && identity
                 .map(value -> permissions.stream().anyMatch(value::hasPermission))
                 .orElse(true)) {
-                values.put(key, record.value());
+                JsonNode document = record.value();
+                if ("assetPortalSelfServiceSettingsV9".equals(key)
+                    && identity.map(value -> !value.manager()).orElse(false)) {
+                    document = redactSelfServiceScopeRules(document);
+                }
+                values.put(key, document);
                 updatedAt.put(key, record.updatedAt());
             }
         });
         return Map.of("values", values, "updatedAt", updatedAt);
+    }
+
+    private JsonNode redactSelfServiceScopeRules(JsonNode settings) {
+        if (settings == null || !settings.isObject()) return settings;
+        var copy = settings.deepCopy();
+        for (String key : new String[] {"receiveAsset", "borrowAsset"}) {
+            if (copy.path(key).isObject()) ((com.fasterxml.jackson.databind.node.ObjectNode) copy.path(key)).remove("scopeRules");
+        }
+        return copy;
     }
 
     @GetMapping("/item")

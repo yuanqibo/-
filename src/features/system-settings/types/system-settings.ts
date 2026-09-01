@@ -51,6 +51,36 @@ export type LegacyAssetSyncHistoryPage = {
   total: number
 }
 
+export type LegacyAssetSyncRunItem = {
+  id: number
+  sourceAssetId?: string
+  assetCode?: string
+  assetName?: string
+  ownerName?: string
+  departmentName?: string
+  assetCategory?: string
+  brand?: string
+  model?: string
+  serialNo?: string
+  companyName?: string
+  ownerCompanyName?: string
+  locationName?: string
+  assetStatus?: string
+  operation: string
+  result: string
+  errorMessage?: string
+  sourcePayload?: string
+  historicalInferred?: boolean
+  recordedAt: string
+}
+
+export type LegacyAssetSyncRunItemPage = {
+  items: LegacyAssetSyncRunItem[]
+  page: number
+  pageSize: number
+  total: number
+}
+
 export type SystemFormDefinition = {
   id: string
   code: string
@@ -69,6 +99,15 @@ export type SelfServiceItem = {
   remarkPrompt: string
   categories?: string[]
   allowEmployeeAddDevice?: boolean
+  scopeRules?: SelfServiceScopeRule[]
+}
+
+export type SelfServiceScopeRule = {
+  enabled: boolean
+  audienceType: 'all' | 'company' | 'department' | 'role' | 'employee'
+  audienceValues: string[]
+  assetSelectorType: 'assetIds' | 'categories' | 'locations' | 'tags'
+  assetValues: string[]
 }
 
 export type SelfServiceSignItem = {

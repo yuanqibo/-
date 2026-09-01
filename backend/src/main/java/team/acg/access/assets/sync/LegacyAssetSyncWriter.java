@@ -53,6 +53,10 @@ public class LegacyAssetSyncWriter {
         assets.upsertFromSync(asset, syncedAt);
     }
 
+    String displayStatus(JsonNode source) {
+        return status(source).displayStatus();
+    }
+
     private ObjectNode map(JsonNode source, Instant syncedAt) {
         long sourceAssetId = source.path("assetId").asLong(0);
         if (sourceAssetId <= 0) throw new IllegalArgumentException("Legacy asset detail has no assetId");

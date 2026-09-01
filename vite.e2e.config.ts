@@ -23,6 +23,22 @@ const browserQaApi = (): Plugin => {
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const path = String(request.url || '').split('?')[0]
+        if (path === '/api/system/legacy-asset-sync/status' && request.method === 'GET') return json(response, {
+          sourceSystem: 'bear-rental-ams', sourceOfTruth: 'legacy-ams', baseUrl: 'https://ams.example.com', readOnly: true,
+          schedule: '0 0/30 * * * *', timeZone: 'Asia/Shanghai', status: 'SUCCESS', fetchedCount: 1,
+          appliedCount: 1, failedCount: 0, startedAt: '2026-08-31T08:00:00Z', completedAt: '2026-08-31T08:00:02Z'
+        })
+        if (path === '/api/system/legacy-asset-sync/history' && request.method === 'GET') return json(response, {
+          items: [{ id: 'ams-sync-run-001', status: 'SUCCESS', fetchedCount: 1, appliedCount: 1, failedCount: 0, windowStart: '2026-08-31T08:00:00Z', windowEnd: '2026-08-31T08:00:02Z', startedAt: '2026-08-31T08:00:00Z', completedAt: '2026-08-31T08:00:02Z' }],
+          page: 1, pageSize: 10, total: 1
+        })
+        if (path === '/api/system/legacy-asset-sync/history/ams-sync-run-001/items' && request.method === 'GET') return json(response, {
+          items: [{ id: 1, sourceAssetId: '7', assetCode: 'PC-007', assetName: '研发笔记本', ownerName: '张三', departmentName: '研发部', assetCategory: '笔记本', brand: 'Lenovo', model: 'ThinkBook 14+', serialNo: 'SN-007', companyName: 'Access', ownerCompanyName: 'Access', locationName: '上海办公室', assetStatus: '领用', operation: 'UPSERT', result: 'WRITTEN', sourcePayload: '{"assetId":7,"assetCode":"PC-007","employeeName":"张三"}', recordedAt: '2026-08-31T08:00:02Z' }],
+          page: 1, pageSize: 20, total: 1
+        })
+        if (path === '/api/system/integrations' && request.method === 'GET') return json(response, {
+          items: [{ id: 'int-1', code: 'ECP', name: 'ECP平台', provider: 'ECP', baseUrl: 'https://ecp.example.com', enabled: true, config: {}, secretConfigured: true, version: 1, updatedAt: '2026-07-19T10:00:00Z' }]
+        })
         if (path === '/api/assets' && request.method === 'GET') return json(response, { items: assets, disposedCount: 1 })
         if (path === '/api/asset-operations') return json(response, { items: [], total: 0 })
         if (path === '/api/business-data') return json(response, { values: { requests: [], stocktakes: [] }, versions: {} })

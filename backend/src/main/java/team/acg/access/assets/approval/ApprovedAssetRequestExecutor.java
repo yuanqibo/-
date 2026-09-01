@@ -44,6 +44,7 @@ public class ApprovedAssetRequestExecutor {
         ObjectNode fields = mapper.createObjectNode();
         List<String> assetIds = requestAssetIds(item);
         if (Set.of("receive", "borrow").contains(action)) {
+            assetService.requireSelfServiceScopeForApprovedRequest(assetIds, item);
             assetService.requireStatusForApprovedRequest(assetIds, Set.of("空闲"));
         }
         fields.put("operator", operator.name());

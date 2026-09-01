@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.store.PortalReferenceCatalog;
+import team.acg.access.assets.business.SelfServiceAssetScopeService;
 
 import java.util.List;
 import java.util.Set;
@@ -58,6 +59,26 @@ class AssetServiceScopeTest {
             Set.of("asset:item:view", "asset:request:create"));
 
         assertThat(service.listFor(identity)).extracting(item -> item.path("id").asText())
+            .containsExactly("A-1", "A-2");
+    }
+
+    @Test
+    void employeeListUsesTheConfiguredSelfServiceScopeForUnassignedAssets() throws Exception {
+        var scope = mock(SelfServiceAssetScopeService.class);
+        var scopedService = new AssetService(
+            repository, mapper, mock(PortalReferenceCatalog.class), mock(AssetCodeGenerator.class),
+            mock(AssetWorkflowPolicy.class), mock(AssetOperationRepository.class), scope);
+        var owned = mapper.readTree("{\"id\":\"A-1\",\"ownerSubject\":\"user-1\",\"status\":\"领用\"}");
+        var allowed = mapper.readTree("{\"id\":\"A-2\",\"status\":\"空闲\"}");
+        var hidden = mapper.readTree("{\"id\":\"A-3\",\"status\":\"空闲\"}");
+        when(repository.findActive()).thenReturn(List.of(owned, allowed, hidden));
+        when(scope.filterForList(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+            .thenReturn(List.of(allowed));
+        var identity = new RequestIdentityService.Identity(
+            "李雷", "lilei", "account-1", "user-1", "tenant-1", "销售部", "示例公司", Set.of("dept-sales"), "employee",
+            Set.of("asset:item:view", "asset:request:create"));
+
+        assertThat(scopedService.listFor(identity)).extracting(item -> item.path("id").asText())
             .containsExactly("A-1", "A-2");
     }
 

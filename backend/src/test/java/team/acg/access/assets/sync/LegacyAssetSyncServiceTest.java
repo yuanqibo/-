@@ -37,6 +37,7 @@ class LegacyAssetSyncServiceTest {
         properties = new LegacyAssetSyncProperties();
         properties.setSafetyDelay(Duration.ZERO);
         properties.setOverlap(Duration.ofMinutes(10));
+        properties.setOwnerStatusRefreshEnabled(false);
         sync = mock(LegacyAssetSyncRepository.class);
         writer = mock(LegacyAssetSyncWriter.class);
         assets = mock(AssetRepository.class);
@@ -61,6 +62,7 @@ class LegacyAssetSyncServiceTest {
 
         verify(writer).upsert(eq(detail), any());
         verify(writer).markDeleted(eq(8L), eq("PC-008"), any());
+        verify(sync, times(2)).recordRunItem(eq("run-1"), any(), anyString(), eq("WRITTEN"), any(), any());
         verify(sync, times(2)).recordEvent(anyString(), anyString(), anyInt(), anyString(), eq("run-1"));
         verify(sync).resolveDeadLetters("7:1");
         verify(sync).complete(eq("run-1"), any(), eq(2), eq(2), eq(0));
@@ -83,9 +85,54 @@ class LegacyAssetSyncServiceTest {
 
         service.run();
 
+        verify(sync).recordRunItem(eq("run-2"), any(), anyString(), eq("FAILED"), any(), any());
         verify(sync).recordDeadLetter(eq("7:1"), eq("7"), eq("target database unavailable"));
         verify(sync).complete(eq("run-2"), any(), eq(1), eq(0), eq(1));
         verify(sync, never()).fail(anyString(), anyString(), anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
+    void recordsAlreadyProcessedChangesAsSkippedRunItems() {
+        Instant cursor = Instant.parse("2026-08-24T00:00:00Z");
+        when(sync.tryAcquireLock(anyString(), any())).thenReturn(true);
+        when(sync.cursor()).thenReturn(Optional.of(cursor));
+        when(sync.startRun(any(), any())).thenReturn("run-skipped");
+        when(sync.eventExists(anyString())).thenReturn(true);
+        ArrayNode changes = mapper.createArrayNode();
+        changes.addObject().put("assetId", 7).put("assetCode", "PC-007").put("changeType", 1);
+        when(client.queryAssetChanges(any(), any())).thenReturn(changes);
+        JsonNode detail = mapper.createObjectNode().put("assetId", 7).put("assetCode", "PC-007");
+        when(client.queryAssetSnapshot(7)).thenReturn(detail);
+
+        service.run();
+
+        verify(writer, never()).upsert(any(), any());
+        verify(sync).recordRunItem(eq("run-skipped"), eq(detail), eq("UPSERT"), eq("SKIPPED"), any(), any());
+        verify(sync).complete(eq("run-skipped"), any(), eq(1), eq(0), eq(0));
+    }
+
+    @Test
+    void refreshesOffboardedOwnersEvenWhenTheirAssetsHaveNoChangeEvent() {
+        properties.setOwnerStatusRefreshEnabled(true);
+        Instant cursor = Instant.parse("2026-08-24T00:00:00Z");
+        when(sync.tryAcquireLock(anyString(), any())).thenReturn(true);
+        when(sync.cursor()).thenReturn(Optional.of(cursor));
+        when(sync.startRun(any(), any())).thenReturn("run-owner-status");
+        when(sync.eventExists(anyString())).thenReturn(false);
+        when(client.queryAssetChanges(any(), any())).thenReturn(mapper.createArrayNode());
+        JsonNode offboarded = mapper.createObjectNode().put("assetId", 4565599)
+            .put("assetCode", "010100814").put("employeeName", "李金磊").put("jobStatus", 2);
+        JsonNode page = mapper.createObjectNode().put("hasNextPage", false)
+            .set("list", mapper.createArrayNode().add(offboarded));
+        when(client.pageAssets(anyInt(), anyInt(), eq(true))).thenReturn(page);
+
+        service.run();
+
+        verify(writer).upsert(eq(offboarded), any());
+        verify(sync).recordRunItem(eq("run-owner-status"), eq(offboarded), eq("OWNER_STATUS_REFRESH"),
+            eq("WRITTEN"), any(), any());
+        verify(sync).recordEvent(anyString(), eq("4565599"), eq(1), anyString(), eq("run-owner-status"));
+        verify(sync).complete(eq("run-owner-status"), any(), eq(1), eq(1), eq(0));
     }
 
     @Test
@@ -113,6 +160,7 @@ class LegacyAssetSyncServiceTest {
 
         verify(writer).upsert(eq(summary), any());
         verify(client, never()).queryAssetSnapshot(anyInt());
+        verify(sync).recordRunItem(eq("bootstrap-1"), eq(summary), eq("UPSERT"), eq("WRITTEN"), any(), any());
         verify(sync).complete(eq("bootstrap-1"), any(), eq(1), eq(1), eq(0));
         verify(assets).reconcileSourceSnapshot(eq("bear-rental-ams"), eq(java.util.Set.of("legacy-asset-7")));
     }
@@ -138,6 +186,7 @@ class LegacyAssetSyncServiceTest {
         verify(client).pageAssets(eq(2), anyInt(), eq(true));
         verify(writer).upsert(eq(first), any());
         verify(writer).upsert(eq(second), any());
+        verify(sync, times(2)).recordRunItem(eq("bootstrap-pages"), any(), eq("UPSERT"), eq("WRITTEN"), any(), any());
         verify(sync).complete(eq("bootstrap-pages"), any(), eq(2), eq(2), eq(0));
         verify(assets).reconcileSourceSnapshot(eq("bear-rental-ams"),
             eq(java.util.Set.of("legacy-asset-7", "legacy-asset-8")));
@@ -156,6 +205,7 @@ class LegacyAssetSyncServiceTest {
 
         verify(writer).upsert(eq(summary), any());
         verify(client, never()).queryAssetChanges(any(), any());
+        verify(sync).recordRunItem(eq("full-status-refresh"), eq(summary), eq("UPSERT"), eq("WRITTEN"), any(), any());
         verify(sync, never()).recordEvent(anyString(), anyString(), anyInt(), anyString(), anyString());
         verify(sync).complete(eq("full-status-refresh"), any(), eq(1), eq(1), eq(0));
         verify(assets).reconcileSourceSnapshot(eq("bear-rental-ams"), eq(java.util.Set.of("legacy-asset-24")));

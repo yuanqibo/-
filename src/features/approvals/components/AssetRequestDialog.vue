@@ -4,7 +4,7 @@ import { Close, Delete, Plus, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import SignaturePad from '../../../shared/components/SignaturePad.vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
-import { searchDirectoryPeople } from '../../assets/api/assets.api'
+import { fetchSelfServiceAssets, searchDirectoryPeople } from '../../assets/api/assets.api'
 import { useAssets } from '../../assets/composables/useAssets'
 import { extractScannedAssetCode } from '../../assets/composables/assetScan'
 import type { ApprovalRecord } from '../types/approval'
@@ -38,6 +38,8 @@ const requestSignatureImage = ref('')
 const requestOperators = ref<RequestOperator[]>([])
 const requestOperatorsLoading = ref(false)
 const requestOperatorsError = ref(false)
+const selfServiceAssets = ref<AssetRecord[]>([])
+const selfServiceAssetsLoaded = ref(false)
 const form = reactive({
   type: '资产领用',
   assetIds: [] as string[],
@@ -129,6 +131,7 @@ const requestOperatorPlaceholder = computed(() => requestOperatorsLoading.value
     ? '经办人加载失败'
     : requestOperators.value.length ? '请选择经办人' : '暂未配置经办人')
 const availableCategories = computed(() => {
+  if (selfServiceAssetsLoaded.value) return [...new Set(selfServiceAssets.value.map((item) => item.category).filter(Boolean))]
   const settingKey = isSelfBorrow.value ? 'borrowAsset' : 'receiveAsset'
   const settings = store.value.assetPortalSelfServiceSettingsV9?.[settingKey]
   if (!settings || typeof settings !== 'object') return []
@@ -143,7 +146,11 @@ const belongsToCurrentEmployee = (item: AssetRecord): boolean => {
   return Boolean(item.owner && item.owner === user.value?.name)
 }
 const requestAssets = computed(() => assets.value.filter((item) => {
-  if (isAvailableSelfService.value) return item.status === '空闲' && availableCategories.value.includes(item.category)
+  if (isAvailableSelfService.value) {
+    const scoped = selfServiceAssetsLoaded.value ? selfServiceAssets.value : assets.value
+    return scoped.some((candidate) => candidate.id === item.id)
+      && item.status === '空闲'
+  }
   if (isSelfGiveBack.value) return ['借用', '借用中'].includes(item.status) && belongsToCurrentEmployee(item)
   if (form.type === '资产退还') return item.status === '领用' && (!item.owner || item.owner === user.value?.name)
   if (form.type === '资产交接') return ['领用', '领用中', '借用', '借用中'].includes(item.status) && (!item.owner || item.owner === user.value?.name)
@@ -207,7 +214,12 @@ const prepare = async (): Promise<void> => {
   receiverQuery.value = ''
   requestConfirmed.value = false
   requestSignatureImage.value = ''
-  await Promise.all([loadAssets(), loadStore(), loadRequestOperators()])
+  selfServiceAssets.value = []
+  selfServiceAssetsLoaded.value = false
+  await Promise.all([loadAssets(), loadStore(), loadRequestOperators(),
+    isAvailableSelfService.value
+      ? fetchSelfServiceAssets(isSelfBorrow.value ? 'borrow' : 'receive').then((items) => { selfServiceAssets.value = items; selfServiceAssetsLoaded.value = true })
+      : Promise.resolve()])
   if (!requestEnabled.value) {
     ElMessage.warning('该员工自助功能已关闭')
     close()

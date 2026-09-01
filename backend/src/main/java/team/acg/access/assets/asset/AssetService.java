@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -23,8 +24,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.store.PortalReferenceCatalog;
+import team.acg.access.assets.business.SelfServiceAssetScopeService;
 
 @Service
 public class AssetService {
@@ -50,6 +53,7 @@ public class AssetService {
     private final AssetCodeGenerator codeGenerator;
     private final AssetWorkflowPolicy workflowPolicy;
     private final AssetOperationRepository operationRepository;
+    private final SelfServiceAssetScopeService selfServiceAssetScope;
     /**
      * During the overlap period the legacy system remains the only write authority.
      * Keeping this as configuration rather than a compile-time switch allows a
@@ -61,15 +65,23 @@ public class AssetService {
     private boolean legacySyncReadOnly;
     public static final Actor SYSTEM = Actor.SYSTEM;
 
+    @Autowired
     public AssetService(AssetRepository repository, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog,
                         AssetCodeGenerator codeGenerator, AssetWorkflowPolicy workflowPolicy,
-                        AssetOperationRepository operationRepository) {
+                        AssetOperationRepository operationRepository, SelfServiceAssetScopeService selfServiceAssetScope) {
         this.repository = repository;
         this.mapper = mapper;
         this.referenceCatalog = referenceCatalog;
         this.codeGenerator = codeGenerator;
         this.workflowPolicy = workflowPolicy;
         this.operationRepository = operationRepository;
+        this.selfServiceAssetScope = selfServiceAssetScope;
+    }
+
+    public AssetService(AssetRepository repository, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog,
+                        AssetCodeGenerator codeGenerator, AssetWorkflowPolicy workflowPolicy,
+                        AssetOperationRepository operationRepository) {
+        this(repository, mapper, referenceCatalog, codeGenerator, workflowPolicy, operationRepository, null);
     }
 
     public List<JsonNode> list() {
@@ -96,13 +108,23 @@ public class AssetService {
     public List<JsonNode> listFor(RequestIdentityService.Identity identity) {
         if (identity.manager()) return list();
         boolean canCreateRequest = identity.hasPermission("asset:request:create");
-        return list().stream().filter(asset -> {
+        List<JsonNode> visible = list().stream().filter(asset -> {
             String ownerSubject = asset.path("ownerSubject").asText();
             boolean owned = (!identity.subject().isBlank() && identity.subject().equals(ownerSubject))
                 || (!identity.directorySubject().isBlank() && identity.directorySubject().equals(ownerSubject));
             return owned || canCreateRequest && UNASSIGNED.contains(asset.path("status").asText());
-        })
-            .toList();
+        }).toList();
+        if (!canCreateRequest || selfServiceAssetScope == null) return visible;
+        JsonNode settings = selfServiceAssetScope.loadSettings();
+        Set<String> ownedIds = visible.stream().filter(asset -> {
+            String ownerSubject = asset.path("ownerSubject").asText();
+            return (!identity.subject().isBlank() && identity.subject().equals(ownerSubject))
+                || (!identity.directorySubject().isBlank() && identity.directorySubject().equals(ownerSubject));
+        }).map(asset -> asset.path("id").asText()).collect(java.util.stream.Collectors.toSet());
+        Set<String> scopedIds = selfServiceAssetScope.filterForList(visible, identity, settings).stream()
+            .map(asset -> asset.path("id").asText()).collect(java.util.stream.Collectors.toSet());
+        return visible.stream().filter(asset -> ownedIds.contains(asset.path("id").asText())
+            || scopedIds.contains(asset.path("id").asText())).toList();
     }
 
     public List<JsonNode> findAccessibleByIds(RequestIdentityService.Identity identity, Collection<String> assetIds) {
@@ -111,6 +133,16 @@ public class AssetService {
         return listFor(identity).stream()
             .filter(asset -> requested.contains(asset.path("id").asText()))
             .toList();
+    }
+
+    public List<JsonNode> listAvailableFor(RequestIdentityService.Identity identity, String type) {
+        List<JsonNode> active = list();
+        if (identity.manager() || selfServiceAssetScope == null) {
+            return active.stream().filter(this::isAvailable).toList();
+        }
+        String settingKey = "borrow".equalsIgnoreCase(type) ? "borrowAsset" : "receiveAsset";
+        return selfServiceAssetScope.filterAvailable(active, identity,
+            selfServiceAssetScope.loadSettings(), settingKey);
     }
 
     public boolean isAvailable(JsonNode asset) {
@@ -151,6 +183,31 @@ public class AssetService {
             if (!allowedStatuses.contains(asset.path("status").asText())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Requested asset status changed before approval: " + assetId);
+            }
+        }
+    }
+
+    @Transactional
+    public void requireSelfServiceScopeForApprovedRequest(Collection<String> assetIds, JsonNode request) {
+        if (selfServiceAssetScope == null || request == null || !request.path("selfServiceRequest").asBoolean(false)) return;
+        String settingKey = "资产借用".equals(request.path("type").asText()) ? "borrowAsset" : "receiveAsset";
+        Set<String> departmentIds = request.path("applicantDepartmentIds").isArray()
+            ? java.util.stream.StreamSupport.stream(request.path("applicantDepartmentIds").spliterator(), false)
+                .map(JsonNode::asText).collect(Collectors.toSet()) : Set.of();
+        RequestIdentityService.Identity applicant = new RequestIdentityService.Identity(
+            request.path("applicant").asText(""), request.path("applicant").asText(""),
+            request.path("applicantSubject").asText(""), request.path("applicantDirectorySubject").asText(""),
+            "", request.path("department").asText(""), request.path("company").asText(""), departmentIds,
+            request.path("applicantRoleCode").asText(""), Set.of("asset:request:create"));
+        JsonNode settings = selfServiceAssetScope.loadSettings();
+        JsonNode policy = settings == null ? null : settings.path(settingKey);
+        Map<String, JsonNode> assets = repository.findAll().stream().collect(Collectors.toMap(
+            asset -> asset.path("id").asText(), asset -> asset));
+        for (String assetId : assetIds) {
+            JsonNode asset = assets.get(assetId);
+            if (!selfServiceAssetScope.allows(asset, applicant, policy, settingKey)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Requested asset is outside the current self-service scope: " + assetId);
             }
         }
     }

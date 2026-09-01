@@ -13,6 +13,7 @@ import {
   saveAssetCodeSettings,
   saveCatalog,
   saveLabelSettings,
+  withdrawStocktake as withdrawStocktakeRequest,
   updateStocktake as updateStocktakeRequest
 } from '../api/assets.api'
 import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, PortalStoreValues } from '../types/assets'
@@ -240,6 +241,10 @@ const updateStocktake = async (id: string, value: Pick<BusinessRecord, 'checked'
   state.business.stocktakes = await updateStocktakeRequest(id, value)
 }
 
+const withdrawStocktake = async (id: string): Promise<void> => {
+  state.business.stocktakes = await withdrawStocktakeRequest(id)
+}
+
 export const useAssets = () => ({
   state: readonly(state),
   assets: computed(() => state.assets),
@@ -260,5 +265,6 @@ export const useAssets = () => ({
   saveCodeRules,
   saveLabels,
   createStocktake,
-  updateStocktake
+  updateStocktake,
+  withdrawStocktake
 })

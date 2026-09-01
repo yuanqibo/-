@@ -132,6 +132,25 @@ test.describe('登录后门户质量回归', () => {
     }
   })
 
+  test('AMS 同步记录可查看具体资产、使用人与原始数据', async ({ page }) => {
+    await openApp(page, '/system/integrations')
+
+    await page.getByRole('button', { name: '同步记录', exact: true }).click()
+    const history = page.getByRole('dialog', { name: 'AMS资产同步记录' })
+    await expect(history).toBeVisible()
+    await history.getByRole('button', { name: '详情', exact: true }).click()
+
+    const details = page.getByRole('dialog', { name: /同步明细/ }).last()
+    await expect(details).toContainText('PC-007')
+    await expect(details).toContainText('研发笔记本')
+    await expect(details).toContainText('张三')
+    await expect(details).toContainText('研发部')
+    await details.getByRole('button', { name: '查看', exact: true }).click()
+
+    const sourceData = page.getByRole('dialog', { name: 'AMS 原始同步数据' })
+    await expect(sourceData).toContainText('"employeeName": "张三"')
+  })
+
   test('资产列表和详情展示老系统标记的离职使用人', async ({ page }) => {
     await openApp(page, '/assets', {
       assets: [{

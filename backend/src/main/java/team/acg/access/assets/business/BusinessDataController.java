@@ -164,6 +164,8 @@ public class BusinessDataController {
             item.put("applicantDirectorySubject", value.directorySubject());
             item.put("department", value.department());
             item.put("company", value.company());
+            item.put("applicantRoleCode", value.roleCode());
+            item.set("applicantDepartmentIds", mapper.valueToTree(value.departmentIds()));
         });
         item.put("asset", command.asset().trim());
         item.put("reason", command.reason() == null ? "" : command.reason().trim());
@@ -287,6 +289,9 @@ public class BusinessDataController {
     @RequirePermission(permissions = "asset:stocktake:update")
     public ResponseEntity<?> updateStocktake(@PathVariable String id, @RequestBody UpdateStocktake command) {
         return updateItem("stocktakes", id, item -> {
+            if (Set.of("已完成", "已撤回").contains(item.path("progress").asText())) {
+                throw new IllegalArgumentException("Completed or withdrawn stocktake cannot be updated");
+            }
             int total = item.path("total").asInt();
             int checked = command.checked() == null ? item.path("checked").asInt() : command.checked();
             int diff = command.diff() == null ? item.path("diff").asInt() : command.diff();
@@ -295,6 +300,24 @@ public class BusinessDataController {
             item.put("checked", checked);
             item.put("diff", diff);
             item.put("progress", checked == 0 ? "未开始" : checked == total ? "已完成" : "盘点中");
+            return item;
+        });
+    }
+
+    @PostMapping("/stocktakes/{id}/withdraw")
+    @RequirePermission(permissions = "asset:stocktake:update")
+    public ResponseEntity<?> withdrawStocktake(@PathVariable String id, HttpServletRequest request) {
+        return updateItem("stocktakes", id, item -> {
+            String progress = item.path("progress").asText("未开始");
+            if (Set.of("已完成", "已撤回").contains(progress)) {
+                throw new IllegalArgumentException("Completed or withdrawn stocktake cannot be withdrawn");
+            }
+            item.put("progress", "已撤回");
+            item.put("withdrawnAt", java.time.Instant.now().toString());
+            ObjectNode actor = commandFields(request);
+            item.put("withdrawnBy", actor.path("operator").asText("系统"));
+            if (!actor.path("operatorAccount").asText().isBlank()) item.put("withdrawnByAccount", actor.path("operatorAccount").asText());
+            if (!actor.path("operatorSubject").asText().isBlank()) item.put("withdrawnBySubject", actor.path("operatorSubject").asText());
             return item;
         });
     }

@@ -83,28 +83,42 @@ public class LegacyAssetSyncService {
                     fetched++;
                     String sourceId = change.path("assetId").asText("");
                     int changeType = change.path("changeType").asInt(0);
-                    if (sourceId.isBlank() || changeType < 1 || changeType > 3) continue;
+                    if (sourceId.isBlank() || changeType < 1 || changeType > 3) {
+                        sync.recordRunItem(runId, change, operation(changeType), "SKIPPED", writer.displayStatus(change),
+                            "源变更数据缺少有效的资产 ID 或变更类型");
+                        continue;
+                    }
                     String eventBaseKey = sourceId + ":" + changeType;
                     String eventKey = eventBaseKey;
+                    JsonNode source = change;
                     try {
                         long sourceAssetId = Long.parseLong(sourceId);
                         assets.lockForWrite();
                         JsonNode detail = changeType == 3 ? null : client.queryAssetSnapshot(sourceAssetId);
-                        String hash = hash(detail == null ? change : detail);
+                        source = detail == null ? change : detail;
+                        String hash = hash(source);
                         eventKey = sourceId + ":" + changeType + ":" + hash;
                         if (sync.eventExists(eventKey)) {
                             sync.resolveDeadLetters(eventBaseKey);
+                            sync.recordRunItem(runId, source, operation(changeType), "SKIPPED", status(changeType, source), null);
                             continue;
                         }
                         if (changeType == 3) writer.markDeleted(sourceAssetId, change.path("assetCode").asText(""), end);
                         else writer.upsert(detail, end);
+                        sync.recordRunItem(runId, source, operation(changeType), "WRITTEN", status(changeType, source), null);
                         sync.recordEvent(eventKey, sourceId, changeType, hash, runId);
                         sync.resolveDeadLetters(eventBaseKey);
                         applied++;
                     } catch (RuntimeException error) {
                         failed++;
+                        sync.recordRunItem(runId, source, operation(changeType), "FAILED", status(changeType, source), error.getMessage());
                         sync.recordDeadLetter(eventBaseKey, sourceId, error.getMessage());
                     }
+                }
+                if (failed == 0 && properties.isOwnerStatusRefreshEnabled()) {
+                    OwnerStatusRefresh refresh = refreshOffboardedOwners(end, runId);
+                    fetched += refresh.fetched();
+                    applied += refresh.applied();
                 }
                 if (failed == 0) {
                     assets.lockForWrite();
@@ -119,6 +133,61 @@ public class LegacyAssetSyncService {
             sync.releaseLock(ownerId);
             running.set(false);
         }
+    }
+
+    /**
+     * AMS personnel status changes are not guaranteed to appear in
+     * queryAssetChange. Re-read the paged asset index and apply only rows whose
+     * current owner is explicitly marked as offboarded. The hash-keyed event
+     * prevents the same row from being written and audited on every run.
+     */
+    private OwnerStatusRefresh refreshOffboardedOwners(Instant syncedAt, String runId) {
+        int fetched = 0;
+        int applied = 0;
+        Set<String> seenAssetIds = new LinkedHashSet<>();
+        for (int page = 1; ; page++) {
+            JsonNode result = client.pageAssets(page, Math.max(1, Math.min(properties.getPageSize(), 500)), true);
+            JsonNode items = result == null ? null : result.path("list");
+            if (items == null || !items.isArray()) {
+                throw new IllegalStateException("Legacy AMS pageAsset response has no list");
+            }
+            for (JsonNode summary : items) {
+                fetched++;
+                String sourceId = summary.path("assetId").asText("").trim();
+                if (sourceId.isBlank() || !seenAssetIds.add(sourceId)) {
+                    throw new IllegalStateException("Legacy AMS pageAsset owner-status snapshot contains duplicate or invalid asset IDs");
+                }
+                if (!isOffboardedOwner(summary)) continue;
+                String eventBaseKey = "owner-status:" + sourceId;
+                String hash = hash(summary);
+                String eventKey = eventBaseKey + ":" + hash;
+                if (sync.eventExists(eventKey)) {
+                    sync.resolveDeadLetters(eventBaseKey);
+                    continue;
+                }
+                try {
+                    assets.lockForWrite();
+                    writer.upsert(summary, syncedAt);
+                    sync.recordRunItem(runId, summary, "OWNER_STATUS_REFRESH", "WRITTEN",
+                        writer.displayStatus(summary), null);
+                    sync.recordEvent(eventKey, sourceId, 1, hash, runId);
+                    sync.resolveDeadLetters(eventBaseKey);
+                    applied++;
+                } catch (RuntimeException error) {
+                    sync.recordRunItem(runId, summary, "OWNER_STATUS_REFRESH", "FAILED",
+                        writer.displayStatus(summary), error.getMessage());
+                    sync.recordDeadLetter(eventBaseKey, sourceId, error.getMessage());
+                    throw error;
+                }
+            }
+            if (!result.path("hasNextPage").asBoolean(false)) break;
+        }
+        return new OwnerStatusRefresh(fetched, applied);
+    }
+
+    private boolean isOffboardedOwner(JsonNode source) {
+        return source.path("jobStatus").asInt(0) == 2
+            && !source.path("employeeName").asText("").trim().isBlank();
     }
 
     private void bootstrap(Instant syncedAt, boolean forceApply) {
@@ -153,15 +222,18 @@ public class LegacyAssetSyncService {
                     String eventKey = eventBaseKey + ":" + hash;
                     if (!forceApply && sync.eventExists(eventKey)) {
                         sync.resolveDeadLetters(eventBaseKey);
+                        sync.recordRunItem(runId, summary, "UPSERT", "SKIPPED", writer.displayStatus(summary), null);
                         continue;
                     }
                     assets.lockForWrite();
                     writer.upsert(summary, syncedAt);
+                    sync.recordRunItem(runId, summary, "UPSERT", "WRITTEN", writer.displayStatus(summary), null);
                     if (!forceApply) sync.recordEvent(eventKey, sourceId, 1, hash, runId);
                     sync.resolveDeadLetters(eventBaseKey);
                     applied++;
                 } catch (RuntimeException error) {
                     failed++;
+                    sync.recordRunItem(runId, summary, "UPSERT", "FAILED", writer.displayStatus(summary), error.getMessage());
                     sync.recordDeadLetter(eventBaseKey, sourceId, error.getMessage());
                 }
             }
@@ -184,4 +256,18 @@ public class LegacyAssetSyncService {
             throw new IllegalStateException("Unable to hash legacy sync event", error);
         }
     }
+
+    private String operation(int changeType) {
+        return switch (changeType) {
+            case 1, 2 -> "UPSERT";
+            case 3 -> "DELETE";
+            default -> "IGNORED";
+        };
+    }
+
+    private String status(int changeType, JsonNode source) {
+        return changeType == 3 ? "已处置（老系统已删除）" : writer.displayStatus(source);
+    }
+
+    private record OwnerStatusRefresh(int fetched, int applied) {}
 }

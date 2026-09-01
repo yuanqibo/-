@@ -40,10 +40,13 @@ public class SelfServiceRequestPolicy {
 
     private final AppStoreRepository storeRepository;
     private final AssetService assetService;
+    private final SelfServiceAssetScopeService assetScope;
 
-    public SelfServiceRequestPolicy(AppStoreRepository storeRepository, AssetService assetService) {
+    public SelfServiceRequestPolicy(AppStoreRepository storeRepository, AssetService assetService,
+                                    SelfServiceAssetScopeService assetScope) {
         this.storeRepository = storeRepository;
         this.assetService = assetService;
+        this.assetScope = assetScope;
     }
 
     public void enforce(String requestType, String reason, JsonNode details,
@@ -146,6 +149,16 @@ public class SelfServiceRequestPolicy {
         if (invalidStatus) {
             throw new IllegalArgumentException("Requested assets must be available for self-service");
         }
+
+        if (assetScope != null) {
+            List<JsonNode> scoped = assets.stream()
+                .filter(asset -> assetScope.allows(asset, identity, policy, settingKey)).toList();
+            if (scoped.size() != assets.size()) {
+                throw new IllegalArgumentException("One or more requested assets are outside the configured self-service scope");
+            }
+        }
+
+        if (assetScope != null && assetScope.hasEnabledRules(policy)) return;
 
         Set<String> allowedCategories = new LinkedHashSet<>();
         JsonNode categories = policy.path("categories");

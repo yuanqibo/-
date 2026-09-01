@@ -134,6 +134,25 @@ class BusinessDataControllerTest {
     }
 
     @Test
+    void withdrawsStocktakeAndPreventsFurtherChanges() throws Exception {
+        String response = mvc.perform(post("/api/business-data/stocktakes").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"待撤回盘点\",\"scope\":\"总部\",\"owner\":\"管理员\",\"total\":10}"))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = new ObjectMapper().readTree(response).path("item").path("id").asText();
+
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/withdraw"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].progress").value("已撤回"))
+            .andExpect(jsonPath("$.items[0].withdrawnBy").value("系统"))
+            .andExpect(jsonPath("$.items[0].withdrawnAt").isNotEmpty());
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/withdraw"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/business-data/stocktakes/" + id)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"checked\":1,\"diff\":0}"))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void preventsNegativeConsumableStock() throws Exception {
         String response = mvc.perform(post("/api/business-data/consumables").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"复印纸\",\"model\":\"A4\",\"quantity\":5,\"minimum\":2,\"warehouse\":\"一号仓\"}"))

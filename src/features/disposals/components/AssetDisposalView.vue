@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CircleCheck, Close, Search } from '@element-plus/icons-vue'
+import { CircleCheck, Close } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useAssets } from '../../assets/composables/useAssets'
@@ -202,9 +202,10 @@ onBeforeUnmount(stopColumnResize)
         </el-dropdown>
       </div>
       <div class="disposal-filters">
-        <el-input v-model="query" clearable placeholder="模糊查询" aria-label="模糊查询处置单">
-          <template #prefix><el-icon><Search /></el-icon></template>
-        </el-input>
+        <div class="disposal-search">
+          <input v-model="query" type="search" placeholder="模糊查询" autocomplete="off" aria-label="模糊查询处置单">
+          <button type="button" aria-label="搜索处置单" @click="query = query.trim()"><span class="asset-search-icon" aria-hidden="true"></span></button>
+        </div>
       </div>
     </div>
 

@@ -257,6 +257,19 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
       const start = (current - 1) * size
       return fulfill({ items: filtered.slice(start, start + size), current, size, total: filtered.length, totalPages: Math.ceil(filtered.length / size), hasNext: start + size < filtered.length })
     }
+    if (url.pathname === '/api/system/legacy-asset-sync/status' && method === 'GET') return fulfill({
+      sourceSystem: 'bear-rental-ams', sourceOfTruth: 'legacy-ams', baseUrl: 'https://ams.example.com', readOnly: true,
+      schedule: '0 0/30 * * * *', timeZone: 'Asia/Shanghai', status: 'SUCCESS', fetchedCount: 1,
+      appliedCount: 1, failedCount: 0, startedAt: '2026-08-31T08:00:00Z', completedAt: '2026-08-31T08:00:02Z'
+    })
+    if (url.pathname === '/api/system/legacy-asset-sync/history' && method === 'GET') return fulfill({
+      items: [{ id: 'ams-sync-run-001', status: 'SUCCESS', fetchedCount: 1, appliedCount: 1, failedCount: 0, windowStart: '2026-08-31T08:00:00Z', windowEnd: '2026-08-31T08:00:02Z', startedAt: '2026-08-31T08:00:00Z', completedAt: '2026-08-31T08:00:02Z' }],
+      page: 1, pageSize: 10, total: 1
+    })
+    if (url.pathname === '/api/system/legacy-asset-sync/history/ams-sync-run-001/items' && method === 'GET') return fulfill({
+      items: [{ id: 1, sourceAssetId: '7', assetCode: 'PC-007', assetName: '研发笔记本', ownerName: '张三', departmentName: '研发部', assetCategory: '笔记本', brand: 'Lenovo', model: 'ThinkBook 14+', serialNo: 'SN-007', companyName: 'Access', ownerCompanyName: 'Access', locationName: '上海办公室', assetStatus: '领用', operation: 'UPSERT', result: 'WRITTEN', sourcePayload: '{"assetId":7,"assetCode":"PC-007","employeeName":"张三"}', recordedAt: '2026-08-31T08:00:02Z' }],
+      page: 1, pageSize: 20, total: 1
+    })
     if (url.pathname === '/api/system/integrations' && method === 'GET') return fulfill({ items: [{ id: 'int-1', code: 'ECP', name: 'ECP平台', provider: 'ECP', baseUrl: 'https://ecp.example.com', enabled: true, config: {}, secretConfigured: true, version: 1, updatedAt: '2026-07-19T10:00:00Z' }] })
     if (url.pathname === '/api/system/forms' && method === 'GET') return fulfill({ items: [{ id: 'form-1', code: 'ASSET_APPLY', name: '资产申请表', description: '资产申请', enabled: true, schema: {}, version: 1, updatedAt: '2026-07-19T10:00:00Z' }] })
     return fulfill({ error: `Unhandled test API: ${method} ${path}` }, 501)

@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.http.HttpHeaders;
 
@@ -44,6 +45,19 @@ public class AssetController {
         return Map.of(
             "items", identity.map(service::listFor).orElseGet(service::list),
             "disposedCount", disposedCount);
+    }
+
+    @GetMapping("/self-service/available")
+    @RequirePermission(permissions = "asset:item:view")
+    public Map<String, Object> listSelfServiceAvailable(@RequestParam(defaultValue = "receive") String type,
+                                                        HttpServletRequest request) {
+        var identity = identityService.current(request);
+        if (identity.isEmpty()) {
+            // Local test/bypass mode has no ECP identity; production requests are
+            // always resolved above and therefore use the scoped branch.
+            return Map.of("items", service.list().stream().filter(service::isAvailable).toList());
+        }
+        return Map.of("items", service.listAvailableFor(identity.get(), type));
     }
 
     @PostMapping

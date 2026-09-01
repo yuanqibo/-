@@ -3,9 +3,9 @@ import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '../../../shared/api/http'
-import { fetchLegacyAssetSyncHistory, fetchLegacyAssetSyncStatus, runLegacyAssetFullSync } from '../api/system-settings.api'
+import { fetchLegacyAssetSyncHistory, fetchLegacyAssetSyncRunItems, fetchLegacyAssetSyncStatus, runLegacyAssetFullSync } from '../api/system-settings.api'
 import { useSystemSettings } from '../composables/useSystemSettings'
-import type { LegacyAssetSyncRun, LegacyAssetSyncStatus, SystemIntegration } from '../types/system-settings'
+import type { LegacyAssetSyncRun, LegacyAssetSyncRunItem, LegacyAssetSyncStatus, SystemIntegration } from '../types/system-settings'
 import { usePortalSession } from '../../../core/auth/portal-session'
 
 const { state, integrations, loadIntegrations, saveIntegration } = useSystemSettings()
@@ -13,14 +13,26 @@ const { user } = usePortalSession()
 const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const dialogOpen = ref(false)
 const historyOpen = ref(false)
+const itemDetailsOpen = ref(false)
+const sourceDataOpen = ref(false)
 const submitting = ref(false)
 const historyPage = ref(1)
 const historyPageSize = ref(10)
+const itemDetailsPage = ref(1)
+const itemDetailsPageSize = ref(20)
 const fullSyncing = ref(false)
+const selectedRun = ref<LegacyAssetSyncRun | null>(null)
+const selectedRunItem = ref<LegacyAssetSyncRunItem | null>(null)
 const sync = reactive({
   status: null as LegacyAssetSyncStatus | null,
   history: [] as LegacyAssetSyncRun[],
   historyTotal: 0,
+  loading: false,
+  errorMessage: ''
+})
+const itemDetails = reactive({
+  items: [] as LegacyAssetSyncRunItem[],
+  total: 0,
   loading: false,
   errorMessage: ''
 })
@@ -80,6 +92,48 @@ const changeHistoryPageSize = (pageSize: number): void => {
   void loadLegacyAssetSync()
 }
 
+const loadRunItems = async (): Promise<void> => {
+  if (!selectedRun.value) return
+  itemDetails.loading = true
+  itemDetails.errorMessage = ''
+  try {
+    const page = await fetchLegacyAssetSyncRunItems(selectedRun.value.id, itemDetailsPage.value, itemDetailsPageSize.value)
+    itemDetails.items = page.items || []
+    itemDetails.total = page.total || 0
+  } catch (error) {
+    itemDetails.items = []
+    itemDetails.total = 0
+    itemDetails.errorMessage = error instanceof Error ? error.message : '同步明细加载失败'
+  } finally {
+    itemDetails.loading = false
+  }
+}
+
+const openRunItems = (run: LegacyAssetSyncRun): void => {
+  selectedRun.value = run
+  itemDetailsPage.value = 1
+  itemDetails.items = []
+  itemDetails.total = 0
+  itemDetailsOpen.value = true
+  void loadRunItems()
+}
+
+const changeItemDetailsPage = (page: number): void => {
+  itemDetailsPage.value = page
+  void loadRunItems()
+}
+
+const changeItemDetailsPageSize = (pageSize: number): void => {
+  itemDetailsPageSize.value = pageSize
+  itemDetailsPage.value = 1
+  void loadRunItems()
+}
+
+const openSourceData = (item: LegacyAssetSyncRunItem): void => {
+  selectedRunItem.value = item
+  sourceDataOpen.value = true
+}
+
 const runFullSync = async (): Promise<void> => {
   try {
     await ElMessageBox.confirm('将重新读取 AMS 全部资产，仅更新当前系统展示数据，不会回写 AMS。', '全量复核', {
@@ -108,11 +162,20 @@ const scheduleLabel = computed(() => sync.status?.schedule === '0 0/30 * * * *' 
 
 const syncStatusLabel = (value?: string): string => ({ RUNNING: '同步中', SUCCESS: '成功', FAILED: '失败' }[value || ''] || '待执行')
 const syncStatusTone = (value?: string): string => ({ RUNNING: 'blue', SUCCESS: 'green', FAILED: 'red' }[value || ''] || 'gray')
+const syncItemOperationLabel = (value?: string): string => ({ UPSERT: '新增/更新', DELETE: '删除', IGNORED: '已忽略', OWNER_STATUS_REFRESH: '离职状态复核' }[value || ''] || '-')
+const syncItemResultLabel = (value?: string): string => ({ WRITTEN: '已写入', SKIPPED: '已跳过', FAILED: '失败' }[value || ''] || '-')
+const syncItemResultTone = (value?: string): string => ({ WRITTEN: 'green', SKIPPED: 'gray', FAILED: 'red' }[value || ''] || 'gray')
 const formatTimestamp = (value?: string): string => {
   if (!value) return '-'
   const date = new Date(value)
   return Number.isNaN(date.valueOf()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
+const assetBrandAndModel = (item: LegacyAssetSyncRunItem): string => [item.brand, item.model].filter(Boolean).join(' / ') || '-'
+const formattedSourcePayload = computed(() => {
+  const payload = selectedRunItem.value?.sourcePayload
+  if (!payload) return '本条记录没有可用的 AMS 原始数据。'
+  try { return JSON.stringify(JSON.parse(payload), null, 2) } catch { return payload }
+})
 
 onMounted(() => {
   void loadIntegrations()
@@ -213,6 +276,7 @@ watch(historyOpen, (open) => {
               <th>写入</th>
               <th>失败</th>
               <th>异常信息</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody>
@@ -224,9 +288,10 @@ watch(historyOpen, (open) => {
               <td>{{ item.appliedCount }}</td>
               <td>{{ item.failedCount }}</td>
               <td class="legacy-sync-error" :title="item.errorMessage || '-'">{{ item.errorMessage || '-' }}</td>
+              <td><button class="btn" type="button" @click="openRunItems(item)">详情</button></td>
             </tr>
             <tr v-if="!sync.history.length" class="empty-row">
-              <td colspan="7">尚无同步执行记录。</td>
+              <td colspan="8">尚无同步执行记录。</td>
             </tr>
           </tbody>
         </table>
@@ -256,6 +321,91 @@ watch(historyOpen, (open) => {
           <el-option label="50 条/页" :value="50" />
         </el-select>
       </div>
+    </el-dialog>
+
+    <el-dialog v-model="itemDetailsOpen" class="legacy-sync-item-dialog" :title="selectedRun ? `同步明细 · ${formatTimestamp(selectedRun.startedAt)}` : '同步明细'" width="min(1080px, 94vw)" align-center append-to-body>
+      <div class="legacy-sync-history-meta">
+        <span>本次读取：{{ selectedRun?.fetchedCount ?? '-' }}</span>
+        <span>写入：{{ selectedRun?.appliedCount ?? '-' }}</span>
+        <span>失败：{{ selectedRun?.failedCount ?? '-' }}</span>
+        <span>已保存明细：{{ itemDetails.total }}</span>
+        <span v-if="itemDetails.items.some((item) => item.historicalInferred)" class="legacy-sync-inferred-note">当前资产快照（历史批次未保存逐条审计）</span>
+      </div>
+      <el-alert v-if="itemDetails.errorMessage" class="legacy-sync-item-alert" type="error" :title="itemDetails.errorMessage" show-icon :closable="false" />
+      <div v-loading="itemDetails.loading" class="table-wrap legacy-sync-item-table">
+        <table>
+          <thead>
+            <tr>
+              <th>资产编码</th>
+              <th>资产名称</th>
+              <th>使用人</th>
+              <th>使用部门</th>
+              <th>资产分类</th>
+              <th>品牌/型号</th>
+              <th>序列号</th>
+              <th>使用公司</th>
+              <th>所属公司</th>
+              <th>存放位置</th>
+              <th>资产状态</th>
+              <th>同步动作</th>
+              <th>处理结果</th>
+              <th>异常信息</th>
+              <th>完整数据</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in itemDetails.items" :key="item.id">
+              <td>{{ item.assetCode || '-' }}</td>
+              <td>{{ item.assetName || '-' }}</td>
+              <td>{{ item.ownerName || '-' }}</td>
+              <td>{{ item.departmentName || '-' }}</td>
+              <td>{{ item.assetCategory || '-' }}</td>
+              <td>{{ assetBrandAndModel(item) }}</td>
+              <td>{{ item.serialNo || '-' }}</td>
+              <td>{{ item.companyName || '-' }}</td>
+              <td>{{ item.ownerCompanyName || '-' }}</td>
+              <td>{{ item.locationName || '-' }}</td>
+              <td>{{ item.assetStatus || '-' }}</td>
+              <td>{{ syncItemOperationLabel(item.operation) }}</td>
+              <td><span class="tag" :class="syncItemResultTone(item.result)">{{ syncItemResultLabel(item.result) }}</span></td>
+              <td class="legacy-sync-error" :title="item.errorMessage || '-'">{{ item.errorMessage || '-' }}</td>
+              <td><button class="btn" type="button" :disabled="!item.sourcePayload" @click="openSourceData(item)">查看</button></td>
+            </tr>
+            <tr v-if="!itemDetails.loading && !itemDetails.items.length" class="empty-row">
+              <td colspan="15">这个历史批次没有逐条明细。明细审计启用后，新执行的同步会完整保留每一项资产及使用人信息。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-if="itemDetails.total > 0" class="legacy-sync-history-pagination">
+        <el-pagination
+          class="legacy-sync-history-pagination-controls"
+          background
+          small
+          layout="prev, pager, next"
+          :current-page="itemDetailsPage"
+          :page-size="itemDetailsPageSize"
+          :total="itemDetails.total"
+          :disabled="itemDetails.loading"
+          @current-change="changeItemDetailsPage"
+        />
+        <el-select
+          :model-value="itemDetailsPageSize"
+          class="legacy-sync-history-page-size"
+          aria-label="同步明细每页条数"
+          placement="top-start"
+          :disabled="itemDetails.loading"
+          @update:model-value="changeItemDetailsPageSize"
+        >
+          <el-option label="20 条/页" :value="20" />
+          <el-option label="50 条/页" :value="50" />
+          <el-option label="100 条/页" :value="100" />
+        </el-select>
+      </div>
+    </el-dialog>
+
+    <el-dialog v-model="sourceDataOpen" class="legacy-sync-source-dialog" title="AMS 原始同步数据" width="min(860px, 94vw)" append-to-body>
+      <pre class="legacy-sync-source-payload">{{ formattedSourcePayload }}</pre>
     </el-dialog>
 
     <el-dialog v-model="dialogOpen" :title="form.id ? '编辑系统对接' : '新增系统对接'" width="min(760px, 94vw)" append-to-body>

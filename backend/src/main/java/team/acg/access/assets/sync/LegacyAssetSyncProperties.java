@@ -20,6 +20,11 @@ public class LegacyAssetSyncProperties {
     private Duration safetyDelay = Duration.ofMinutes(5);
     private Duration overlap = Duration.ofMinutes(10);
     private boolean bootstrapEnabled;
+    /**
+     * Personnel status changes do not necessarily produce an asset change event
+     * in AMS. Keep this refresh enabled so newly offboarded owners are detected.
+     */
+    private boolean ownerStatusRefreshEnabled = true;
     private int pageSize = 100;
     private Instant initialCursor;
 
@@ -49,6 +54,8 @@ public class LegacyAssetSyncProperties {
     public void setOverlap(Duration overlap) { this.overlap = overlap; }
     public boolean isBootstrapEnabled() { return bootstrapEnabled; }
     public void setBootstrapEnabled(boolean bootstrapEnabled) { this.bootstrapEnabled = bootstrapEnabled; }
+    public boolean isOwnerStatusRefreshEnabled() { return ownerStatusRefreshEnabled; }
+    public void setOwnerStatusRefreshEnabled(boolean ownerStatusRefreshEnabled) { this.ownerStatusRefreshEnabled = ownerStatusRefreshEnabled; }
     public int getPageSize() { return pageSize; }
     public void setPageSize(int pageSize) { this.pageSize = pageSize; }
     public Instant getInitialCursor() { return initialCursor; }

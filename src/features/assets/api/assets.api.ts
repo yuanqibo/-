@@ -51,6 +51,11 @@ export const fetchAssetCatalog = (): Promise<AssetCatalogResponse> => cachedRead
 
 export const fetchAssets = async (): Promise<AssetRecord[]> => (await fetchAssetCatalog()).items
 
+export const fetchSelfServiceAssets = async (type: 'receive' | 'borrow'): Promise<AssetRecord[]> => {
+  const payload = await apiRequest<{ items?: AssetRecord[] }>(`/api/assets/self-service/available?type=${type}`)
+  return arrayValue<AssetRecord>(payload?.items).filter(isObjectRecord) as AssetRecord[]
+}
+
 export const fetchAssetOperations = (): Promise<AssetOperationRecord[]> => cachedRead('operations', async () => {
   const records: AssetOperationRecord[] = []
   const size = 500
@@ -119,6 +124,12 @@ export const createStocktake = async (item: Pick<BusinessRecord, 'name' | 'scope
 
 export const updateStocktake = async (id: string, value: Pick<BusinessRecord, 'checked' | 'diff'>): Promise<BusinessRecord[]> => {
   const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(id)}`, { method: 'PATCH', body: value })).items || []
+  invalidateReads('business')
+  return updated
+}
+
+export const withdrawStocktake = async (id: string): Promise<BusinessRecord[]> => {
+  const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(id)}/withdraw`, { method: 'POST' })).items || []
   invalidateReads('business')
   return updated
 }

@@ -5073,25 +5073,30 @@ button.asset-code-rule-field-name {
   flex-wrap: wrap;
 }
 
-.el-dialog.legacy-sync-history-dialog {
-  height: min(560px, calc(100vh - 36px));
+.el-dialog.legacy-sync-history-dialog,
+.el-dialog.legacy-sync-item-dialog {
+  max-width: 92vw;
+  height: min(480px, calc(100vh - 100px));
   margin: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.legacy-sync-history-dialog .el-dialog__header {
+.legacy-sync-history-dialog .el-dialog__header,
+.legacy-sync-item-dialog .el-dialog__header {
   flex: 0 0 auto;
   padding: 14px 16px 8px;
   margin-right: 0;
 }
 
-.legacy-sync-history-dialog .el-dialog__title {
+.legacy-sync-history-dialog .el-dialog__title,
+.legacy-sync-item-dialog .el-dialog__title {
   font-size: 16px;
 }
 
-.legacy-sync-history-dialog .el-dialog__body {
+.legacy-sync-history-dialog .el-dialog__body,
+.legacy-sync-item-dialog .el-dialog__body {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -5100,7 +5105,8 @@ button.asset-code-rule-field-name {
   padding: 8px 16px 12px;
 }
 
-.legacy-sync-history-dialog .legacy-sync-history-table {
+.legacy-sync-history-dialog .legacy-sync-history-table,
+.legacy-sync-item-dialog .legacy-sync-item-table {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -5123,6 +5129,34 @@ button.asset-code-rule-field-name {
   min-height: 20px;
   padding: 0 7px;
   font-size: 11px;
+}
+
+.legacy-sync-item-table table {
+  width: max-content;
+  min-width: 100%;
+}
+
+.legacy-sync-item-table th,
+.legacy-sync-item-table td {
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.legacy-sync-item-table .tag {
+  min-height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.legacy-sync-item-alert {
+  flex: 0 0 auto;
+  margin: 0 0 8px;
+}
+
+.legacy-sync-inferred-note {
+  color: #9a6700;
 }
 
 .legacy-sync-history-pagination {
@@ -5161,6 +5195,20 @@ button.asset-code-rule-field-name {
   overflow: visible;
   white-space: nowrap;
   text-overflow: clip;
+}
+
+.legacy-sync-source-dialog .el-dialog__body {
+  max-height: min(620px, calc(100vh - 180px));
+  overflow: auto;
+  padding-top: 8px;
+}
+
+.legacy-sync-source-payload {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  color: var(--text);
 }
 
 .employee-directory-panel .panel-header {
@@ -7602,6 +7650,83 @@ button.asset-code-rule-field-name {
   min-height: 54px;
 }
 
+.self-service-scope-editor {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0 4px;
+}
+.self-service-scope-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.self-service-scope-heading label { font-weight: 600; color: var(--text-primary); }
+.self-service-scope-editor > p { margin: 0; font-size: 12px; }
+.self-service-scope-rule {
+  display: grid;
+  grid-template-columns: auto 130px minmax(140px, 1fr) 150px minmax(180px, 1.3fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.self-service-scope-select { min-width: 0; }
+.self-service-item small {
+  display: block;
+  margin-top: 3px;
+  color: #98a2b3;
+  font-size: 11px;
+  font-weight: 400;
+}
+.self-service-scope-panel {
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  padding: 20px;
+  border-radius: 6px;
+  background: #ffffff;
+}
+.self-service-scope-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #edf2f7;
+}
+.self-service-scope-page-header h2 { margin: 0 0 6px; color: #1f2937; font-size: 20px; }
+.self-service-scope-page-header p { margin: 0; color: #667085; font-size: 13px; line-height: 1.6; }
+.self-service-scope-page-list { display: grid; gap: 16px; padding-top: 18px; }
+.self-service-scope-page-block { padding: 16px; border: 1px solid #e5eaf1; border-radius: 6px; }
+.self-service-scope-page-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.self-service-scope-page-title h3 { margin: 0; color: #344054; font-size: 16px; }
+.self-service-scope-page-default { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; align-items: center; padding-bottom: 14px; border-bottom: 1px solid #f0f2f5; color: #667085; font-size: 13px; }
+.self-service-scope-page-empty { padding: 18px 0 4px; color: #98a2b3; font-size: 13px; }
+.self-service-scope-page-rule { display: grid; gap: 8px; padding: 14px 0 2px; border-bottom: 1px dashed #edf2f7; }
+.self-service-scope-page-rule:last-child { border-bottom: 0; }
+.self-service-scope-page-rule-row { display: grid; grid-template-columns: 70px 110px 150px minmax(0, 1fr) auto; gap: 8px; align-items: center; color: #667085; font-size: 13px; }
+.self-service-scope-page-rule-row:first-child { grid-template-columns: 24px 70px 150px minmax(0, 1fr); }
+.receive-return-scope-settings {
+  margin-left: auto;
+  border: 0;
+  padding: 0 4px;
+  color: #1296db;
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+}
+.receive-return-scope-settings:hover,
+.receive-return-scope-settings:focus-visible { color: #0d83c2; text-decoration: underline; }
+@media (max-width: 900px) {
+  .self-service-scope-page-header { flex-direction: column; }
+  .self-service-scope-page-rule-row,
+  .self-service-scope-page-rule-row:first-child { grid-template-columns: 1fr; }
+  .self-service-scope-page-default { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .self-service-scope-rule { grid-template-columns: auto 1fr; }
+  .self-service-scope-rule .el-input, .self-service-scope-rule .el-select { grid-column: span 1; }
+}
+
 .self-service-config-row > label {
   color: #666666;
   font-size: 14px;
@@ -9259,6 +9384,31 @@ button.self-service-category-chip.more:hover {
   font-size: 12px;
 }
 
+.stocktake-toolbar .btn.primary {
+  color: #ffffff;
+  background: #1296db;
+  border-color: #1296db;
+}
+
+.stocktake-toolbar .btn.primary:hover,
+.stocktake-toolbar .btn.primary:focus-visible {
+  background: #0d83c2;
+  border-color: #0d83c2;
+}
+
+.stocktake-withdraw-btn {
+  color: #b42318;
+  border-color: #f0c7c3;
+  background: #fff8f7;
+}
+
+.stocktake-withdraw-btn:hover,
+.stocktake-withdraw-btn:focus-visible {
+  color: #912018;
+  border-color: #e9aaa4;
+  background: #fff1ef;
+}
+
 .stocktake-panel {
   flex: 1 1 auto;
   min-height: 0;
@@ -9363,7 +9513,54 @@ td .link {
 
 .disposal-actions .el-button + .el-button { margin-left: 0; }
 .disposal-actions .el-dropdown { display: inline-flex; }
-.disposal-filters .el-input { width: 220px; }
+.disposal-search {
+  display: flex;
+  width: 272px;
+  height: 32px;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid #d6dee9;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.disposal-search input {
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  border: 0;
+  padding: 0 12px;
+  outline: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.disposal-search input::placeholder { color: #9aa4b2; }
+.disposal-search input:focus { box-shadow: inset 0 0 0 1px #1296db; }
+
+.disposal-search button {
+  width: 44px;
+  min-width: 44px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  color: #ffffff;
+  background: #1296db;
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+}
+
+.disposal-search button:hover,
+.disposal-search button:focus-visible { background: #0d83c2; }
+
+.disposal-search button:focus {
+  outline: 0;
+  box-shadow: none;
+}
 
 .disposal-table-shell {
   flex: 1 1 auto;
@@ -9778,7 +9975,7 @@ td .link {
   .disposal-filters { width: 100%; }
   .disposal-actions { flex-wrap: wrap; }
   .disposal-filters { align-items: stretch; flex-direction: column; }
-  .disposal-filters .el-input,
+  .disposal-search,
   .disposal-status-filter { width: 100%; }
   .disposal-table-shell { min-height: 520px; }
   .disposal-create-form { grid-template-columns: 1fr; }
@@ -9862,13 +10059,20 @@ td .link {
 }
 
 .action-caret {
-  width: 0;
-  height: 0;
-  border-left: 4px solid transparent;
-  border-right: 4px solid transparent;
-  border-top: 5px solid currentColor;
-  transform: translateY(1px);
-  opacity: 0.72;
+  position: relative;
+  display: inline-block;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 7px;
+  opacity: 0.9;
+}
+
+.action-caret::before {
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  content: '';
+  clip-path: polygon(0 0, 1.7px 0, 6px 4.8px, 10.3px 0, 12px 0, 6px 6.7px);
 }
 
 .table-action.primary {
@@ -10087,6 +10291,63 @@ td .link {
   padding: 0;
 }
 
+.asset-list-page .asset-list-search .search-submit,
+.asset-list-page .asset-inbound-toolbar .inbound-search .search-submit,
+.asset-list-page .receive-return-search .search-submit {
+  width: 44px;
+  min-width: 44px;
+  color: #ffffff;
+  background: #1296db;
+  border-radius: 0 6px 6px 0;
+  transition: background-color 0.18s ease;
+}
+
+.asset-list-page .asset-list-search .search-submit:hover,
+.asset-list-page .asset-inbound-toolbar .inbound-search .search-submit:hover,
+.asset-list-page .receive-return-search .search-submit:hover {
+  color: #ffffff;
+  background: #0d83c2;
+}
+
+.asset-list-page .asset-list-search .search-submit:focus,
+.asset-list-page .asset-inbound-toolbar .inbound-search .search-submit:focus,
+.asset-list-page .receive-return-search .search-submit:focus {
+  outline: 0;
+  box-shadow: none;
+}
+
+.asset-search-icon {
+  position: relative;
+  display: block;
+  width: 18px;
+  height: 18px;
+  line-height: 1;
+}
+
+.asset-search-icon::before {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  border: 1.4px solid currentColor;
+  border-radius: 50%;
+  content: '';
+}
+
+.asset-search-icon::after {
+  position: absolute;
+  top: 12px;
+  left: 11px;
+  width: 7px;
+  height: 1.4px;
+  border-radius: 2px;
+  background: currentColor;
+  content: '';
+  transform: rotate(45deg);
+  transform-origin: left center;
+}
+
 .asset-inbound-ledger {
   min-height: 0;
   margin: 0;
@@ -10121,6 +10382,26 @@ td .link {
 .asset-inbound-toolbar .table-action.has-caret,
 .asset-inbound-toolbar .inbound-export {
   min-width: 78px;
+}
+
+/* The inbound toolbar uses dropdown wrappers; keep their visible actions on the shared asset size. */
+.standard-assets-page .asset-inbound-toolbar .asset-list-actions > .el-dropdown,
+.standard-assets-page .asset-inbound-toolbar .asset-list-actions > .inbound-export {
+  box-sizing: border-box;
+  flex: 0 0 var(--asset-action-width);
+  width: var(--asset-action-width);
+  min-width: var(--asset-action-width);
+}
+
+.standard-assets-page .asset-inbound-toolbar .asset-list-actions > .el-dropdown > .table-action,
+.standard-assets-page .asset-inbound-toolbar .asset-list-actions > .inbound-export {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--asset-action-height);
+  min-height: var(--asset-action-height);
+  justify-content: center;
+  white-space: nowrap;
 }
 
 .asset-inbound-toolbar .table-dropdown {
@@ -16665,4 +16946,155 @@ td .asset-code-text {
   body.printing-asset-labels .asset-label-logo {
     border: 0 !important;
   }
+}
+
+/* Keep all list searches as one compact control with a single outer edge. */
+.asset-list-page .asset-list-search,
+.asset-list-page .inbound-search,
+.asset-list-page .receive-return-search,
+.disposal-search {
+  box-sizing: border-box;
+  gap: 0;
+  border: 1px solid #d6dee9;
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+.asset-list-page .asset-list-search input,
+.asset-list-page .inbound-search input,
+.asset-list-page .receive-return-search input {
+  box-sizing: border-box;
+  width: 180px;
+  min-width: 180px;
+  flex: 0 0 180px;
+  border: 0 !important;
+  border-radius: 0;
+  box-shadow: none !important;
+}
+
+.asset-list-page .asset-list-search .search-submit,
+.asset-list-page .inbound-search .search-submit,
+.asset-list-page .receive-return-search .search-submit,
+.disposal-search button {
+  box-sizing: border-box;
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  margin: -1px -1px -1px 0;
+  height: calc(100% + 2px);
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+.disposal-search {
+  width: 240px;
+}
+
+.disposal-search input:focus {
+  box-shadow: none !important;
+}
+
+/* Keep asset toolbar actions aligned regardless of label length. */
+.asset-list-page .asset-list-actions > .table-action,
+.asset-list-page .asset-list-actions > .el-dropdown {
+  box-sizing: border-box;
+  flex: 0 0 112px;
+  width: 112px;
+  min-width: 112px;
+}
+
+.asset-list-page .asset-list-actions > .el-dropdown > .table-action {
+  width: 100%;
+  min-width: 0;
+}
+
+.asset-list-page .asset-list-actions > .table-action,
+.asset-list-page .asset-list-actions > .el-dropdown > .table-action {
+  height: 28px;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .asset-list-page .asset-list-search input,
+  .asset-list-page .inbound-search input,
+  .asset-list-page .receive-return-search input {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .disposal-search { width: 100%; }
+}
+
+/* Shared asset-section action sizing. Search fields and form steppers keep their own sizes. */
+.standard-assets-page {
+  --asset-action-width: 80px;
+  --asset-action-height: 30px;
+}
+
+.standard-assets-page .asset-list-actions > .table-action,
+.standard-assets-page .asset-list-actions > .el-dropdown,
+.standard-assets-page .location-settings-toolbar .asset-list-actions > .table-action,
+.standard-assets-page .location-settings-toolbar .asset-list-actions > .el-dropdown,
+.standard-assets-page .disposal-actions > .table-action,
+.standard-assets-page .disposal-actions > .el-dropdown {
+  box-sizing: border-box;
+  flex: 0 0 var(--asset-action-width);
+  width: var(--asset-action-width);
+  min-width: var(--asset-action-width);
+}
+
+.standard-assets-page .asset-list-actions > .el-dropdown > .table-action,
+.standard-assets-page .location-settings-toolbar .asset-list-actions > .el-dropdown > .table-action,
+.standard-assets-page .disposal-actions > .el-dropdown > .table-action {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.standard-assets-page .asset-list-actions > .table-action,
+.standard-assets-page .asset-list-actions > .el-dropdown > .table-action,
+.standard-assets-page .location-settings-toolbar .table-action,
+.standard-assets-page .disposal-actions > .table-action,
+.standard-assets-page .disposal-actions > .el-dropdown > .table-action,
+.standard-assets-page .stocktake-toolbar .btn {
+  height: var(--asset-action-height);
+  min-height: var(--asset-action-height);
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.standard-assets-page .stocktake-toolbar .btn {
+  box-sizing: border-box;
+  flex: 0 0 var(--asset-action-width);
+  width: var(--asset-action-width);
+  min-width: var(--asset-action-width);
+}
+
+.standard-assets-page .stocktake-view .table-wrap td:last-child .btn {
+  box-sizing: border-box;
+  width: var(--asset-action-width);
+  min-width: var(--asset-action-width);
+  height: var(--asset-action-height);
+  min-height: var(--asset-action-height);
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+.standard-assets-page .asset-code-rule-actions .btn,
+.standard-assets-page .first-template-actions .btn,
+.standard-assets-page .asset-label-template-tab-actions > button,
+.standard-assets-page .first-add-field {
+  box-sizing: border-box;
+  width: var(--asset-action-width);
+  min-width: var(--asset-action-width);
+  height: var(--asset-action-height);
+  min-height: var(--asset-action-height);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 10px;
+  white-space: nowrap;
 }

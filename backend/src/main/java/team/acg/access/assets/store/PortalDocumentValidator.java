@@ -20,7 +20,8 @@ public class PortalDocumentValidator {
         switch (key) {
             case "assetCategoryTree", "assetLocationTree" -> validateTree(key, value);
             case "assetLabelCustomTemplatesV1" -> validateArraySize(key, value, 5_000);
-            case "assetLabelPrintSettingsV2", "assetPortalAssetCodeRuleSettingsV1", "assetPortalSelfServiceSettingsV9" -> validateObjectSize(key, value);
+            case "assetLabelPrintSettingsV2", "assetPortalAssetCodeRuleSettingsV1" -> validateObjectSize(key, value);
+            case "assetPortalSelfServiceSettingsV9" -> validateSelfServiceSettings(value);
             case "assetCategoryTreeVersion" -> validateVersion(value);
             default -> throw new IllegalArgumentException("Unsupported portal data document: " + key);
         }
@@ -90,6 +91,48 @@ public class PortalDocumentValidator {
 
     private void validateObjectSize(String key, JsonNode value) {
         if (!value.isObject() || value.size() > 200) throw new IllegalArgumentException(key + " is invalid");
+    }
+
+    private void validateSelfServiceSettings(JsonNode value) {
+        validateObjectSize("assetPortalSelfServiceSettingsV9", value);
+        for (String key : new String[] {"receiveAsset", "borrowAsset"}) {
+            JsonNode policy = value.path(key);
+            if (!policy.isObject()) continue;
+            JsonNode rules = policy.get("scopeRules");
+            if (rules == null) continue;
+            if (!rules.isArray() || rules.size() > 500) throw new IllegalArgumentException(key + ".scopeRules is invalid");
+            for (JsonNode rule : rules) {
+                if (!rule.isObject() || rule.size() > 12) throw new IllegalArgumentException("Invalid self-service scope rule");
+                requireTextArray(rule, "audienceValues", 100);
+                requireTextArray(rule, "assetValues", 5_000);
+                String audienceType = rule.path("audienceType").asText("all");
+                if (!Set.of("all", "company", "department", "role", "employee").contains(audienceType)) {
+                    throw new IllegalArgumentException("Invalid self-service audience type");
+                }
+                String selectorType = rule.path("assetSelectorType").asText("");
+                if (!Set.of("assetIds", "categories", "locations", "tags").contains(selectorType)) {
+                    throw new IllegalArgumentException("Invalid self-service asset selector type");
+                }
+                if (!rule.path("assetValues").isArray() || rule.path("assetValues").isEmpty()) {
+                    throw new IllegalArgumentException("Self-service asset scope must select at least one asset value");
+                }
+                if (!"all".equals(audienceType)
+                    && (!rule.path("audienceValues").isArray() || rule.path("audienceValues").isEmpty())) {
+                    throw new IllegalArgumentException("Self-service audience must select at least one value");
+                }
+            }
+        }
+    }
+
+    private void requireTextArray(JsonNode rule, String field, int max) {
+        JsonNode values = rule.get(field);
+        if (values == null) return;
+        if (!values.isArray() || values.size() > max) throw new IllegalArgumentException("Invalid self-service scope values");
+        for (JsonNode value : values) {
+            if (!value.isTextual() || value.asText().trim().length() > 191) {
+                throw new IllegalArgumentException("Invalid self-service scope value");
+            }
+        }
     }
 
     private void validateVersion(JsonNode value) {

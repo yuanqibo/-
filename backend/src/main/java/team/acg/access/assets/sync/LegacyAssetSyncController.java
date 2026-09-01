@@ -58,6 +58,26 @@ public class LegacyAssetSyncController {
         );
     }
 
+    @GetMapping("/history/{runId}/items")
+    @RequirePermission(permissions = "asset:integration:view")
+    public Map<String, Object> runItems(@PathVariable String runId,
+                                         @RequestParam(defaultValue = "1") int page,
+                                         @RequestParam(defaultValue = "20") int pageSize) {
+        if (runId == null || runId.isBlank() || !repository.runExists(runId.trim())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Legacy sync run was not found");
+        }
+        int boundedPageSize = Math.max(1, Math.min(pageSize, 100));
+        int total = repository.runItemCount(runId.trim());
+        int lastPage = Math.max(1, (int) Math.ceil((double) total / boundedPageSize));
+        int boundedPage = Math.max(1, Math.min(page, lastPage));
+        return Map.of(
+            "items", repository.runItems(runId.trim(), boundedPage, boundedPageSize),
+            "page", boundedPage,
+            "pageSize", boundedPageSize,
+            "total", total
+        );
+    }
+
     @GetMapping("/dead-letters")
     @RequirePermission(permissions = "asset:integration:view")
     public Map<String, Object> deadLetters(@RequestParam(defaultValue = "100") int limit) {

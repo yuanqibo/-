@@ -1,0 +1,144 @@
+package team.acg.access.assets.business;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.stereotype.Service;
+import team.acg.access.assets.auth.RequestIdentityService;
+import team.acg.access.assets.store.AppStoreRepository;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+
+/**
+ * Resolves the employee self-service asset scope. Rules are intentionally
+ * data-driven so the same decision is used by list, picker and submit paths.
+ */
+@Service
+public class SelfServiceAssetScopeService {
+    public static final String SETTINGS_KEY = "assetPortalSelfServiceSettingsV9";
+    private static final Set<String> AVAILABLE_SETTING_KEYS = Set.of("receiveAsset", "borrowAsset");
+    private static final Set<String> AUDIENCE_TYPES = Set.of("all", "company", "department", "role", "employee");
+    private static final Set<String> ASSET_SELECTOR_TYPES = Set.of("assetIds", "categories", "locations", "tags");
+    private final AppStoreRepository storeRepository;
+
+    public SelfServiceAssetScopeService(AppStoreRepository storeRepository) {
+        this.storeRepository = storeRepository;
+    }
+
+    public JsonNode loadSettings() {
+        return storeRepository.find(SETTINGS_KEY).map(AppStoreRepository.StoreValue::value).orElse(null);
+    }
+
+    public List<JsonNode> filterForList(List<JsonNode> assets, RequestIdentityService.Identity identity,
+                                        JsonNode settings) {
+        if (assets == null || assets.isEmpty()) return List.of();
+        Set<String> allowed = new LinkedHashSet<>();
+        for (String settingKey : AVAILABLE_SETTING_KEYS) {
+            allowed.addAll(filterAvailable(assets, identity, settings, settingKey).stream()
+                .map(asset -> asset.path("id").asText())
+                .collect(Collectors.toSet()));
+        }
+        return assets.stream().filter(asset -> allowed.contains(asset.path("id").asText())).toList();
+    }
+
+    public List<JsonNode> filterAvailable(List<JsonNode> assets, RequestIdentityService.Identity identity,
+                                          JsonNode settings, String settingKey) {
+        if (assets == null || assets.isEmpty()) return List.of();
+        if (identity != null && identity.manager()) {
+            return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText())).toList();
+        }
+        JsonNode policy = settings == null ? null : settings.path(settingKey);
+        Predicate<JsonNode> predicate = availablePredicate(identity, policy, settingKey);
+        return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText()))
+            .filter(predicate).toList();
+    }
+
+    public boolean allows(JsonNode asset, RequestIdentityService.Identity identity, JsonNode policy,
+                          String settingKey) {
+        return asset != null && "空闲".equals(asset.path("status").asText())
+            && (identity != null && identity.manager() || availablePredicate(identity, policy, settingKey).test(asset));
+    }
+
+    public boolean hasEnabledRules(JsonNode policy) {
+        return !enabledRules(policy).isEmpty();
+    }
+
+    private Predicate<JsonNode> availablePredicate(RequestIdentityService.Identity identity, JsonNode policy,
+                                                   String settingKey) {
+        if (!AVAILABLE_SETTING_KEYS.contains(settingKey)) return asset -> false;
+        if (policy == null || !policy.isObject() || !policy.path("enabled").asBoolean(false)) return asset -> false;
+        List<JsonNode> rules = enabledRules(policy);
+        if (!rules.isEmpty()) {
+            return asset -> rules.stream().anyMatch(rule -> matchesRule(asset, identity, rule));
+        }
+        // Backwards compatibility: existing installations only configured categories.
+        Set<String> categories = values(policy == null ? null : policy.get("categories"));
+        return asset -> !categories.isEmpty() && categories.contains(asset.path("category").asText(""));
+    }
+
+    private List<JsonNode> enabledRules(JsonNode policy) {
+        JsonNode rules = policy == null ? null : policy.get("scopeRules");
+        if (rules == null || !rules.isArray()) return List.of();
+        List<JsonNode> enabled = new ArrayList<>();
+        rules.forEach(rule -> {
+            if (rule != null && rule.isObject() && rule.path("enabled").asBoolean(true)) enabled.add(rule);
+        });
+        return enabled;
+    }
+
+    private boolean matchesRule(JsonNode asset, RequestIdentityService.Identity identity, JsonNode rule) {
+        String audienceType = rule.path("audienceType").asText("all").trim().toLowerCase(Locale.ROOT);
+        if (!AUDIENCE_TYPES.contains(audienceType) || !matchesAudience(identity, audienceType, values(rule.get("audienceValues")))) {
+            return false;
+        }
+        String selectorType = rule.path("assetSelectorType").asText("assetIds").trim();
+        Set<String> selectorValues = values(rule.get("assetValues"));
+        if (!ASSET_SELECTOR_TYPES.contains(selectorType) || selectorValues.isEmpty()) return false;
+        return switch (selectorType) {
+            case "assetIds" -> selectorValues.contains(asset.path("id").asText(""))
+                || selectorValues.contains(asset.path("assetCode").asText(""));
+            case "categories" -> selectorValues.contains(asset.path("category").asText(""));
+            case "locations" -> selectorValues.contains(asset.path("location").asText(""));
+            case "tags" -> asset.path("tags").isArray() && values(asset.get("tags")).stream().anyMatch(selectorValues::contains);
+            default -> false;
+        };
+    }
+
+    private boolean matchesAudience(RequestIdentityService.Identity identity, String type, Set<String> values) {
+        if (identity == null || "all".equals(type)) return identity != null;
+        if (values.isEmpty()) return false;
+        return switch (type) {
+            case "company" -> containsIgnoreCase(values, identity.company());
+            case "department" -> containsIgnoreCase(values, identity.department())
+                || identity.departmentIds().stream().anyMatch(value -> containsIgnoreCase(values, value));
+            case "role" -> containsIgnoreCase(values, identity.roleCode());
+            case "employee" -> containsIgnoreCase(values, identity.subject())
+                || containsIgnoreCase(values, identity.directorySubject())
+                || containsIgnoreCase(values, identity.account())
+                || containsIgnoreCase(values, identity.name());
+            default -> false;
+        };
+    }
+
+    private boolean containsIgnoreCase(Collection<String> values, String expected) {
+        String normalized = expected == null ? "" : expected.trim();
+        return !normalized.isEmpty() && values.stream().anyMatch(value -> value.equalsIgnoreCase(normalized));
+    }
+
+    private Set<String> values(JsonNode node) {
+        if (node == null || !node.isArray()) return Set.of();
+        Set<String> result = new LinkedHashSet<>();
+        node.forEach(value -> {
+            if (value != null && value.isValueNode()) {
+                String text = value.asText("").trim();
+                if (!text.isEmpty()) result.add(text);
+            }
+        });
+        return result;
+    }
+}

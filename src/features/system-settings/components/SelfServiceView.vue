@@ -3,7 +3,9 @@ import { computed, onMounted, reactive, ref, toRaw } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useSystemSettings } from '../composables/useSystemSettings'
 import { usePortalSession } from '../../../core/auth/portal-session'
-import type { SelfServiceItem, SelfServiceSettings, SelfServiceSignItem } from '../types/system-settings'
+import { fetchAssets } from '../../assets/api/assets.api'
+import { displayAssetCode, type AssetRecord } from '../../assets/types/assets'
+import type { SelfServiceItem, SelfServiceScopeRule, SelfServiceSettings, SelfServiceSignItem } from '../types/system-settings'
 
 type TimingDefinition = { key: string; label: string; defaultValue?: boolean; disabled?: boolean }
 type SignDefinition = { key: string; title: string; help: string; noticeLabel: string; defaultNoticeContent: string; defaultNoticeEnabled?: boolean; timings?: TimingDefinition[] }
@@ -13,6 +15,7 @@ const { state, selfService, loadSelfService, saveSelfService } = useSystemSettin
 const { user } = usePortalSession()
 const form = reactive<SelfServiceSettings>({})
 const saving = ref(false)
+const assetOptions = ref<AssetRecord[]>([])
 const activeSection = ref('main')
 const activeSignPage = ref('assetReceive')
 const signExpanded = ref(false)
@@ -26,6 +29,7 @@ const definitions = [
   { key: 'handoverAsset', title: '自助资产交接', description: '员工可自行交接名下资产。' },
   { key: 'deviceRequest', title: '办公设备申领', description: '系统内没有满足条件的设备时发起申领。' }
 ]
+const scopeDefinitions = computed(() => definitions.filter((item) => item.categories))
 
 const signPages: SignPage[] = [
   { key: 'assetReceive', title: '资产领用', items: [
@@ -52,6 +56,30 @@ const ensureItem = (key: string): SelfServiceItem => {
   if (['receiveAsset', 'borrowAsset', 'handoverAsset'].includes(key) && item.approvalRequired === undefined) item.approvalRequired = true
   return item
 }
+const audienceOptions = [
+  { value: 'all', label: '全员' }, { value: 'company', label: '指定公司' },
+  { value: 'department', label: '指定部门' }, { value: 'role', label: '指定角色' },
+  { value: 'employee', label: '指定员工' }
+] as const
+const selectorOptions = [
+  { value: 'assetIds', label: '指定资产编码' }, { value: 'categories', label: '资产分类' },
+  { value: 'locations', label: '资产位置' }, { value: 'tags', label: '资产标签' }
+] as const
+const ensureScopeRules = (key: string): SelfServiceScopeRule[] => {
+  const item = ensureItem(key)
+  if (!Array.isArray(item.scopeRules)) item.scopeRules = []
+  return item.scopeRules
+}
+const addScopeRule = (key: string): void => {
+  ensureScopeRules(key).push({ enabled: true, audienceType: 'all', audienceValues: [], assetSelectorType: 'categories', assetValues: [] })
+}
+const removeScopeRule = (key: string, index: number): void => { ensureScopeRules(key).splice(index, 1) }
+const csv = (value: string): string[] => [...new Set(value.split(/[,，、\n]/).map((item) => item.trim()).filter(Boolean))]
+const scopeValuesText = (values: string[] | undefined): string => (values || []).join(', ')
+const updateScopeValues = (rule: SelfServiceScopeRule, field: 'audienceValues' | 'assetValues', value: string): void => { rule[field] = csv(value) }
+const scopeAudiencePlaceholder = (type: SelfServiceScopeRule['audienceType']): string => type === 'all' ? '全员生效，无需填写' : '多个值用逗号分隔'
+const scopeSelectorPlaceholder = (type: SelfServiceScopeRule['assetSelectorType']): string => type === 'assetIds' ? '输入资产编码，多个用逗号分隔' : '输入名称，多个用逗号分隔'
+const assetOptionLabel = (item: AssetRecord): string => `${displayAssetCode(item)} · ${item.name}`
 const signDefinitions = computed(() => signPages.flatMap((page) => page.items))
 const definitionFor = (key: string): SignDefinition => signDefinitions.value.find((item) => item.key === key) as SignDefinition
 const ensureSignItem = (key: string): SelfServiceSignItem => {
@@ -79,6 +107,10 @@ const openMainSection = (): void => {
   activeSection.value = 'main'
   signExpanded.value = false
 }
+const openScopeSection = (): void => {
+  activeSection.value = 'scope'
+  signExpanded.value = false
+}
 const toggleSignSection = (): void => {
   activeSection.value = 'sign'
   signExpanded.value = !signExpanded.value
@@ -100,14 +132,21 @@ const submit = async (): Promise<void> => {
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '保存失败') }
   finally { saving.value = false }
 }
-onMounted(async () => { await loadSelfService(); sync() })
+onMounted(async () => {
+  await Promise.all([
+    loadSelfService(),
+    fetchAssets().then((items) => { assetOptions.value = items }).catch(() => { assetOptions.value = [] })
+  ])
+  sync()
+})
 </script>
 
 <template>
   <div class="system-content self-service-management self-service-vue-view">
-    <aside class="self-service-panel"><div class="self-service-heading"><h2>自助管理</h2></div><div class="self-service-rule" aria-hidden="true"></div><div class="self-service-list"><button class="self-service-item" :class="{ active: activeSection === 'main' }" type="button" @click="openMainSection"><span>员工自助管理</span></button><div class="self-service-group" :class="{ open: signExpanded }"><button class="self-service-item self-service-parent" :class="{ active: activeSection === 'sign' }" type="button" :aria-expanded="signExpanded" @click="toggleSignSection"><span>签字设置</span><span class="self-service-caret" aria-hidden="true"></span></button><div class="self-service-children"><button v-for="page in signPages" :key="page.key" class="self-service-child" :class="{ active: activeSignPage === page.key }" type="button" @click="openSignPage(page.key)">{{ page.title }}</button></div></div></div></aside>
+    <aside class="self-service-panel"><div class="self-service-heading"><h2>自助管理</h2></div><div class="self-service-rule" aria-hidden="true"></div><div class="self-service-list"><button class="self-service-item" :class="{ active: activeSection === 'main' }" type="button" @click="openMainSection"><span>员工自助管理</span></button><button class="self-service-item" :class="{ active: activeSection === 'scope' }" type="button" @click="openScopeSection"><span>资产范围配置</span><small>资产池与适用人员</small></button><div class="self-service-group" :class="{ open: signExpanded }"><button class="self-service-item self-service-parent" :class="{ active: activeSection === 'sign' }" type="button" :aria-expanded="signExpanded" @click="toggleSignSection"><span>签字设置</span><span class="self-service-caret" aria-hidden="true"></span></button><div class="self-service-children"><button v-for="page in signPages" :key="page.key" class="self-service-child" :class="{ active: activeSignPage === page.key }" type="button" @click="openSignPage(page.key)">{{ page.title }}</button></div></div></div></aside>
     <el-skeleton v-if="state.loading" :rows="8" animated />
-    <section v-else-if="activeSection === 'main'" class="panel self-service-config-panel"><form class="self-service-config-form" @submit.prevent="submit"><div class="self-service-config-list"><div v-for="definition in definitions" :key="definition.key" class="self-service-config-block"><div class="self-service-config-title"><h2>{{ definition.title }} <button class="self-service-help" type="button" :aria-label="definition.description">i</button></h2></div><div class="self-service-config-rule" aria-hidden="true"></div><div class="self-service-config-rows"><div class="self-service-config-row compact"><label>启用</label><el-switch v-model="ensureItem(definition.key).enabled" :disabled="!canUpdate" /></div><div v-if="['receiveAsset', 'borrowAsset', 'handoverAsset'].includes(definition.key)" class="self-service-config-row compact"><label>需要管理员审批</label><el-switch v-model="ensureItem(definition.key).approvalRequired" :disabled="!canUpdate" /></div><div v-if="definition.categories" class="self-service-config-row category-row"><label>自助申请资产类别</label><el-select v-model="ensureItem(definition.key).categories" multiple filterable allow-create default-first-option placeholder="输入或选择分类" :disabled="!canUpdate"><el-option v-for="item in ensureItem(definition.key).categories || []" :key="item" :label="item" :value="item" /></el-select></div><div v-if="definition.key === 'deviceRequest'" class="self-service-config-row compact"><label>允许员工添加设备</label><el-switch v-model="ensureItem(definition.key).allowEmployeeAddDevice" :disabled="!canUpdate" /></div><div class="self-service-config-row compact"><label>备注必填</label><el-switch v-model="ensureItem(definition.key).remarkRequired" :disabled="!canUpdate" /></div><div class="self-service-config-row textarea-row"><label>备注提示语</label><div class="self-service-textarea-wrap"><textarea v-model="ensureItem(definition.key).remarkPrompt" maxlength="300" rows="3" placeholder="请输入提示语" :disabled="!canUpdate"></textarea><div class="self-service-char-count">{{ ensureItem(definition.key).remarkPrompt.length }} / 300</div></div></div></div></div></div><div class="self-service-config-actions"><button v-if="canUpdate" class="btn primary" type="submit">{{ saving ? '保存中...' : '保存' }}</button></div></form></section>
+    <section v-else-if="activeSection === 'main'" class="panel self-service-config-panel"><form class="self-service-config-form" @submit.prevent="submit"><div class="self-service-config-list"><div v-for="definition in definitions" :key="definition.key" class="self-service-config-block"><div class="self-service-config-title"><h2>{{ definition.title }} <button class="self-service-help" type="button" :aria-label="definition.description">i</button></h2></div><div class="self-service-config-rule" aria-hidden="true"></div><div class="self-service-config-rows"><div class="self-service-config-row compact"><label>启用</label><el-switch v-model="ensureItem(definition.key).enabled" :disabled="!canUpdate" /></div><div v-if="['receiveAsset', 'borrowAsset', 'handoverAsset'].includes(definition.key)" class="self-service-config-row compact"><label>需要管理员审批</label><el-switch v-model="ensureItem(definition.key).approvalRequired" :disabled="!canUpdate" /></div><div v-if="definition.categories" class="self-service-config-row category-row"><label>自助申请资产类别</label><el-select v-model="ensureItem(definition.key).categories" multiple filterable allow-create default-first-option placeholder="输入或选择分类" :disabled="!canUpdate"><el-option v-for="item in ensureItem(definition.key).categories || []" :key="item" :label="item" :value="item" /></el-select></div><div v-if="definition.categories" class="self-service-scope-editor"><div class="self-service-scope-heading"><label>资产池与适用人员范围</label><button v-if="canUpdate" class="link" type="button" @click="addScopeRule(definition.key)">＋ 添加规则</button></div><p class="muted-text">配置后，员工只能看到同时满足资产池和适用人员的空闲资产；多条规则按并集生效。</p><div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-rule"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-input :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" multiple filterable :disabled="!canUpdate" placeholder="选择资产编码"><el-option v-for="item in assetOptions" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" aria-label="删除规则" @click="removeScopeRule(definition.key, index)">删除</button></div></div><div v-if="definition.key === 'deviceRequest'" class="self-service-config-row compact"><label>允许员工添加设备</label><el-switch v-model="ensureItem(definition.key).allowEmployeeAddDevice" :disabled="!canUpdate" /></div><div class="self-service-config-row compact"><label>备注必填</label><el-switch v-model="ensureItem(definition.key).remarkRequired" :disabled="!canUpdate" /></div><div class="self-service-config-row textarea-row"><label>备注提示语</label><div class="self-service-textarea-wrap"><textarea v-model="ensureItem(definition.key).remarkPrompt" maxlength="300" rows="3" placeholder="请输入提示语" :disabled="!canUpdate"></textarea><div class="self-service-char-count">{{ ensureItem(definition.key).remarkPrompt.length }} / 300</div></div></div></div></div></div><div class="self-service-config-actions"><button v-if="canUpdate" class="btn primary" type="submit">{{ saving ? '保存中...' : '保存' }}</button></div></form></section>
+    <section v-else-if="activeSection === 'scope'" class="panel self-service-scope-panel"><div class="self-service-scope-page-header"><div><h2>资产范围配置</h2><p>为领用和借用分别配置资产池及适用人员。员工只能看到规则匹配的空闲资产，多条规则按并集生效。</p></div><button v-if="canUpdate" class="btn primary" type="button" @click="submit">{{ saving ? '保存中...' : '保存配置' }}</button></div><div class="self-service-scope-page-list"><section v-for="definition in scopeDefinitions" :key="definition.key" class="self-service-scope-page-block"><div class="self-service-scope-page-title"><h3>{{ definition.title }}</h3><button v-if="canUpdate" class="link" type="button" @click="addScopeRule(definition.key)">＋ 添加范围规则</button></div><div class="self-service-scope-page-default"><span>基础资产分类</span><el-select v-model="ensureItem(definition.key).categories" multiple filterable allow-create default-first-option placeholder="未设置分类" :disabled="!canUpdate"><el-option v-for="item in ensureItem(definition.key).categories || []" :key="item" :label="item" :value="item" /></el-select></div><div v-if="!ensureScopeRules(definition.key).length" class="self-service-scope-page-empty">暂未配置范围规则。点击“添加范围规则”开始配置。</div><div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-page-rule"><div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-input :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div><div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" multiple filterable :disabled="!canUpdate" placeholder="选择资产编码"><el-option v-for="item in assetOptions" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div></div></section></div></section>
     <section v-else class="panel self-service-sign-panel"><form class="self-service-sign-form" @submit.prevent="submit"><div class="self-service-sign-list"><template v-for="page in signPages" :key="page.key"><template v-if="page.key === activeSignPage"><section v-for="item in page.items" :key="item.key" class="self-service-sign-block"><div class="self-service-sign-title"><h2>{{ item.title }} <button class="self-service-help" type="button" :aria-label="item.help">i</button></h2></div><div class="self-service-sign-row"><div class="self-service-sign-label">员工签字</div><el-switch v-if="!item.timings?.length" v-model="ensureSignItem(item.key).employeeSign" :disabled="!canUpdate" /><div v-else class="self-service-sign-inline"><el-checkbox v-for="timing in item.timings" :key="timing.key" :model-value="ensureSignItem(item.key).timings[timing.key]" :disabled="!canUpdate || timing.disabled" @change="setTiming(item.key, timing.key, Boolean($event))">{{ timing.label }}</el-checkbox></div></div><div class="self-service-sign-row"><div class="self-service-sign-label">展示须知内容</div><el-checkbox v-model="ensureSignItem(item.key).noticeEnabled" :disabled="!canUpdate">{{ item.noticeLabel }}</el-checkbox></div><div class="self-service-sign-row textarea-row"><label class="self-service-sign-label">须知内容</label><div class="self-service-textarea-wrap"><textarea v-model="ensureSignItem(item.key).noticeContent" maxlength="500" rows="3" :placeholder="`请输入${item.noticeLabel}`" :disabled="!canUpdate"></textarea><div class="self-service-char-count">{{ ensureSignItem(item.key).noticeContent.length }} / 500</div></div></div></section></template></template></div><div class="self-service-config-actions"><button v-if="canUpdate" class="btn primary" type="submit">{{ saving ? '保存中...' : '保存' }}</button></div></form></section>
   </div>
 </template>
