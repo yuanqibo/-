@@ -67,10 +67,14 @@ class AssetControllerTest {
         var idle = mapper.createObjectNode().put("id", "PC-IDLE").put("name", "空闲电脑")
             .put("category", "电脑").put("location", "总部").put("status", "空闲");
         var claimed = idle.deepCopy().put("id", "PC-CLAIMED").put("name", "已领用电脑").put("status", "领用");
+        var overseas = idle.deepCopy().put("id", "PC-OVERSEAS").put("name", "境外电脑")
+            .put("location", "东南亚 / 新加坡");
         jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
             "PC-IDLE", "空闲", idle.toString(), 1L, java.sql.Timestamp.from(java.time.Instant.now()));
         jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
             "PC-CLAIMED", "领用", claimed.toString(), 1L, java.sql.Timestamp.from(java.time.Instant.now()));
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "PC-OVERSEAS", "空闲", overseas.toString(), 1L, java.sql.Timestamp.from(java.time.Instant.now()));
 
         mvc.perform(get("/api/assets/self-service/candidates"))
             .andExpect(status().isOk())

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.store.AppStoreRepository;
+import team.acg.access.assets.store.PortalReferenceCatalog;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -25,9 +26,17 @@ public class SelfServiceAssetScopeService {
     private static final Set<String> AUDIENCE_TYPES = Set.of("all", "company", "department", "role", "employee");
     private static final Set<String> ASSET_SELECTOR_TYPES = Set.of("assetIds", "categories", "locations", "tags");
     private final AppStoreRepository storeRepository;
+    private final PortalReferenceCatalog referenceCatalog;
 
-    public SelfServiceAssetScopeService(AppStoreRepository storeRepository) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public SelfServiceAssetScopeService(AppStoreRepository storeRepository, PortalReferenceCatalog referenceCatalog) {
         this.storeRepository = storeRepository;
+        this.referenceCatalog = referenceCatalog;
+    }
+
+    /** Lightweight constructor retained for isolated unit tests. */
+    public SelfServiceAssetScopeService(AppStoreRepository storeRepository) {
+        this(storeRepository, null);
     }
 
     public JsonNode loadSettings() {
@@ -50,18 +59,26 @@ public class SelfServiceAssetScopeService {
                                           JsonNode settings, String settingKey) {
         if (assets == null || assets.isEmpty()) return List.of();
         if (identity != null && identity.manager()) {
-            return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText())).toList();
+            return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText()))
+                .filter(this::isDomesticLocation).toList();
         }
         JsonNode policy = settings == null ? null : settings.path(settingKey);
         Predicate<JsonNode> predicate = availablePredicate(identity, policy, settingKey);
         return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText()))
+            .filter(this::isDomesticLocation)
             .filter(predicate).toList();
     }
 
     public boolean allows(JsonNode asset, RequestIdentityService.Identity identity, JsonNode policy,
                           String settingKey) {
         return asset != null && "空闲".equals(asset.path("status").asText())
+            && isDomesticLocation(asset)
             && (identity != null && identity.manager() || availablePredicate(identity, policy, settingKey).test(asset));
+    }
+
+    public boolean isDomesticLocation(JsonNode asset) {
+        return referenceCatalog == null
+            || referenceCatalog.isDomesticLocation(asset == null ? "" : asset.path("location").asText(""));
     }
 
     public boolean hasEnabledRules(JsonNode policy) {

@@ -55,7 +55,7 @@ public class AssetController {
         if (identity.isEmpty()) {
             // Local test/bypass mode has no ECP identity; production requests are
             // always resolved above and therefore use the scoped branch.
-            return Map.of("items", service.list().stream().filter(service::isAvailable).toList());
+            return Map.of("items", service.list().stream().filter(service::isSelfServiceAvailable).toList());
         }
         return Map.of("items", service.listAvailableFor(identity.get(), type));
     }
@@ -67,7 +67,7 @@ public class AssetController {
         @PermissionSpec("asset:self_service:update")
     })
     public Map<String, Object> listSelfServiceCandidates() {
-        return Map.of("items", service.list().stream().filter(service::isAvailable).toList());
+        return Map.of("items", service.list().stream().filter(service::isSelfServiceAvailable).toList());
     }
 
     @PostMapping

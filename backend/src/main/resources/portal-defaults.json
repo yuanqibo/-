@@ -106,6 +106,7 @@
       "id": "loc-hangzhou",
       "name": "杭州公司",
       "code": "access",
+      "domestic": true,
       "enabled": true,
       "children": [
         { "id": "loc-archive", "name": "封存仓库", "code": "FC", "enabled": false, "children": [] },
@@ -119,11 +120,12 @@
         { "id": "loc-lhtj", "name": "下沙龙湖天街", "code": "LHTJ", "enabled": true, "children": [] }
       ]
     },
-    { "id": "loc-ningbo", "name": "宁波仓库", "code": "CK", "enabled": true, "children": [] },
+    { "id": "loc-ningbo", "name": "宁波仓库", "code": "CK", "enabled": true, "domestic": true, "children": [] },
     {
       "id": "loc-sea",
       "name": "东南亚",
       "code": "NTX",
+      "domestic": false,
       "enabled": true,
       "children": [
         { "id": "loc-malaysia", "name": "马来西亚", "code": "0-1", "enabled": true, "children": [] },

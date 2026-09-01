@@ -11,11 +11,15 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
+import java.util.Locale;
+import java.util.Optional;
 
 @Component
 public class PortalReferenceCatalog {
     public static final String CATEGORY_KEY = "assetCategoryTree";
     public static final String LOCATION_KEY = "assetLocationTree";
+    private static final Set<String> FOREIGN_LOCATION_NAMES = Set.of(
+        "东南亚", "海外", "国外", "境外", "马来西亚", "新加坡", "日本", "韩国", "美国", "欧洲", "澳大利亚");
 
     private final AppStoreRepository repository;
 
@@ -29,6 +33,45 @@ public class PortalReferenceCatalog {
 
     public Set<String> locations() {
         return configuredValues(LOCATION_KEY, "location");
+    }
+
+    /**
+     * Returns whether an asset location is in the domestic location branch.
+     * Explicit node metadata wins; older catalogs without metadata fall back to
+     * the known foreign branch names so existing installations remain compatible.
+     */
+    public boolean isDomesticLocation(String location) {
+        String normalized = text(location);
+        if (normalized.isEmpty()) return true;
+        Optional<JsonNode> configured = repository.find(LOCATION_KEY).map(AppStoreRepository.StoreValue::value);
+        if (configured.isPresent()) {
+            Boolean configuredResult = domesticLocation(configured.get(), normalized, "", null);
+            if (configuredResult != null) return configuredResult;
+        }
+        return !containsForeignLocationName(normalized);
+    }
+
+    private static Boolean domesticLocation(JsonNode nodes, String target, String parentPath,
+                                            Boolean inheritedDomestic) {
+        if (nodes == null || !nodes.isArray()) return null;
+        for (JsonNode node : nodes) {
+            if (!node.isObject()) continue;
+            String name = text(node.path("name").asText());
+            if (name.isEmpty()) continue;
+            String path = parentPath.isEmpty() ? name : parentPath + " / " + name;
+            Boolean domestic = node.has("domestic") && node.get("domestic").isBoolean()
+                ? node.get("domestic").asBoolean() : inheritedDomestic;
+            if (domestic == null) domestic = !containsForeignLocationName(name);
+            if (target.equals(path)) return domestic;
+            Boolean childResult = domesticLocation(node.path("children"), target, path, domestic);
+            if (childResult != null) return childResult;
+        }
+        return null;
+    }
+
+    private static boolean containsForeignLocationName(String value) {
+        String normalized = value.toLowerCase(Locale.ROOT);
+        return FOREIGN_LOCATION_NAMES.stream().anyMatch(name -> normalized.contains(name.toLowerCase(Locale.ROOT)));
     }
 
     public ReferenceChange changes(String key, JsonNode nextTree) {

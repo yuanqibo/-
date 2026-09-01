@@ -138,7 +138,7 @@ public class AssetService {
     public List<JsonNode> listAvailableFor(RequestIdentityService.Identity identity, String type) {
         List<JsonNode> active = list();
         if (identity.manager() || selfServiceAssetScope == null) {
-            return active.stream().filter(this::isAvailable).toList();
+            return active.stream().filter(this::isSelfServiceAvailable).toList();
         }
         String settingKey = "borrow".equalsIgnoreCase(type) ? "borrowAsset" : "receiveAsset";
         return selfServiceAssetScope.filterAvailable(active, identity,
@@ -147,6 +147,10 @@ public class AssetService {
 
     public boolean isAvailable(JsonNode asset) {
         return asset != null && ASSIGNABLE.contains(asset.path("status").asText());
+    }
+
+    public boolean isSelfServiceAvailable(JsonNode asset) {
+        return isAvailable(asset) && (selfServiceAssetScope == null || selfServiceAssetScope.isDomesticLocation(asset));
     }
 
     @Transactional

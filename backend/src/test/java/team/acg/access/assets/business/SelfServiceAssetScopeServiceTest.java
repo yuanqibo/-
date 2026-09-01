@@ -4,12 +4,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.store.AppStoreRepository;
+import team.acg.access.assets.store.PortalReferenceCatalog;
 
 import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class SelfServiceAssetScopeServiceTest {
     private final ObjectMapper mapper = new ObjectMapper();
@@ -58,5 +60,26 @@ class SelfServiceAssetScopeServiceTest {
         var asset = mapper.readTree("{\"id\":\"A-1\",\"category\":\"显示器\",\"status\":\"空闲\"}");
 
         assertThat(service.allows(asset, salesEmployee, settings.path("borrowAsset"), "borrowAsset")).isTrue();
+    }
+
+    @Test
+    void excludesOverseasIdleAssetsWhenCatalogMarksTheLocationAsForeign() throws Exception {
+        var catalog = mock(PortalReferenceCatalog.class);
+        var scopedService = new SelfServiceAssetScopeService(mock(AppStoreRepository.class), catalog);
+        when(catalog.isDomesticLocation("东南亚 / 新加坡")).thenReturn(false);
+        when(catalog.isDomesticLocation("杭州公司 / 19幢1楼")).thenReturn(true);
+        var settings = mapper.readTree("""
+            {"receiveAsset":{"enabled":true,"scopeRules":[
+              {"enabled":true,"audienceType":"all","assetSelectorType":"categories","assetValues":["笔记本电脑"]}
+            ]}}
+            """);
+        var assets = List.of(
+            mapper.readTree("{\"id\":\"CN-1\",\"category\":\"笔记本电脑\",\"location\":\"杭州公司 / 19幢1楼\",\"status\":\"空闲\"}"),
+            mapper.readTree("{\"id\":\"OVERSEAS-1\",\"category\":\"笔记本电脑\",\"location\":\"东南亚 / 新加坡\",\"status\":\"空闲\"}"));
+
+        assertThat(scopedService.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("CN-1");
+        assertThat(scopedService.allows(assets.get(1), salesEmployee, settings.path("receiveAsset"), "receiveAsset"))
+            .isFalse();
     }
 }
