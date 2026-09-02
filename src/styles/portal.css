@@ -12287,6 +12287,38 @@ body.is-resizing-column * {
   overflow-y: auto;
 }
 
+.self-receive-category-tree {
+  --el-tree-node-hover-bg-color: #f0f5f9;
+  --el-tree-text-color: #536174;
+  background: transparent;
+  color: #536174;
+}
+
+.self-receive-category-tree .el-tree-node__content {
+  min-height: 34px;
+  height: 34px;
+  padding-right: 10px;
+  border-radius: 0;
+}
+
+.self-receive-category-tree .el-tree-node__expand-icon {
+  color: #30343b;
+  font-size: 12px;
+}
+
+.self-receive-category-tree .el-tree-node.is-current > .el-tree-node__content {
+  color: #087fb8;
+  background: #eaf7fd;
+  font-weight: 600;
+}
+
+.self-receive-category-node {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .self-receive-category-list button {
   width: 100%;
   min-height: 34px;

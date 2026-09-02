@@ -7,7 +7,6 @@ import { usePortalSession } from '../../../core/auth/portal-session'
 import { fetchSelfServiceAssets, searchDirectoryPeople } from '../../assets/api/assets.api'
 import { useAssets } from '../../assets/composables/useAssets'
 import { extractScannedAssetCode } from '../../assets/composables/assetScan'
-import { managedCatalogNames } from '../../assets/composables/managedCatalog'
 import type { ApprovalRecord } from '../types/approval'
 import { displayAssetCode, type AssetRecord, type CatalogNode, type DirectoryPerson } from '../../assets/types/assets'
 import { fetchRequestOperators, type RequestOperator } from '../api/approvals.api'
@@ -16,6 +15,12 @@ import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 
 type ReceiverSuggestion = DirectoryPerson & { value: string }
 type DeviceRequestItem = { name: string; specification: string; quantity: number }
+type EmployeeCategoryTreeNode = {
+  category: string
+  label: string
+  categoryValues: string[]
+  children?: EmployeeCategoryTreeNode[]
+}
 
 const props = withDefaults(defineProps<{
   modelValue: boolean
@@ -132,14 +137,7 @@ const requestOperatorPlaceholder = computed(() => requestOperatorsLoading.value
     ? '经办人加载失败'
     : requestOperators.value.length ? '请选择经办人' : '暂未配置经办人')
 const availableCategories = computed(() => {
-  const configured = [...new Set(managedCatalogNames(store.value.assetCategoryTree || [])
-    .map((item) => item.trim())
-    .filter(Boolean))]
-  if (selfServiceAssetsLoaded.value) {
-    const available = new Set(selfServiceAssets.value.map((item) => item.category.trim()).filter(Boolean))
-    return configured.length ? configured.filter((category) => available.has(category)) : [...available]
-  }
-  if (configured.length) return configured
+  if (selfServiceAssetsLoaded.value) return [...new Set(selfServiceAssets.value.map((item) => item.category).filter(Boolean))]
   const settingKey = isSelfBorrow.value ? 'borrowAsset' : 'receiveAsset'
   const settings = store.value.assetPortalSelfServiceSettingsV9?.[settingKey]
   if (!settings || typeof settings !== 'object') return []
@@ -147,6 +145,31 @@ const availableCategories = computed(() => {
   if (!Array.isArray(categories)) return []
   return [...new Set(categories.map((item) => String(item || '').trim()).filter(Boolean))]
 })
+const buildEmployeeCategoryTree = (nodes: CatalogNode[], available: Set<string>): EmployeeCategoryTreeNode[] => nodes.flatMap((node) => {
+  const category = String(node.name || '').trim()
+  if (!category) return []
+  const children = buildEmployeeCategoryTree(node.children || [], available)
+  if (!available.has(category) && !children.length) return []
+  const categoryValues = [category, ...children.flatMap((child) => child.categoryValues)]
+  return [{ category, label: category, categoryValues, ...(children.length ? { children } : {}) }]
+})
+const employeeCategoryTree = computed(() => buildEmployeeCategoryTree(
+  store.value.assetCategoryTree || [], new Set(availableCategories.value)
+))
+const findEmployeeCategoryNode = (nodes: EmployeeCategoryTreeNode[], category: string): EmployeeCategoryTreeNode | undefined => {
+  for (const node of nodes) {
+    if (node.category === category) return node
+    const child = findEmployeeCategoryNode(node.children || [], category)
+    if (child) return child
+  }
+  return undefined
+}
+const selectedCategoryValues = computed(() => {
+  if (!selectedCategory.value) return new Set<string>()
+  return new Set(findEmployeeCategoryNode(employeeCategoryTree.value, selectedCategory.value)?.categoryValues
+    || [selectedCategory.value])
+})
+const selectEmployeeCategory = (node: EmployeeCategoryTreeNode): void => { selectedCategory.value = node.category }
 const belongsToCurrentEmployee = (item: AssetRecord): boolean => {
   const assetSubject = String(item.ownerSubject || '').trim()
   const userSubject = String(user.value?.externalSubject || '').trim()
@@ -168,7 +191,8 @@ const filteredRequestAssets = computed(() => {
   const query = assetQuery.value.trim().toLowerCase()
   const exactQueryCode = extractScannedAssetCode(assetQuery.value).toLowerCase()
   return requestAssets.value.filter((item) => {
-    const categoryMatch = !isAvailableSelfService.value || !selectedCategory.value || item.category === selectedCategory.value
+    const categoryMatch = !isAvailableSelfService.value || !selectedCategory.value
+      || selectedCategoryValues.value.has(item.category.trim())
     const keywordMatch = !query
       || matchesPinyinSearch([displayAssetCode(item), item.id, item.name, item.brand, item.model, item.sn, item.assetTag], assetQuery.value)
       || [displayAssetCode(item), item.id, item.sn, item.assetTag].some((value) => String(value || '').trim().toLowerCase() === exactQueryCode)
@@ -464,7 +488,10 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
           <div class="self-receive-category-head"><strong>资产分类</strong><span>{{ availableCategories.length }}</span></div>
           <div class="self-receive-category-list">
             <button type="button" :class="{ active: !selectedCategory }" @click="selectedCategory = ''"><span>全部</span><em>{{ requestAssets.length }}</em></button>
-            <button v-for="category in availableCategories" :key="category" type="button" :class="{ active: selectedCategory === category }" @click="selectedCategory = category"><span>{{ category }}</span><em>{{ requestAssets.filter((item) => item.category === category).length }}</em></button>
+            <el-tree v-if="employeeCategoryTree.length" :data="employeeCategoryTree" node-key="category" :current-node-key="selectedCategory || null" :expand-on-click-node="false" :default-expand-all="false" highlight-current class="self-receive-category-tree" @node-click="selectEmployeeCategory">
+              <template #default="{ data }"><span class="self-receive-category-node">{{ data.label }}</span></template>
+            </el-tree>
+            <button v-else v-for="category in availableCategories" :key="category" type="button" :class="{ active: selectedCategory === category }" @click="selectedCategory = category"><span>{{ category }}</span><em>{{ requestAssets.filter((item) => item.category === category).length }}</em></button>
           </div>
         </aside>
         <div class="handover-asset-column">
