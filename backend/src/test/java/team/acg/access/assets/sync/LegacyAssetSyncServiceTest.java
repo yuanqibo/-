@@ -124,7 +124,7 @@ class LegacyAssetSyncServiceTest {
             .put("assetCode", "010100814").put("employeeName", "李金磊").put("jobStatus", 2);
         JsonNode page = mapper.createObjectNode().put("hasNextPage", false)
             .set("list", mapper.createArrayNode().add(offboarded));
-        when(client.pageAssets(anyInt(), anyInt(), eq(true))).thenReturn(page);
+        when(client.pageOffboardedAssets(anyInt(), anyInt())).thenReturn(page);
 
         service.run();
 
@@ -132,6 +132,7 @@ class LegacyAssetSyncServiceTest {
         verify(sync).recordRunItem(eq("run-owner-status"), eq(offboarded), eq("OWNER_STATUS_REFRESH"),
             eq("WRITTEN"), any(), any());
         verify(sync).recordEvent(anyString(), eq("4565599"), eq(1), anyString(), eq("run-owner-status"));
+        verify(client).pageOffboardedAssets(eq(1), anyInt());
         verify(sync).complete(eq("run-owner-status"), any(), eq(1), eq(1), eq(0));
     }
 

@@ -146,7 +146,7 @@ public class LegacyAssetSyncService {
         int applied = 0;
         Set<String> seenAssetIds = new LinkedHashSet<>();
         for (int page = 1; ; page++) {
-            JsonNode result = client.pageAssets(page, Math.max(1, Math.min(properties.getPageSize(), 500)), true);
+            JsonNode result = client.pageOffboardedAssets(page, Math.max(1, Math.min(properties.getPageSize(), 500)));
             JsonNode items = result == null ? null : result.path("list");
             if (items == null || !items.isArray()) {
                 throw new IllegalStateException("Legacy AMS pageAsset response has no list");

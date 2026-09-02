@@ -70,11 +70,25 @@ public class LegacyAmsClient {
     }
 
     JsonNode pageAssets(int page, int size, boolean includeDisposed) {
+        return pageAssets(page, size, includeDisposed, null);
+    }
+
+    /**
+     * Pages assets with an optional owner employment-status filter. AMS uses
+     * jobStatus=2 for offboarded owners; keeping the filter optional preserves
+     * the existing full-snapshot behavior for bootstrap and manual refreshes.
+     */
+    JsonNode pageAssets(int page, int size, boolean includeDisposed, Integer jobStatus) {
         ObjectNode param = mapper.createObjectNode()
             .put("pageNum", page)
             .put("pageSize", size)
             .put("isDispose", includeDisposed ? 1 : 0);
+        if (jobStatus != null) param.put("jobStatus", jobStatus);
         return post("/openApi/asset/pageAsset", param);
+    }
+
+    JsonNode pageOffboardedAssets(int page, int size) {
+        return pageAssets(page, size, true, 2);
     }
 
     private JsonNode post(String path, ObjectNode param) {

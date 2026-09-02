@@ -140,6 +140,17 @@ class LegacyAmsClientHttpTest {
         assertThat(pageRequests).hasValue(1);
     }
 
+    @Test
+    void filtersOffboardedOwnerRefreshesAtTheLegacyApi() throws Exception {
+        assertThat(client.pageOffboardedAssets(1, 500)).isNotNull();
+
+        JsonNode param = mapper.readTree(lastPageBody.path("param").asText());
+        assertThat(param.path("pageNum").asInt()).isEqualTo(1);
+        assertThat(param.path("pageSize").asInt()).isEqualTo(500);
+        assertThat(param.path("isDispose").asInt()).isEqualTo(1);
+        assertThat(param.path("jobStatus").asInt()).isEqualTo(2);
+    }
+
     private JsonNode readBody(HttpExchange exchange) throws IOException {
         return mapper.readTree(exchange.getRequestBody().readAllBytes());
     }
