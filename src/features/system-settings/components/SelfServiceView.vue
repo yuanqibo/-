@@ -169,6 +169,8 @@ const setAssetPoolTreeRef = (key: string, instance: unknown): void => {
   else assetPoolTreeInstances.delete(key)
 }
 const bindAssetPoolTreeRef = (key: string) => (instance: unknown): void => setAssetPoolTreeRef(key, instance)
+const assetPoolPickerVisible = (key: string): boolean => Boolean(assetPoolPickers[key])
+const toggleAssetPoolPicker = (key: string): void => { assetPoolPickers[key] = !assetPoolPickerVisible(key) }
 const treeSelectIsVisible = (value: unknown): boolean => {
   if (value && typeof value === 'object' && 'value' in value) return Boolean((value as { value?: unknown }).value)
   return value === true
@@ -508,15 +510,15 @@ onActivated(() => {
             <div class="self-service-scope-page-rule-row">
               <span>资产池</span>
               <el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select>
-              <el-popover v-if="rule.assetSelectorType === 'assetIds'" v-model:visible="assetPoolPickers[treeSelectKey('asset', definition.key, index)]" trigger="click" placement="bottom-start" :width="820" popper-class="self-service-asset-pool-popper">
+              <el-popover v-if="rule.assetSelectorType === 'assetIds'" :visible="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" trigger="manual" placement="bottom-start" :width="820" popper-class="self-service-asset-pool-popper">
                 <template #reference>
-                  <button type="button" class="self-service-scope-asset-select self-service-asset-pool-trigger" :disabled="!canUpdate || !scopeCategories(definition.key).length">
+                  <div class="self-service-scope-asset-select self-service-asset-pool-trigger" :class="{ disabled: !canUpdate || !scopeCategories(definition.key).length }" role="button" tabindex="0" :aria-expanded="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" @click="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.enter.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.space.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))">
                     <template v-if="assetPoolTagGroups(definition.key, rule).length">
                       <el-tag v-for="tag in assetPoolTagGroups(definition.key, rule)" :key="tag.value" :closable="canUpdate" disable-transitions @click.stop @close="removeAssetPoolCategoryFromPicker(definition.key, rule, tag.value, treeSelectKey('asset', definition.key, index))">{{ tag.label }}</el-tag>
                     </template>
                     <span v-else class="self-service-asset-pool-placeholder">{{ assetOptionsError || scopeAssetPlaceholder(definition.key) }}</span>
                     <span class="self-service-asset-pool-caret" aria-hidden="true"></span>
-                  </button>
+                  </div>
                 </template>
                 <el-tree :ref="bindAssetPoolTreeRef(treeSelectKey('asset', definition.key, index))" :data="assetPoolTreeOptions(definition.key)" node-key="value" show-checkbox check-on-click-node :default-expand-all="false" :expand-on-click-node="false" :default-checked-keys="rule.assetValues" @check="createScopeAssetTreeCheckHandler(definition.key, rule)" />
               </el-popover>

@@ -7743,10 +7743,11 @@ button.asset-code-rule-field-name {
   border-color: #409eff;
   outline: none;
 }
-.self-service-asset-pool-trigger:disabled {
+.self-service-asset-pool-trigger.disabled {
   color: #98a2b3;
   background: #f5f7fa;
   cursor: not-allowed;
+  pointer-events: none;
 }
 .self-service-asset-pool-trigger .el-tag {
   flex: 0 1 auto;
