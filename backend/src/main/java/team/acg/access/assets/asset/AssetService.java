@@ -137,12 +137,7 @@ public class AssetService {
 
     public List<JsonNode> listAvailableFor(RequestIdentityService.Identity identity, String type) {
         List<JsonNode> active = list();
-        if (identity.manager() || selfServiceAssetScope == null) {
-            return selfServiceAssetScope == null
-                ? active.stream().filter(this::isAvailable).toList()
-                : selfServiceAssetScope.filterAvailable(active, identity, null,
-                    "borrow".equalsIgnoreCase(type) ? "borrowAsset" : "receiveAsset");
-        }
+        if (selfServiceAssetScope == null) return active.stream().filter(this::isAvailable).toList();
         String settingKey = "borrow".equalsIgnoreCase(type) ? "borrowAsset" : "receiveAsset";
         return selfServiceAssetScope.filterAvailable(active, identity,
             selfServiceAssetScope.loadSettings(), settingKey);

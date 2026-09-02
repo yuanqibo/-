@@ -83,6 +83,28 @@ class AssetServiceScopeTest {
     }
 
     @Test
+    void managerSelfServicePickerUsesTheConfiguredScope() throws Exception {
+        var scope = mock(SelfServiceAssetScopeService.class);
+        var scopedService = new AssetService(
+            repository, mapper, mock(PortalReferenceCatalog.class), mock(AssetCodeGenerator.class),
+            mock(AssetWorkflowPolicy.class), mock(AssetOperationRepository.class), scope);
+        var allowed = mapper.readTree("{\"id\":\"A-1\",\"category\":\"移动设备\",\"status\":\"空闲\"}");
+        var hidden = mapper.readTree("{\"id\":\"A-2\",\"category\":\"显示器\",\"status\":\"空闲\"}");
+        when(repository.findActive()).thenReturn(List.of(allowed, hidden));
+        var settings = mapper.readTree("{\"receiveAsset\":{\"enabled\":true,\"categories\":[\"移动设备\"]}}");
+        when(scope.loadSettings()).thenReturn(settings);
+        when(scope.filterAvailable(org.mockito.ArgumentMatchers.eq(List.of(allowed, hidden)), org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.same(settings), org.mockito.ArgumentMatchers.eq("receiveAsset")))
+            .thenReturn(List.of(allowed));
+        var identity = new RequestIdentityService.Identity(
+            "管理员", "admin", "account-admin", "user-admin", "tenant-1", "信息部", "示例公司", Set.of("dept-it"), "admin",
+            Set.of("asset:item:view", "asset:request:create"));
+
+        assertThat(scopedService.listAvailableFor(identity, "receive"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+    }
+
+    @Test
     void onlyTheIdleStatusIsAssignable() throws Exception {
         assertThat(service.isAvailable(mapper.readTree("{\"status\":\"空闲\"}"))).isTrue();
         assertThat(service.isAvailable(mapper.readTree("{\"status\":\"闲置\"}"))).isFalse();
