@@ -59,8 +59,10 @@ public class PortalReferenceCatalog {
             String name = text(node.path("name").asText());
             if (name.isEmpty()) continue;
             String path = parentPath.isEmpty() ? name : parentPath + " / " + name;
-            Boolean domestic = node.has("domestic") && node.get("domestic").isBoolean()
-                ? node.get("domestic").asBoolean() : inheritedDomestic;
+            Boolean domestic = inheritedDomestic;
+            if (node.has("domestic") && node.get("domestic").isBoolean()) {
+                domestic = Boolean.valueOf(node.get("domestic").asBoolean());
+            }
             if (domestic == null) domestic = !containsForeignLocationName(name);
             if (target.equals(path)) return domestic;
             Boolean childResult = domesticLocation(node.path("children"), target, path, domestic);
