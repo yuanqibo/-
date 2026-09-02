@@ -64,6 +64,7 @@ const treeSelectReopenTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const treeSelectRefBindings = new Map<string, (instance: unknown) => void>()
 const assetPoolPickers = reactive<Record<string, boolean>>({})
 const assetPoolTreeInstances = new Map<string, SelfServiceAssetTreeInstance>()
+const assetPoolTreeCache = new Map<string, { signature: string; options: SelfServiceAssetTreeOption[] }>()
 const canUpdate = computed(() => (user.value?.permissionCodes || []).includes('asset:self_service:update'))
 const assetCategoryOptions = computed(() => [...new Set([
   ...catalogCategoryOptions.value,
@@ -279,7 +280,18 @@ const assetOptionsForScope = (key: string): AssetRecord[] => {
 const assetPoolCategoryKey = (category: string): string => `category:${category}`
 const assetPoolTreeOptions = (key: string): SelfServiceAssetTreeOption[] => {
   const availableAssets = assetOptionsForScope(key)
-  if (!availableAssets.length) return []
+  const signature = [
+    JSON.stringify(catalogCategoryTree.value),
+    scopeCategories(key).join('\u0001'),
+    availableAssets.map((asset) => [asset.id, asset.category, displayAssetCode(asset), asset.name].join('\u0002')).join('\u0001')
+  ].join('\u0003')
+  const cached = assetPoolTreeCache.get(key)
+  if (cached?.signature === signature) return cached.options
+  if (!availableAssets.length) {
+    const options: SelfServiceAssetTreeOption[] = []
+    assetPoolTreeCache.set(key, { signature, options })
+    return options
+  }
   const assetsByCategory = new Map<string, AssetRecord[]>()
   availableAssets.forEach((asset) => {
     const category = asset.category.trim()
@@ -312,7 +324,9 @@ const assetPoolTreeOptions = (key: string): SelfServiceAssetTreeOption[] => {
         label: assetOptionLabel(asset)
       }))
     }))
-  return [...tree, ...unlistedCategories]
+  const options = [...tree, ...unlistedCategories]
+  assetPoolTreeCache.set(key, { signature, options })
+  return options
 }
 const assetPoolCategoryLeaves = (key: string): Map<string, string[]> => {
   const result = new Map<string, string[]>()
@@ -510,7 +524,7 @@ onActivated(() => {
             <div class="self-service-scope-page-rule-row">
               <span>资产池</span>
               <el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select>
-              <el-popover v-if="rule.assetSelectorType === 'assetIds'" :visible="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" trigger="manual" placement="bottom-start" :width="820" popper-class="self-service-asset-pool-popper">
+              <el-popover v-if="rule.assetSelectorType === 'assetIds'" :visible="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" trigger="manual" placement="bottom-start" :width="500" popper-class="self-service-asset-pool-popper">
                 <template #reference>
                   <div class="self-service-scope-asset-select self-service-asset-pool-trigger" :class="{ disabled: !canUpdate || !scopeCategories(definition.key).length }" role="button" tabindex="0" :aria-expanded="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" @click="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.enter.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.space.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))">
                     <template v-if="assetPoolTagGroups(definition.key, rule).length">
