@@ -97,7 +97,7 @@ DATABASE_PASSWORD=...
 
 `LEGACY_ASSET_SYNC_REQUEST_INTERVAL` 控制老系统资产接口调用间隔，默认 `250ms`，用于避免首次全量同步时触发供应方限流。若供应方返回 SafeLine `468` 频率保护，当前任务会立即停止且不自动重试，避免延长冷却时间；等待下一次调度即可。
 
-首次全量同步使用 `pageAsset` 分页返回的完整资产快照，完成所有页面后才校准本地资产集合；若分页结果包含重复或无效资产 ID，任务会失败且不会替换本地快照。后续每 30 分钟增量同步会处理 `queryAssetChange` 返回的变更资产，并额外复核 `pageAsset` 中标记为离职的使用人资产。因为人员离职不一定产生资产变更事件，这一复核保证名下仍有资产的离职人员都会进入门户的“离职待归还”；可通过 `LEGACY_ASSET_SYNC_OWNER_STATUS_REFRESH_ENABLED=false` 关闭。
+首次全量同步使用 `pageAsset` 分页返回的完整资产快照，完成所有页面后才校准本地资产集合；若分页结果包含重复或无效资产 ID，任务会失败且不会替换本地快照。后续每 30 分钟增量同步只处理 `queryAssetChange` 返回的变更资产，保持与 AMS 原有增量逻辑一致。AMS 的离职状态接口不支持按变更时间增量过滤，因此默认不在定时任务中重复复核当前全部离职资产；如需执行一次离职状态兜底复核，可临时设置 `LEGACY_ASSET_SYNC_OWNER_STATUS_REFRESH_ENABLED=true`，完成后恢复为 `false`。
 
 `ECP_TENANT_ID` 是可选租户白名单；配置后 Java 会拒绝其他租户的有效令牌，不配置则按 ECP 会话本身解析用户与权限。`ECP_SDK_PERMISSION_SNAPSHOT_SIGNING_SECRET` 只在显式开启 `ECP_SDK_PERMISSION_ENABLED=true`、需要 SDK 签名快照权限切面时提供。默认生产模式使用 Java 后端基于 ECP session context 的 Bearer 权限守卫。
 

@@ -72,7 +72,7 @@ asset-portal:
     safety-delay: ${LEGACY_ASSET_SYNC_SAFETY_DELAY:5m}
     overlap: ${LEGACY_ASSET_SYNC_OVERLAP:10m}
     bootstrap-enabled: ${LEGACY_ASSET_SYNC_BOOTSTRAP_ENABLED:false}
-    owner-status-refresh-enabled: ${LEGACY_ASSET_SYNC_OWNER_STATUS_REFRESH_ENABLED:true}
+    owner-status-refresh-enabled: ${LEGACY_ASSET_SYNC_OWNER_STATUS_REFRESH_ENABLED:false}
     page-size: ${LEGACY_ASSET_SYNC_PAGE_SIZE:100}
     initial-cursor: ${LEGACY_ASSET_SYNC_INITIAL_CURSOR:}
 

@@ -21,10 +21,11 @@ public class LegacyAssetSyncProperties {
     private Duration overlap = Duration.ofMinutes(10);
     private boolean bootstrapEnabled;
     /**
-     * Personnel status changes do not necessarily produce an asset change event
-     * in AMS. Keep this refresh enabled so newly offboarded owners are detected.
+     * Optional safety scan for offboarded owners. It is disabled for scheduled
+     * incremental syncs because AMS exposes no incremental filter for this scan;
+     * enabling it would reread every currently offboarded asset on each run.
      */
-    private boolean ownerStatusRefreshEnabled = true;
+    private boolean ownerStatusRefreshEnabled;
     private int pageSize = 100;
     private Instant initialCursor;
 
