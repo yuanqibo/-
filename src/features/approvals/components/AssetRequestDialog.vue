@@ -166,9 +166,12 @@ const findEmployeeCategoryNode = (nodes: EmployeeCategoryTreeNode[], category: s
 }
 const selectedCategoryValues = computed(() => {
   if (!selectedCategory.value) return new Set<string>()
-  return new Set(findEmployeeCategoryNode(employeeCategoryTree.value, selectedCategory.value)?.categoryValues
-    || [selectedCategory.value])
+  const selected = findEmployeeCategoryNode(employeeCategoryTree.value, selectedCategory.value)
+  if (selected?.children?.length) return new Set<string>()
+  return new Set(selected?.categoryValues || [selectedCategory.value])
 })
+const selectedCategoryIsParent = computed(() => Boolean(selectedCategory.value
+  && findEmployeeCategoryNode(employeeCategoryTree.value, selectedCategory.value)?.children?.length))
 const selectEmployeeCategory = (node: EmployeeCategoryTreeNode): void => { selectedCategory.value = node.category }
 const belongsToCurrentEmployee = (item: AssetRecord): boolean => {
   const assetSubject = String(item.ownerSubject || '').trim()
@@ -507,7 +510,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
               <el-checkbox :model-value="form.assetIds.includes(item.id)" :aria-label="`选择资产 ${displayAssetCode(item)}`" @change="setAssetSelected(item.id, Boolean($event))" />
               <span><strong class="asset-code-text">{{ displayAssetCode(item) }}</strong><em>{{ item.name }}</em><small>{{ assetMeta(item) }}</small></span>
             </label>
-            <div v-if="!filteredRequestAssets.length" class="handover-asset-empty">{{ isSelfReceive ? '当前分类没有可领用的空闲资产' : isSelfBorrow ? '当前分类没有可借用的空闲资产' : isSelfGiveBack ? '没有可归还的本人借用资产' : isSelfReturn ? '没有可退还的本人领用资产' : '没有符合条件的本人资产' }}</div>
+            <div v-if="!filteredRequestAssets.length" class="handover-asset-empty">{{ selectedCategoryIsParent ? '请选择子分类查看资产' : isSelfReceive ? '当前分类没有可领用的空闲资产' : isSelfBorrow ? '当前分类没有可借用的空闲资产' : isSelfGiveBack ? '没有可归还的本人借用资产' : isSelfReturn ? '没有可退还的本人领用资产' : '没有符合条件的本人资产' }}</div>
           </div>
         </div>
         <div class="handover-asset-column selected-column">
