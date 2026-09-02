@@ -59,10 +59,6 @@ public class SelfServiceAssetScopeService {
                                           JsonNode settings, String settingKey) {
         if (assets == null || assets.isEmpty()) return List.of();
         java.util.Map<String, Boolean> domesticByLocation = domesticLocationCache(assets);
-        if (identity != null && identity.manager()) {
-            return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText()))
-                .filter(asset -> domesticByLocation.getOrDefault(asset.path("location").asText(""), true)).toList();
-        }
         JsonNode policy = settings == null ? null : settings.path(settingKey);
         Predicate<JsonNode> predicate = availablePredicate(identity, policy, settingKey);
         return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText()))
@@ -87,7 +83,7 @@ public class SelfServiceAssetScopeService {
                           String settingKey) {
         return asset != null && "空闲".equals(asset.path("status").asText())
             && isDomesticLocation(asset)
-            && (identity != null && identity.manager() || availablePredicate(identity, policy, settingKey).test(asset));
+            && availablePredicate(identity, policy, settingKey).test(asset);
     }
 
     public boolean isDomesticLocation(JsonNode asset) {

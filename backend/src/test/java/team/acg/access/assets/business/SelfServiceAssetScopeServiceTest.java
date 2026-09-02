@@ -20,6 +20,9 @@ class SelfServiceAssetScopeServiceTest {
     private final RequestIdentityService.Identity salesEmployee = new RequestIdentityService.Identity(
         "李雷", "lilei", "user-1", "user-1", "tenant-1", "销售部", "示例公司",
         Set.of("dept-sales"), "employee", Set.of("asset:item:view", "asset:request:create"));
+    private final RequestIdentityService.Identity assetManager = new RequestIdentityService.Identity(
+        "管理员", "admin", "admin-1", "admin-1", "tenant-1", "信息部", "示例公司",
+        Set.of("dept-it"), "admin", Set.of("asset:item:view", "asset:request:create"));
 
     @Test
     void departmentRuleOnlyExposesMatchingAssetPool() throws Exception {
@@ -67,6 +70,24 @@ class SelfServiceAssetScopeServiceTest {
 
         assertThat(service.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
             .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+    }
+
+    @Test
+    void managerSelfServiceStillUsesTheConfiguredCategoryScope() throws Exception {
+        var settings = mapper.readTree("""
+            {"receiveAsset":{"enabled":true,"categories":["笔记本电脑"],"scopeRules":[
+              {"enabled":true,"audienceType":"all","audienceValues":[],
+               "assetSelectorType":"assetIds","assetValues":[]}
+            ]}}
+            """);
+        var assets = List.of(
+            mapper.readTree("{\"id\":\"A-1\",\"category\":\"笔记本电脑\",\"status\":\"空闲\"}"),
+            mapper.readTree("{\"id\":\"A-2\",\"category\":\"显示器\",\"status\":\"空闲\"}"));
+
+        assertThat(service.filterAvailable(assets, assetManager, settings, "receiveAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+        assertThat(service.allows(assets.get(1), assetManager, settings.path("receiveAsset"), "receiveAsset"))
+            .isFalse();
     }
 
     @Test
