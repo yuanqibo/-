@@ -139,7 +139,7 @@ const keepTreeSelectOpenAfterSelection = (): void => {
   })
   treeSelectionReopenPending.value = true
   if (treeSelectionReopenTimer) clearTimeout(treeSelectionReopenTimer)
-  treeSelectionReopenTimer = setTimeout(() => { treeSelectionReopenPending.value = false }, 600)
+  treeSelectionReopenTimer = setTimeout(() => { treeSelectionReopenPending.value = false }, 180)
 }
 const restoreTreeSelectAfterClose = (visible: boolean): void => {
   if (visible || !treeSelectionReopenPending.value) return
