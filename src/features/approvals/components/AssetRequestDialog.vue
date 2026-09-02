@@ -7,6 +7,7 @@ import { usePortalSession } from '../../../core/auth/portal-session'
 import { fetchSelfServiceAssets, searchDirectoryPeople } from '../../assets/api/assets.api'
 import { useAssets } from '../../assets/composables/useAssets'
 import { extractScannedAssetCode } from '../../assets/composables/assetScan'
+import { managedCatalogNames } from '../../assets/composables/managedCatalog'
 import type { ApprovalRecord } from '../types/approval'
 import { displayAssetCode, type AssetRecord, type CatalogNode, type DirectoryPerson } from '../../assets/types/assets'
 import { fetchRequestOperators, type RequestOperator } from '../api/approvals.api'
@@ -131,7 +132,14 @@ const requestOperatorPlaceholder = computed(() => requestOperatorsLoading.value
     ? '经办人加载失败'
     : requestOperators.value.length ? '请选择经办人' : '暂未配置经办人')
 const availableCategories = computed(() => {
-  if (selfServiceAssetsLoaded.value) return [...new Set(selfServiceAssets.value.map((item) => item.category).filter(Boolean))]
+  const configured = [...new Set(managedCatalogNames(store.value.assetCategoryTree || [])
+    .map((item) => item.trim())
+    .filter(Boolean))]
+  if (selfServiceAssetsLoaded.value) {
+    const available = new Set(selfServiceAssets.value.map((item) => item.category.trim()).filter(Boolean))
+    return configured.length ? configured.filter((category) => available.has(category)) : [...available]
+  }
+  if (configured.length) return configured
   const settingKey = isSelfBorrow.value ? 'borrowAsset' : 'receiveAsset'
   const settings = store.value.assetPortalSelfServiceSettingsV9?.[settingKey]
   if (!settings || typeof settings !== 'object') return []
