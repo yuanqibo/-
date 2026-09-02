@@ -137,9 +137,7 @@ const ensureItem = (key: string): SelfServiceItem => {
   return item
 }
 const audienceOptions = [
-  { value: 'all', label: '全员' }, { value: 'company', label: '指定公司' },
-  { value: 'department', label: '指定部门' }, { value: 'role', label: '指定角色' },
-  { value: 'employee', label: '指定员工' }
+  { value: 'all', label: '全员' }, { value: 'department', label: '指定部门' }
 ] as const
 const selectorOptions = [
   { value: 'assetIds', label: '指定资产编码' }, { value: 'categories', label: '资产分类' },
