@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, reactive, ref, toRaw } from 'vue'
+import { computed, nextTick, onActivated, onMounted, reactive, ref, toRaw } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useSystemSettings } from '../composables/useSystemSettings'
 import { usePortalSession } from '../../../core/auth/portal-session'
@@ -44,6 +44,9 @@ const activeSignPage = ref('assetReceive')
 const signExpanded = ref(false)
 const savedSnapshot = ref('')
 const pageInitialized = ref(false)
+const treeSelectionReopenPending = ref(false)
+const lastTreeSelectInput = ref<HTMLInputElement | null>(null)
+let treeSelectionReopenTimer: ReturnType<typeof setTimeout> | undefined
 const canUpdate = computed(() => (user.value?.permissionCodes || []).includes('asset:self_service:update'))
 const assetCategoryOptions = computed(() => [...new Set([
   ...catalogCategoryOptions.value,
@@ -128,6 +131,26 @@ const normalizeCategorySelection = (key: string): void => {
 }
 const normalizeDepartmentSelection = (rule: SelfServiceScopeRule): void => {
   rule.audienceValues = normalizeTreeSelection(departmentTreeOptions.value, rule.audienceValues || [])
+}
+const keepTreeSelectOpenAfterSelection = (): void => {
+  void nextTick(() => {
+    const activeElement = document.activeElement
+    if (activeElement instanceof HTMLInputElement) lastTreeSelectInput.value = activeElement
+  })
+  treeSelectionReopenPending.value = true
+  if (treeSelectionReopenTimer) clearTimeout(treeSelectionReopenTimer)
+  treeSelectionReopenTimer = setTimeout(() => { treeSelectionReopenPending.value = false }, 600)
+}
+const restoreTreeSelectAfterClose = (visible: boolean): void => {
+  if (visible || !treeSelectionReopenPending.value) return
+  treeSelectionReopenPending.value = false
+  if (treeSelectionReopenTimer) clearTimeout(treeSelectionReopenTimer)
+  const input = lastTreeSelectInput.value
+  if (!input || !input.isConnected) return
+  void nextTick(() => {
+    input.focus()
+    input.click()
+  })
 }
 const formSnapshot = (): string => JSON.stringify(form)
 const hasUnsavedChanges = computed(() => Boolean(savedSnapshot.value) && formSnapshot() !== savedSnapshot.value)
@@ -336,7 +359,7 @@ onActivated(() => {
             <div class="self-service-config-rows">
               <div class="self-service-config-row compact"><label>启用</label><el-switch v-model="ensureItem(definition.key).enabled" :disabled="!canUpdate" /></div>
               <div v-if="['receiveAsset', 'borrowAsset', 'handoverAsset'].includes(definition.key)" class="self-service-config-row compact"><label>需要管理员审批</label><el-switch v-model="ensureItem(definition.key).approvalRequired" :disabled="!canUpdate" /></div>
-              <div v-if="definition.categories" class="self-service-config-row category-row"><label>自助申请资产类别</label><el-tree-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择父类或子类" :disabled="!canUpdate" @change="normalizeCategorySelection(definition.key)" /></div>
+              <div v-if="definition.categories" class="self-service-config-row category-row"><label>自助申请资产类别</label><el-tree-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择父类或子类" :disabled="!canUpdate" @change="normalizeCategorySelection(definition.key); keepTreeSelectOpenAfterSelection()" @visible-change="restoreTreeSelectAfterClose" /></div>
               <div v-if="definition.key === 'deviceRequest'" class="self-service-config-row compact"><label>允许员工添加设备</label><el-switch v-model="ensureItem(definition.key).allowEmployeeAddDevice" :disabled="!canUpdate" /></div>
               <div class="self-service-config-row compact"><label>备注必填</label><el-switch v-model="ensureItem(definition.key).remarkRequired" :disabled="!canUpdate" /></div>
               <div class="self-service-config-row textarea-row"><label>备注提示语</label><div class="self-service-textarea-wrap"><textarea v-model="ensureItem(definition.key).remarkPrompt" maxlength="300" rows="3" placeholder="请输入提示语" :disabled="!canUpdate"></textarea><div class="self-service-char-count">{{ ensureItem(definition.key).remarkPrompt.length }} / 300</div></div></div>
@@ -351,10 +374,10 @@ onActivated(() => {
       <div class="self-service-scope-page-list">
         <section v-for="definition in scopeDefinitions" :key="definition.key" class="self-service-scope-page-block">
           <div class="self-service-scope-page-title"><h3>{{ definition.title }}</h3><button v-if="canUpdate" class="link" type="button" @click="addScopeRule(definition.key)">＋ 添加范围规则</button></div>
-          <div class="self-service-scope-page-default"><span>资产分类范围</span><div class="self-service-scope-page-default-control"><el-tree-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择父类或子类" :disabled="!canUpdate" :title="`已选择 ${scopeCategories(definition.key).length} 个分类，父类按其子分类范围匹配`" @change="normalizeCategorySelection(definition.key); handleScopeCategoriesChange(definition.key)" /><p v-if="scopeCategories(definition.key).length > 3" class="self-service-scope-category-count">已选择 {{ scopeCategories(definition.key).length }} 个分类，父类按其子分类范围匹配。</p><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
+          <div class="self-service-scope-page-default"><span>资产分类范围</span><div class="self-service-scope-page-default-control"><el-tree-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择父类或子类" :disabled="!canUpdate" :title="`已选择 ${scopeCategories(definition.key).length} 个分类，父类按其子分类范围匹配`" @change="normalizeCategorySelection(definition.key); handleScopeCategoriesChange(definition.key); keepTreeSelectOpenAfterSelection()" @visible-change="restoreTreeSelectAfterClose" /><p v-if="scopeCategories(definition.key).length > 3" class="self-service-scope-category-count">已选择 {{ scopeCategories(definition.key).length }} 个分类，父类按其子分类范围匹配。</p><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
           <div v-if="!ensureScopeRules(definition.key).length" class="self-service-scope-page-empty">暂未配置范围规则。点击“添加范围规则”开始配置。</div>
           <div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-page-rule">
-            <div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-tree-select v-if="rule.audienceType === 'department' && departmentTreeOptions.length" v-model="rule.audienceValues" class="self-service-scope-audience-select" :data="departmentTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开组织架构并选择父部门或子部门" :disabled="!canUpdate" @change="normalizeDepartmentSelection(rule)" /><el-input v-else :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="rule.audienceType === 'department' && departmentOptionsError ? departmentOptionsError : scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
+            <div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-tree-select v-if="rule.audienceType === 'department' && departmentTreeOptions.length" v-model="rule.audienceValues" class="self-service-scope-audience-select" :data="departmentTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开组织架构并选择父部门或子部门" :disabled="!canUpdate" @change="normalizeDepartmentSelection(rule); keepTreeSelectOpenAfterSelection()" @visible-change="restoreTreeSelectAfterClose" /><el-input v-else :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="rule.audienceType === 'department' && departmentOptionsError ? departmentOptionsError : scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
             <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" class="self-service-scope-asset-select" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :placeholder="assetOptionsError || scopeAssetPlaceholder(definition.key)" :disabled="!canUpdate || !scopeCategories(definition.key).length"><el-option v-for="item in assetOptionsForScope(definition.key)" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
           </div>
         </section>
