@@ -113,7 +113,10 @@ public class PortalDocumentValidator {
                 if (!Set.of("assetIds", "categories", "locations", "tags").contains(selectorType)) {
                     throw new IllegalArgumentException("Invalid self-service asset selector type");
                 }
-                if (!rule.path("assetValues").isArray() || rule.path("assetValues").isEmpty()) {
+                boolean inheritedCategoryPool = "assetIds".equals(selectorType)
+                    && hasTextValue(policy.get("categories"));
+                if (!rule.path("assetValues").isArray()
+                    || rule.path("assetValues").isEmpty() && !inheritedCategoryPool) {
                     throw new IllegalArgumentException("Self-service asset scope must select at least one asset value");
                 }
                 if (!"all".equals(audienceType)
@@ -133,6 +136,14 @@ public class PortalDocumentValidator {
                 throw new IllegalArgumentException("Invalid self-service scope value");
             }
         }
+    }
+
+    private boolean hasTextValue(JsonNode values) {
+        if (values == null || !values.isArray()) return false;
+        for (JsonNode value : values) {
+            if (value.isTextual() && !value.asText().trim().isEmpty()) return true;
+        }
+        return false;
     }
 
     private void validateVersion(JsonNode value) {

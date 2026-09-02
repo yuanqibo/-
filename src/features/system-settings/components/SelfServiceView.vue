@@ -205,7 +205,7 @@ const scopeCategoryHint = (key: string): { tone: 'success' | 'info' | 'warning';
   const item = ensureItem(key)
   const hasCategories = Boolean(item.categories?.length)
   const hasRules = ensureScopeRules(key).some((rule) => rule.enabled)
-  if (hasRules && hasCategories) return { tone: 'info', text: '员工需同时满足上方资产分类和下方适用人员规则，规则按并集生效。' }
+  if (hasRules && hasCategories) return { tone: 'info', text: '员工需同时满足上方资产分类和下方适用人员规则；资产编码留空时，自动继承上方分类的全部空闲资产。' }
   if (hasRules) return { tone: 'info', text: '员工将按下方适用人员规则匹配资产，规则按并集生效。' }
   if (hasCategories) return { tone: 'success', text: '当前作为默认资产池生效，员工只能看到这些分类的空闲资产。' }
   return { tone: 'warning', text: '当前没有资产分类，也没有范围规则，员工将看不到可领用或借用的空闲资产。请配置资产分类或范围规则。' }
@@ -241,7 +241,9 @@ const assetOptionsForScope = (key: string): AssetRecord[] => {
     ? assetOptions.value.filter((asset) => isIdleAsset(asset) && categories.has(asset.category))
     : []
 }
-const scopeAssetPlaceholder = (key: string): string => scopeCategories(key).length ? '选择资产编码' : '请先选择上方资产分类'
+const scopeAssetPlaceholder = (key: string): string => scopeCategories(key).length
+  ? '选择资产编码（留空继承上方分类的全部资产）'
+  : '请先选择上方资产分类'
 const handleScopeCategoriesChange = (key: string): void => {
   const availableIds = new Set(assetOptionsForScope(key).flatMap((asset) => [asset.id, displayAssetCode(asset)]))
   ensureScopeRules(key).forEach((rule) => {

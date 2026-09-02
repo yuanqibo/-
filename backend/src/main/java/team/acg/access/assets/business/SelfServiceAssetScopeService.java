@@ -113,7 +113,7 @@ public class SelfServiceAssetScopeService {
             // The category pool is the common asset boundary; audience rules further
             // narrow it by department and the selected asset id/location.
             return asset -> (categories.isEmpty() || categories.contains(asset.path("category").asText("")))
-                && preparedRules.stream().anyMatch(rule -> matchesRule(asset, identity, rule));
+                && preparedRules.stream().anyMatch(rule -> matchesRule(asset, identity, rule, categories));
         }
         // Backwards compatibility: existing installations only configured categories.
         return asset -> !categories.isEmpty() && categories.contains(asset.path("category").asText(""));
@@ -129,7 +129,8 @@ public class SelfServiceAssetScopeService {
         return enabled;
     }
 
-    private boolean matchesRule(JsonNode asset, RequestIdentityService.Identity identity, PreparedRule prepared) {
+    private boolean matchesRule(JsonNode asset, RequestIdentityService.Identity identity, PreparedRule prepared,
+                                Set<String> commonCategories) {
         JsonNode rule = prepared.rule();
         String audienceType = rule.path("audienceType").asText("all").trim().toLowerCase(Locale.ROOT);
         if (!AUDIENCE_TYPES.contains(audienceType) || !matchesAudience(identity, audienceType, values(rule.get("audienceValues")))) {
@@ -137,7 +138,10 @@ public class SelfServiceAssetScopeService {
         }
         String selectorType = rule.path("assetSelectorType").asText("assetIds").trim();
         Set<String> selectorValues = prepared.assetValues();
-        if (!ASSET_SELECTOR_TYPES.contains(selectorType) || selectorValues.isEmpty()) return false;
+        if (!ASSET_SELECTOR_TYPES.contains(selectorType)) return false;
+        // An empty asset-id selector deliberately means "use the common category pool".
+        // It is valid only when the policy has an explicit category boundary.
+        if (selectorValues.isEmpty()) return "assetIds".equals(selectorType) && !commonCategories.isEmpty();
         return switch (selectorType) {
             case "assetIds" -> selectorValues.contains(asset.path("id").asText(""))
                 || selectorValues.contains(asset.path("assetCode").asText(""));
