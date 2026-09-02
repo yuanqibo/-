@@ -10,6 +10,11 @@ import type { SelfServiceItem, SelfServiceScopeRule, SelfServiceSettings, SelfSe
 type TimingDefinition = { key: string; label: string; defaultValue?: boolean; disabled?: boolean }
 type SignDefinition = { key: string; title: string; help: string; noticeLabel: string; defaultNoticeContent: string; defaultNoticeEnabled?: boolean; timings?: TimingDefinition[] }
 type SignPage = { key: string; title: string; items: SignDefinition[] }
+type SelfServiceCategoryTreeOption = {
+  value: string
+  label: string
+  children?: SelfServiceCategoryTreeOption[]
+}
 
 const { state, selfService, loadSelfService, saveSelfService } = useSystemSettings()
 const { user } = usePortalSession()
@@ -17,6 +22,7 @@ const form = reactive<SelfServiceSettings>({})
 const saving = ref(false)
 const assetOptions = ref<AssetRecord[]>([])
 const catalogCategoryOptions = ref<string[]>([])
+const catalogCategoryTree = ref<CatalogNode[]>([])
 const assetOptionsError = ref('')
 const activeSection = ref('main')
 const activeSignPage = ref('assetReceive')
@@ -28,6 +34,35 @@ const assetCategoryOptions = computed(() => [...new Set([
   ...catalogCategoryOptions.value,
   ...assetOptions.value.map((asset) => asset.category.trim()).filter(Boolean)
 ])].sort((left, right) => left.localeCompare(right, 'zh-CN')))
+const selectedCategoryValuesForTree = computed(() => [
+  'receiveAsset', 'borrowAsset',
+].flatMap((key) => {
+  const item = form[key] as SelfServiceItem | undefined
+  return [
+    ...(item?.categories || []),
+    ...(item?.scopeRules || [])
+      .filter((rule) => rule.assetSelectorType === 'categories')
+      .flatMap((rule) => rule.assetValues || [])
+  ]
+}))
+const buildCategoryTree = (nodes: CatalogNode[]): SelfServiceCategoryTreeOption[] => nodes.flatMap((node) => {
+  const value = String(node.name || '').trim()
+  if (!value) return []
+  const children = buildCategoryTree(node.children || [])
+  return [{ value, label: value, ...(children.length ? { children } : {}) }]
+})
+const categoryTreeContains = (nodes: SelfServiceCategoryTreeOption[], value: string): boolean => nodes.some((node) => (
+  node.value === value || categoryTreeContains(node.children || [], value)
+))
+const categoryTreeOptions = computed<SelfServiceCategoryTreeOption[]>(() => {
+  const configured = buildCategoryTree(catalogCategoryTree.value)
+  const result = [...configured]
+  const fallbackValues = [...assetCategoryOptions.value, ...selectedCategoryValuesForTree.value]
+  fallbackValues.filter(Boolean).forEach((value) => {
+    if (!categoryTreeContains(result, value)) result.push({ value, label: value })
+  })
+  return result
+})
 const formSnapshot = (): string => JSON.stringify(form)
 const hasUnsavedChanges = computed(() => Boolean(savedSnapshot.value) && formSnapshot() !== savedSnapshot.value)
 
@@ -180,8 +215,9 @@ const loadPageData = async (): Promise<void> => {
       assetOptionsError.value = error instanceof Error ? error.message : '空闲资产加载失败，请刷新后重试'
     }),
     fetchPortalStore().then((store) => {
-      catalogCategoryOptions.value = flattenCategoryNames(store.assetCategoryTree || [])
-    }).catch(() => { catalogCategoryOptions.value = [] })
+      catalogCategoryTree.value = store.assetCategoryTree || []
+      catalogCategoryOptions.value = flattenCategoryNames(catalogCategoryTree.value)
+    }).catch(() => { catalogCategoryTree.value = []; catalogCategoryOptions.value = [] })
   ])
   sync()
   pageInitialized.value = true
@@ -205,7 +241,7 @@ onActivated(() => {
             <div class="self-service-config-rows">
               <div class="self-service-config-row compact"><label>启用</label><el-switch v-model="ensureItem(definition.key).enabled" :disabled="!canUpdate" /></div>
               <div v-if="['receiveAsset', 'borrowAsset', 'handoverAsset'].includes(definition.key)" class="self-service-config-row compact"><label>需要管理员审批</label><el-switch v-model="ensureItem(definition.key).approvalRequired" :disabled="!canUpdate" /></div>
-              <div v-if="definition.categories" class="self-service-config-row category-row"><label>自助申请资产类别</label><el-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" multiple filterable collapse-tags :max-collapse-tags="3" collapse-tags-tooltip allow-create default-first-option placeholder="输入或选择分类" :disabled="!canUpdate"><el-option v-for="item in ensureItem(definition.key).categories || []" :key="item" :label="item" :value="item" /></el-select></div>
+              <div v-if="definition.categories" class="self-service-config-row category-row"><label>自助申请资产类别</label><el-tree-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择子类" :disabled="!canUpdate" /></div>
               <div v-if="definition.key === 'deviceRequest'" class="self-service-config-row compact"><label>允许员工添加设备</label><el-switch v-model="ensureItem(definition.key).allowEmployeeAddDevice" :disabled="!canUpdate" /></div>
               <div class="self-service-config-row compact"><label>备注必填</label><el-switch v-model="ensureItem(definition.key).remarkRequired" :disabled="!canUpdate" /></div>
               <div class="self-service-config-row textarea-row"><label>备注提示语</label><div class="self-service-textarea-wrap"><textarea v-model="ensureItem(definition.key).remarkPrompt" maxlength="300" rows="3" placeholder="请输入提示语" :disabled="!canUpdate"></textarea><div class="self-service-char-count">{{ ensureItem(definition.key).remarkPrompt.length }} / 300</div></div></div>
@@ -220,11 +256,11 @@ onActivated(() => {
       <div class="self-service-scope-page-list">
         <section v-for="definition in scopeDefinitions" :key="definition.key" class="self-service-scope-page-block">
           <div class="self-service-scope-page-title"><h3>{{ definition.title }}</h3><button v-if="canUpdate" class="link" type="button" @click="addScopeRule(definition.key)">＋ 添加范围规则</button></div>
-          <div class="self-service-scope-page-default"><span>兼容默认分类</span><div class="self-service-scope-page-default-control"><el-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" multiple filterable collapse-tags :max-collapse-tags="3" collapse-tags-tooltip allow-create default-first-option placeholder="未设置分类" :disabled="!canUpdate" :title="`已选择 ${scopeCategories(definition.key).length} 个分类，+N 表示未展开的已选分类`" @change="handleScopeCategoriesChange(definition.key)"><el-option v-for="item in assetCategoryOptions" :key="item" :label="item" :value="item" /></el-select><p v-if="scopeCategories(definition.key).length > 3" class="self-service-scope-category-count">已选择 {{ scopeCategories(definition.key).length }} 个分类，展开列表可滚动查看全部分类。</p><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
+          <div class="self-service-scope-page-default"><span>兼容默认分类</span><div class="self-service-scope-page-default-control"><el-tree-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择子类" :disabled="!canUpdate" :title="`已选择 ${scopeCategories(definition.key).length} 个分类，+N 表示未展开的已选分类`" @change="handleScopeCategoriesChange(definition.key)" /><p v-if="scopeCategories(definition.key).length > 3" class="self-service-scope-category-count">已选择 {{ scopeCategories(definition.key).length }} 个分类，展开列表可滚动查看全部分类。</p><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
           <div v-if="!ensureScopeRules(definition.key).length" class="self-service-scope-page-empty">暂未配置范围规则。点击“添加范围规则”开始配置。</div>
           <div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-page-rule">
             <div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-input :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
-            <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" class="self-service-scope-asset-select" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :disabled="!canUpdate || !scopeCategories(definition.key).length" :placeholder="assetOptionsError || scopeAssetPlaceholder(definition.key)"><el-option v-for="item in assetOptionsForScope(definition.key)" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
+            <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" class="self-service-scope-asset-select" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :disabled="!canUpdate || !scopeCategories(definition.key).length" :placeholder="assetOptionsError || scopeAssetPlaceholder(definition.key)"><el-option v-for="item in assetOptionsForScope(definition.key)" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-tree-select v-else-if="rule.assetSelectorType === 'categories'" v-model="rule.assetValues" class="self-service-scope-asset-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择子类" :disabled="!canUpdate" /><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
           </div>
         </section>
       </div>
