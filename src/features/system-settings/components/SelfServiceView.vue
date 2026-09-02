@@ -39,9 +39,9 @@ type SelfServiceTreeSelectInstance = {
     focus?: () => void
     toggleMenu?: (event?: Event) => void
   }
-  treeRef?: {
-    getNode?: (key: string) => { collapse?: () => void } | undefined
-  }
+}
+type SelfServiceAssetTreeInstance = {
+  setCheckedKeys?: (keys: string[]) => void
 }
 
 const { state, selfService, loadSelfService, saveSelfService } = useSystemSettings()
@@ -61,10 +61,9 @@ const savedSnapshot = ref('')
 const pageInitialized = ref(false)
 const treeSelectInstances = new Map<string, SelfServiceTreeSelectInstance>()
 const treeSelectReopenTimers = new Map<string, ReturnType<typeof setTimeout>>()
-const treeSelectCollapseTimers = new Map<string, ReturnType<typeof setTimeout>>()
-const treeSelectCollapseOptions = new Map<string, () => SelectableTreeOption[]>()
 const treeSelectRefBindings = new Map<string, (instance: unknown) => void>()
-const treeSelectCollapsedRefBindings = new Map<string, (instance: unknown) => void>()
+const assetPoolPickers = reactive<Record<string, boolean>>({})
+const assetPoolTreeInstances = new Map<string, SelfServiceAssetTreeInstance>()
 const canUpdate = computed(() => (user.value?.permissionCodes || []).includes('asset:self_service:update'))
 const assetCategoryOptions = computed(() => [...new Set([
   ...catalogCategoryOptions.value,
@@ -156,11 +155,6 @@ const setTreeSelectRef = (key: string, instance: unknown): void => {
   else {
     treeSelectInstances.delete(key)
     treeSelectRefBindings.delete(key)
-    treeSelectCollapsedRefBindings.delete(key)
-    treeSelectCollapseOptions.delete(key)
-    const timer = treeSelectCollapseTimers.get(key)
-    if (timer) clearTimeout(timer)
-    treeSelectCollapseTimers.delete(key)
   }
 }
 const bindTreeSelectRef = (key: string): ((instance: unknown) => void) => {
@@ -170,44 +164,11 @@ const bindTreeSelectRef = (key: string): ((instance: unknown) => void) => {
   treeSelectRefBindings.set(key, binding)
   return binding
 }
-const scheduleCollapsedAssetTree = (key: string, attempt = 0): void => {
-  const currentTimer = treeSelectCollapseTimers.get(key)
-  if (currentTimer) clearTimeout(currentTimer)
-  const timer = setTimeout(() => {
-    treeSelectCollapseTimers.delete(key)
-    const tree = treeSelectInstances.get(key)?.treeRef
-    const options = treeSelectCollapseOptions.get(key)?.() || []
-    if (!tree?.getNode && attempt < 6) {
-      scheduleCollapsedAssetTree(key, attempt + 1)
-      return
-    }
-    collapseTreeOptions(key, options)
-  }, attempt ? 20 : 0)
-  treeSelectCollapseTimers.set(key, timer)
+const setAssetPoolTreeRef = (key: string, instance: unknown): void => {
+  if (instance && typeof instance === 'object') assetPoolTreeInstances.set(key, instance as SelfServiceAssetTreeInstance)
+  else assetPoolTreeInstances.delete(key)
 }
-const bindCollapsedAssetTreeRef = (key: string, options: () => SelectableTreeOption[]): ((instance: unknown) => void) => {
-  treeSelectCollapseOptions.set(key, options)
-  const existing = treeSelectCollapsedRefBindings.get(key)
-  if (existing) return existing
-  const baseBinding = bindTreeSelectRef(key)
-  const binding = (instance: unknown): void => {
-    baseBinding(instance)
-    if (instance) scheduleCollapsedAssetTree(key)
-  }
-  treeSelectCollapsedRefBindings.set(key, binding)
-  return binding
-}
-const collapseTreeOptions = (key: string, options: SelectableTreeOption[]): void => {
-  const tree = treeSelectInstances.get(key)?.treeRef
-  if (!tree?.getNode) return
-  const visit = (nodes: SelectableTreeOption[]): void => nodes.forEach((node) => {
-    if (node.children?.length) {
-      visit(node.children)
-      tree.getNode?.(node.value)?.collapse?.()
-    }
-  })
-  visit(options)
-}
+const bindAssetPoolTreeRef = (key: string) => (instance: unknown): void => setAssetPoolTreeRef(key, instance)
 const treeSelectIsVisible = (value: unknown): boolean => {
   if (value && typeof value === 'object' && 'value' in value) return Boolean((value as { value?: unknown }).value)
   return value === true
@@ -387,6 +348,17 @@ const handleScopeAssetTreeChange = (key: string, rule: SelfServiceScopeRule, val
     return leaves ? leaves.filter((leaf) => availableIds.has(leaf)) : availableIds.has(normalized) ? [normalized] : []
   }))]
 }
+const handleScopeAssetTreeCheck = (key: string, rule: SelfServiceScopeRule, checkedKeys: unknown): void => {
+  handleScopeAssetTreeChange(key, rule, checkedKeys)
+}
+const createScopeAssetTreeCheckHandler = (key: string, rule: SelfServiceScopeRule) => (
+  _: unknown,
+  state: { checkedKeys?: unknown }
+): void => handleScopeAssetTreeCheck(key, rule, state.checkedKeys)
+const removeAssetPoolCategoryFromPicker = (definitionKey: string, rule: SelfServiceScopeRule, categoryKey: string, pickerKey: string): void => {
+  removeAssetPoolCategory(definitionKey, rule, categoryKey)
+  assetPoolTreeInstances.get(pickerKey)?.setCheckedKeys?.(rule.assetValues || [])
+}
 const scopeAssetPlaceholder = (key: string): string => scopeCategories(key).length
   ? '展开分类选择资产编码（留空继承上方分类的全部资产）'
   : '请先选择上方资产分类'
@@ -491,13 +463,10 @@ const loadPageData = async (): Promise<void> => {
 onMounted(() => { void loadPageData() })
 onBeforeUnmount(() => {
   treeSelectReopenTimers.forEach((timer) => clearTimeout(timer))
-  treeSelectCollapseTimers.forEach((timer) => clearTimeout(timer))
   treeSelectReopenTimers.clear()
-  treeSelectCollapseTimers.clear()
   treeSelectInstances.clear()
-  treeSelectCollapseOptions.clear()
   treeSelectRefBindings.clear()
-  treeSelectCollapsedRefBindings.clear()
+  assetPoolTreeInstances.clear()
 })
 onActivated(() => {
   if (pageInitialized.value) void loadPageData()
@@ -536,7 +505,24 @@ onActivated(() => {
           <div v-if="!ensureScopeRules(definition.key).length" class="self-service-scope-page-empty">暂未配置范围规则。点击“添加范围规则”开始配置。</div>
           <div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-page-rule">
             <div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-tree-select v-if="rule.audienceType === 'department' && departmentTreeOptions.length" :ref="bindTreeSelectRef(treeSelectKey('department', definition.key, index))" v-model="rule.audienceValues" class="self-service-scope-audience-select" :data="departmentTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开组织架构并选择父部门或子部门" :disabled="!canUpdate" @change="normalizeDepartmentSelection(rule); keepTreeSelectOpen(treeSelectKey('department', definition.key, index))" /><el-input v-else :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="rule.audienceType === 'department' && departmentOptionsError ? departmentOptionsError : scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
-            <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-tree-select v-if="rule.assetSelectorType === 'assetIds'" :ref="bindCollapsedAssetTreeRef(treeSelectKey('asset', definition.key, index), () => assetPoolTreeOptions(definition.key))" v-model="rule.assetValues" class="self-service-scope-asset-select" :data="assetPoolTreeOptions(definition.key)" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :placeholder="assetOptionsError || scopeAssetPlaceholder(definition.key)" :disabled="!canUpdate || !scopeCategories(definition.key).length" @update:model-value="handleScopeAssetTreeChange(definition.key, rule, $event); keepTreeSelectOpen(treeSelectKey('asset', definition.key, index))"><template #tag="{ selectDisabled }"><el-tag v-for="tag in assetPoolTagGroups(definition.key, rule)" :key="tag.value" :closable="canUpdate && !selectDisabled" disable-transitions @click.stop @close="removeAssetPoolCategory(definition.key, rule, tag.value); keepTreeSelectOpen(treeSelectKey('asset', definition.key, index))">{{ tag.label }}</el-tag></template></el-tree-select><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
+            <div class="self-service-scope-page-rule-row">
+              <span>资产池</span>
+              <el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select>
+              <el-popover v-if="rule.assetSelectorType === 'assetIds'" v-model:visible="assetPoolPickers[treeSelectKey('asset', definition.key, index)]" trigger="click" placement="bottom-start" :width="820" popper-class="self-service-asset-pool-popper">
+                <template #reference>
+                  <button type="button" class="self-service-scope-asset-select self-service-asset-pool-trigger" :disabled="!canUpdate || !scopeCategories(definition.key).length">
+                    <template v-if="assetPoolTagGroups(definition.key, rule).length">
+                      <el-tag v-for="tag in assetPoolTagGroups(definition.key, rule)" :key="tag.value" :closable="canUpdate" disable-transitions @click.stop @close="removeAssetPoolCategoryFromPicker(definition.key, rule, tag.value, treeSelectKey('asset', definition.key, index))">{{ tag.label }}</el-tag>
+                    </template>
+                    <span v-else class="self-service-asset-pool-placeholder">{{ assetOptionsError || scopeAssetPlaceholder(definition.key) }}</span>
+                    <span class="self-service-asset-pool-caret" aria-hidden="true"></span>
+                  </button>
+                </template>
+                <el-tree :ref="bindAssetPoolTreeRef(treeSelectKey('asset', definition.key, index))" :data="assetPoolTreeOptions(definition.key)" node-key="value" show-checkbox check-on-click-node :default-expand-all="false" :expand-on-click-node="false" :default-checked-keys="rule.assetValues" @check="createScopeAssetTreeCheckHandler(definition.key, rule)" />
+              </el-popover>
+              <el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" />
+              <button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button>
+            </div>
           </div>
         </section>
       </div>
