@@ -7713,6 +7713,7 @@ button.asset-code-rule-field-name {
 .self-service-scope-page-rule-row:first-child { grid-template-columns: 40px 70px 136px minmax(160px, 1fr); }
 .self-service-scope-page-default > .el-select,
 .self-service-scope-page-rule-row > .el-select,
+.self-service-scope-page-rule-row > .el-tree-select,
 .self-service-scope-page-rule-row > .el-input {
   width: 100%;
   min-width: 0;

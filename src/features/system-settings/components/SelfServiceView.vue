@@ -28,6 +28,11 @@ type SelectableTreeOption = {
   children?: SelectableTreeOption[]
   disabled?: boolean
 }
+type SelfServiceAssetTreeOption = {
+  value: string
+  label: string
+  children?: SelfServiceAssetTreeOption[]
+}
 
 const { state, selfService, loadSelfService, saveSelfService } = useSystemSettings()
 const { user } = usePortalSession()
@@ -241,8 +246,52 @@ const assetOptionsForScope = (key: string): AssetRecord[] => {
     ? assetOptions.value.filter((asset) => isIdleAsset(asset) && categories.has(asset.category))
     : []
 }
+const assetPoolCategoryKey = (category: string): string => `category:${category}`
+const assetPoolTreeOptions = (key: string): SelfServiceAssetTreeOption[] => {
+  const availableAssets = assetOptionsForScope(key)
+  if (!availableAssets.length) return []
+  const assetsByCategory = new Map<string, AssetRecord[]>()
+  availableAssets.forEach((asset) => {
+    const category = asset.category.trim()
+    if (!category) return
+    const items = assetsByCategory.get(category) || []
+    items.push(asset)
+    assetsByCategory.set(category, items)
+  })
+  const seenCategories = new Set<string>()
+  const build = (nodes: CatalogNode[]): SelfServiceAssetTreeOption[] => nodes.flatMap((node) => {
+    const category = String(node.name || '').trim()
+    if (!category) return []
+    const children = build(node.children || [])
+    const assets = (assetsByCategory.get(category) || []).map((asset) => ({
+      value: asset.id,
+      label: assetOptionLabel(asset)
+    }))
+    if (!children.length && !assets.length) return []
+    seenCategories.add(category)
+    return [{ value: assetPoolCategoryKey(category), label: category, children: [...children, ...assets] }]
+  })
+  const tree = build(catalogCategoryTree.value)
+  const unlistedCategories = [...assetsByCategory.keys()]
+    .filter((category) => !seenCategories.has(category))
+    .map((category) => ({
+      value: assetPoolCategoryKey(category),
+      label: category,
+      children: (assetsByCategory.get(category) || []).map((asset) => ({
+        value: asset.id,
+        label: assetOptionLabel(asset)
+      }))
+    }))
+  return [...tree, ...unlistedCategories]
+}
+const handleScopeAssetTreeChange = (key: string, rule: SelfServiceScopeRule, value: unknown): void => {
+  const availableIds = new Set(assetOptionsForScope(key).flatMap((asset) => [asset.id, displayAssetCode(asset)]))
+  rule.assetValues = (Array.isArray(value) ? value : [])
+    .map((item) => String(item || '').trim())
+    .filter((item) => availableIds.has(item))
+}
 const scopeAssetPlaceholder = (key: string): string => scopeCategories(key).length
-  ? '选择资产编码（留空继承上方分类的全部资产）'
+  ? '展开分类选择资产编码（留空继承上方分类的全部资产）'
   : '请先选择上方资产分类'
 const handleScopeCategoriesChange = (key: string): void => {
   const availableIds = new Set(assetOptionsForScope(key).flatMap((asset) => [asset.id, displayAssetCode(asset)]))
@@ -380,7 +429,7 @@ onActivated(() => {
           <div v-if="!ensureScopeRules(definition.key).length" class="self-service-scope-page-empty">暂未配置范围规则。点击“添加范围规则”开始配置。</div>
           <div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-page-rule">
             <div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-tree-select v-if="rule.audienceType === 'department' && departmentTreeOptions.length" v-model="rule.audienceValues" class="self-service-scope-audience-select" :data="departmentTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开组织架构并选择父部门或子部门" :disabled="!canUpdate" @change="normalizeDepartmentSelection(rule); keepTreeSelectOpenAfterSelection()" @visible-change="restoreTreeSelectAfterClose" /><el-input v-else :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="rule.audienceType === 'department' && departmentOptionsError ? departmentOptionsError : scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
-            <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" class="self-service-scope-asset-select" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :placeholder="assetOptionsError || scopeAssetPlaceholder(definition.key)" :disabled="!canUpdate || !scopeCategories(definition.key).length"><el-option v-for="item in assetOptionsForScope(definition.key)" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
+            <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-tree-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" class="self-service-scope-asset-select" :data="assetPoolTreeOptions(definition.key)" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :placeholder="assetOptionsError || scopeAssetPlaceholder(definition.key)" :disabled="!canUpdate || !scopeCategories(definition.key).length" @change="handleScopeAssetTreeChange(definition.key, rule, $event)" /><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
           </div>
         </section>
       </div>
