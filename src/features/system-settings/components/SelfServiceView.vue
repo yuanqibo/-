@@ -140,8 +140,7 @@ const audienceOptions = [
   { value: 'all', label: '全员' }, { value: 'department', label: '指定部门' }
 ] as const
 const selectorOptions = [
-  { value: 'assetIds', label: '指定资产编码' }, { value: 'categories', label: '资产分类' },
-  { value: 'locations', label: '资产位置' }, { value: 'tags', label: '资产标签' }
+  { value: 'assetIds', label: '指定资产编码' }, { value: 'locations', label: '资产位置' }
 ] as const
 const ensureScopeRules = (key: string): SelfServiceScopeRule[] => {
   const item = ensureItem(key)
@@ -152,12 +151,13 @@ const scopeCategoryHint = (key: string): { tone: 'success' | 'info' | 'warning';
   const item = ensureItem(key)
   const hasCategories = Boolean(item.categories?.length)
   const hasRules = ensureScopeRules(key).some((rule) => rule.enabled)
-  if (hasRules) return { tone: 'info', text: '已启用范围规则，员工将按下方规则匹配资产；基础资产分类不再参与过滤，可以清空。' }
+  if (hasRules && hasCategories) return { tone: 'info', text: '员工需同时满足上方资产分类和下方适用人员规则，规则按并集生效。' }
+  if (hasRules) return { tone: 'info', text: '员工将按下方适用人员规则匹配资产，规则按并集生效。' }
   if (hasCategories) return { tone: 'success', text: '当前作为默认资产池生效，员工只能看到这些分类的空闲资产。' }
-  return { tone: 'warning', text: '当前没有默认分类，也没有启用范围规则，员工将看不到可领用或借用的空闲资产。请添加分类或范围规则。' }
+  return { tone: 'warning', text: '当前没有资产分类，也没有范围规则，员工将看不到可领用或借用的空闲资产。请配置资产分类或范围规则。' }
 }
 const addScopeRule = (key: string): void => {
-  ensureScopeRules(key).push({ enabled: true, audienceType: 'all', audienceValues: [], assetSelectorType: 'categories', assetValues: [] })
+  ensureScopeRules(key).push({ enabled: true, audienceType: 'all', audienceValues: [], assetSelectorType: 'assetIds', assetValues: [] })
 }
 const removeScopeRule = (key: string, index: number): void => { ensureScopeRules(key).splice(index, 1) }
 const scopeCategories = (key: string): string[] => (ensureItem(key).categories || []).map((value) => value.trim()).filter(Boolean)
@@ -168,9 +168,9 @@ const flattenCategoryNames = (nodes: CatalogNode[]): string[] => nodes.flatMap((
 ]).filter(Boolean)
 const assetOptionsForScope = (key: string): AssetRecord[] => {
   const categories = new Set(scopeCategories(key))
-  return categories.size ? assetOptions.value.filter((asset) => isIdleAsset(asset) && categories.has(asset.category)) : []
+  return assetOptions.value.filter((asset) => isIdleAsset(asset) && (!categories.size || categories.has(asset.category)))
 }
-const scopeAssetPlaceholder = (key: string): string => scopeCategories(key).length ? '选择资产编码' : '请先选择上方资产分类'
+const scopeAssetPlaceholder = (key: string): string => scopeCategories(key).length ? '选择资产编码' : '选择资产编码（可选按上方分类筛选）'
 const handleScopeCategoriesChange = (key: string): void => {
   const availableIds = new Set(assetOptionsForScope(key).flatMap((asset) => [asset.id, displayAssetCode(asset)]))
   ensureScopeRules(key).forEach((rule) => {
@@ -181,7 +181,14 @@ const csv = (value: string): string[] => [...new Set(value.split(/[,，、\n]/).
 const scopeValuesText = (values: string[] | undefined): string => (values || []).join(', ')
 const updateScopeValues = (rule: SelfServiceScopeRule, field: 'audienceValues' | 'assetValues', value: string): void => { rule[field] = csv(value) }
 const scopeAudiencePlaceholder = (type: SelfServiceScopeRule['audienceType']): string => type === 'all' ? '全员生效，无需填写' : '多个值用逗号分隔'
-const scopeSelectorPlaceholder = (type: SelfServiceScopeRule['assetSelectorType']): string => type === 'assetIds' ? '输入资产编码，多个用逗号分隔' : '输入名称，多个用逗号分隔'
+const scopeSelectorPlaceholder = (type: SelfServiceScopeRule['assetSelectorType']): string => type === 'assetIds'
+  ? '输入资产编码，多个用逗号分隔'
+  : type === 'locations' ? '输入资产位置，多个用逗号分隔' : '兼容历史配置，多个用逗号分隔'
+const changeScopeSelectorType = (rule: SelfServiceScopeRule, value: unknown): void => {
+  const nextType = String(value || '').trim() as SelfServiceScopeRule['assetSelectorType']
+  rule.assetSelectorType = nextType
+  rule.assetValues = []
+}
 const assetOptionLabel = (item: AssetRecord): string => `${displayAssetCode(item)} · ${item.name}`
 const signDefinitions = computed(() => signPages.flatMap((page) => page.items))
 const definitionFor = (key: string): SignDefinition => signDefinitions.value.find((item) => item.key === key) as SignDefinition
@@ -296,11 +303,11 @@ onActivated(() => {
       <div class="self-service-scope-page-list">
         <section v-for="definition in scopeDefinitions" :key="definition.key" class="self-service-scope-page-block">
           <div class="self-service-scope-page-title"><h3>{{ definition.title }}</h3><button v-if="canUpdate" class="link" type="button" @click="addScopeRule(definition.key)">＋ 添加范围规则</button></div>
-          <div class="self-service-scope-page-default"><span>兼容默认分类</span><div class="self-service-scope-page-default-control"><el-tree-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择子类" :disabled="!canUpdate" :title="`已选择 ${scopeCategories(definition.key).length} 个分类，+N 表示未展开的已选分类`" @change="handleScopeCategoriesChange(definition.key)" /><p v-if="scopeCategories(definition.key).length > 3" class="self-service-scope-category-count">已选择 {{ scopeCategories(definition.key).length }} 个分类，展开列表可滚动查看全部分类。</p><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
+          <div class="self-service-scope-page-default"><span>资产分类范围</span><div class="self-service-scope-page-default-control"><el-tree-select v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择子类" :disabled="!canUpdate" :title="`已选择 ${scopeCategories(definition.key).length} 个分类，+N 表示未展开的已选分类`" @change="handleScopeCategoriesChange(definition.key)" /><p v-if="scopeCategories(definition.key).length > 3" class="self-service-scope-category-count">已选择 {{ scopeCategories(definition.key).length }} 个分类，展开列表可滚动查看全部分类。</p><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
           <div v-if="!ensureScopeRules(definition.key).length" class="self-service-scope-page-empty">暂未配置范围规则。点击“添加范围规则”开始配置。</div>
           <div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-page-rule">
             <div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-tree-select v-if="rule.audienceType === 'department' && departmentTreeOptions.length" v-model="rule.audienceValues" class="self-service-scope-audience-select" :data="departmentTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开组织架构并选择部门" :disabled="!canUpdate" /><el-input v-else :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="rule.audienceType === 'department' && departmentOptionsError ? departmentOptionsError : scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
-            <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" class="self-service-scope-asset-select" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :disabled="!canUpdate || !scopeCategories(definition.key).length" :placeholder="assetOptionsError || scopeAssetPlaceholder(definition.key)"><el-option v-for="item in assetOptionsForScope(definition.key)" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-tree-select v-else-if="rule.assetSelectorType === 'categories'" v-model="rule.assetValues" class="self-service-scope-asset-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择子类" :disabled="!canUpdate" /><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
+            <div class="self-service-scope-page-rule-row"><span>资产池</span><el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-select v-if="rule.assetSelectorType === 'assetIds'" v-model="rule.assetValues" class="self-service-scope-asset-select" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :placeholder="assetOptionsError || scopeAssetPlaceholder(definition.key)" :disabled="!canUpdate"><el-option v-for="item in assetOptionsForScope(definition.key)" :key="item.id" :label="assetOptionLabel(item)" :value="item.id" /></el-select><el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" /><button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button></div>
           </div>
         </section>
       </div>

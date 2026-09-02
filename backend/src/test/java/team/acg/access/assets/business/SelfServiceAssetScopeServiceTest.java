@@ -37,6 +37,22 @@ class SelfServiceAssetScopeServiceTest {
     }
 
     @Test
+    void commonCategoryPoolLimitsAudienceRules() throws Exception {
+        var settings = mapper.readTree("""
+            {"receiveAsset":{"enabled":true,"categories":["笔记本电脑"],"scopeRules":[
+              {"enabled":true,"audienceType":"department","audienceValues":["dept-sales"],
+               "assetSelectorType":"locations","assetValues":["杭州仓库"]}
+            ]}}
+            """);
+        var assets = List.of(
+            mapper.readTree("{\"id\":\"A-1\",\"category\":\"笔记本电脑\",\"location\":\"杭州仓库\",\"status\":\"空闲\"}"),
+            mapper.readTree("{\"id\":\"A-2\",\"category\":\"显示器\",\"location\":\"杭州仓库\",\"status\":\"空闲\"}"));
+
+        assertThat(service.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+    }
+
+    @Test
     void legacyCategoriesRemainTheFallbackWhenNoScopeRulesExist() throws Exception {
         var settings = mapper.readTree("""
             {"receiveAsset":{"enabled":true,"categories":["笔记本电脑"]}}

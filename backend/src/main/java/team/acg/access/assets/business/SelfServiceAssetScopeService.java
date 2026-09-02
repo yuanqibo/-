@@ -103,12 +103,15 @@ public class SelfServiceAssetScopeService {
                                                    String settingKey) {
         if (!AVAILABLE_SETTING_KEYS.contains(settingKey)) return asset -> false;
         if (policy == null || !policy.isObject() || !policy.path("enabled").asBoolean(false)) return asset -> false;
+        Set<String> categories = values(policy.get("categories"));
         List<JsonNode> rules = enabledRules(policy);
         if (!rules.isEmpty()) {
-            return asset -> rules.stream().anyMatch(rule -> matchesRule(asset, identity, rule));
+            // The category pool is the common asset boundary; audience rules further
+            // narrow it by department and the selected asset id/location.
+            return asset -> (categories.isEmpty() || categories.contains(asset.path("category").asText("")))
+                && rules.stream().anyMatch(rule -> matchesRule(asset, identity, rule));
         }
         // Backwards compatibility: existing installations only configured categories.
-        Set<String> categories = values(policy == null ? null : policy.get("categories"));
         return asset -> !categories.isEmpty() && categories.contains(asset.path("category").asText(""));
     }
 
