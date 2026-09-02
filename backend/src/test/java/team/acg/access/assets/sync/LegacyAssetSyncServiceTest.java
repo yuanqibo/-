@@ -137,6 +137,30 @@ class LegacyAssetSyncServiceTest {
     }
 
     @Test
+    void recordsUnchangedOffboardedOwnersInRunDetailsWithoutRewritingThem() {
+        properties.setOwnerStatusRefreshEnabled(true);
+        Instant cursor = Instant.parse("2026-08-24T00:00:00Z");
+        when(sync.tryAcquireLock(anyString(), any())).thenReturn(true);
+        when(sync.cursor()).thenReturn(Optional.of(cursor));
+        when(sync.startRun(any(), any())).thenReturn("run-owner-status-skipped");
+        when(sync.eventExists(anyString())).thenReturn(true);
+        when(client.queryAssetChanges(any(), any())).thenReturn(mapper.createArrayNode());
+        JsonNode offboarded = mapper.createObjectNode().put("assetId", 4565599)
+            .put("assetCode", "010100814").put("assetName", "MacBook Pro")
+            .put("employeeName", "李金磊").put("jobStatus", 2);
+        JsonNode page = mapper.createObjectNode().put("hasNextPage", false)
+            .set("list", mapper.createArrayNode().add(offboarded));
+        when(client.pageOffboardedAssets(anyInt(), anyInt())).thenReturn(page);
+
+        service.run();
+
+        verify(writer, never()).upsert(any(), any());
+        verify(sync).recordRunItem(eq("run-owner-status-skipped"), eq(offboarded), eq("OWNER_STATUS_REFRESH"),
+            eq("SKIPPED"), any(), any());
+        verify(sync).complete(eq("run-owner-status-skipped"), any(), eq(1), eq(0), eq(0));
+    }
+
+    @Test
     void skipsAConcurrentRunBeforeCallingTheLegacyApi() {
         when(sync.tryAcquireLock(anyString(), any())).thenReturn(false);
 

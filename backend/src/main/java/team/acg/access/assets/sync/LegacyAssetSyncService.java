@@ -163,6 +163,10 @@ public class LegacyAssetSyncService {
                 String eventKey = eventBaseKey + ":" + hash;
                 if (sync.eventExists(eventKey)) {
                     sync.resolveDeadLetters(eventBaseKey);
+                    // Keep unchanged offboarded assets visible in this run's
+                    // details without rewriting the asset or creating a new event.
+                    sync.recordRunItem(runId, summary, "OWNER_STATUS_REFRESH", "SKIPPED",
+                        writer.displayStatus(summary), null);
                     continue;
                 }
                 try {
