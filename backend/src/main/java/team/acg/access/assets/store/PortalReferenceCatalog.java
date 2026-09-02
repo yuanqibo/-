@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -29,6 +31,44 @@ public class PortalReferenceCatalog {
 
     public Set<String> categories() {
         return configuredValues(CATEGORY_KEY, "category");
+    }
+
+    /**
+     * Expands selected category names to include all descendants in the
+     * configured category tree. The stored selection remains the original
+     * parent or child name; expansion is only used when enforcing a scope.
+     */
+    public Set<String> expandCategories(Collection<String> selected) {
+        Set<String> result = new LinkedHashSet<>();
+        if (selected != null) {
+            selected.stream().filter(Objects::nonNull).map(PortalReferenceCatalog::text)
+                .filter(value -> !value.isEmpty()).forEach(result::add);
+        }
+        if (result.isEmpty()) return result;
+        Optional<JsonNode> configured = repository.find(CATEGORY_KEY).map(AppStoreRepository.StoreValue::value);
+        if (configured.isEmpty()) return result;
+        Set<String> selectedNames = Set.copyOf(result);
+        expandCategoryNodes(configured.get(), selectedNames, result);
+        return Collections.unmodifiableSet(result);
+    }
+
+    private static void expandCategoryNodes(JsonNode nodes, Set<String> selected, Set<String> result) {
+        if (nodes == null || !nodes.isArray()) return;
+        for (JsonNode node : nodes) {
+            if (!node.isObject()) continue;
+            String name = text(node.path("name").asText());
+            if (name.isEmpty()) continue;
+            if (selected.contains(name)) collectCategoryNames(node, result);
+            expandCategoryNodes(node.path("children"), selected, result);
+        }
+    }
+
+    private static void collectCategoryNames(JsonNode node, Set<String> result) {
+        if (node == null || !node.isObject()) return;
+        String name = text(node.path("name").asText());
+        if (!name.isEmpty()) result.add(name);
+        JsonNode children = node.path("children");
+        if (children.isArray()) children.forEach(child -> collectCategoryNames(child, result));
     }
 
     public Set<String> locations() {

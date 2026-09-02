@@ -103,13 +103,17 @@ public class SelfServiceAssetScopeService {
                                                    String settingKey) {
         if (!AVAILABLE_SETTING_KEYS.contains(settingKey)) return asset -> false;
         if (policy == null || !policy.isObject() || !policy.path("enabled").asBoolean(false)) return asset -> false;
-        Set<String> categories = values(policy.get("categories"));
+        Set<String> categories = expandedCategories(values(policy.get("categories")));
         List<JsonNode> rules = enabledRules(policy);
         if (!rules.isEmpty()) {
+            List<PreparedRule> preparedRules = rules.stream()
+                .map(rule -> new PreparedRule(rule, "categories".equals(rule.path("assetSelectorType").asText("assetIds").trim())
+                    ? expandedCategories(values(rule.get("assetValues"))) : values(rule.get("assetValues"))))
+                .toList();
             // The category pool is the common asset boundary; audience rules further
             // narrow it by department and the selected asset id/location.
             return asset -> (categories.isEmpty() || categories.contains(asset.path("category").asText("")))
-                && rules.stream().anyMatch(rule -> matchesRule(asset, identity, rule));
+                && preparedRules.stream().anyMatch(rule -> matchesRule(asset, identity, rule));
         }
         // Backwards compatibility: existing installations only configured categories.
         return asset -> !categories.isEmpty() && categories.contains(asset.path("category").asText(""));
@@ -125,13 +129,14 @@ public class SelfServiceAssetScopeService {
         return enabled;
     }
 
-    private boolean matchesRule(JsonNode asset, RequestIdentityService.Identity identity, JsonNode rule) {
+    private boolean matchesRule(JsonNode asset, RequestIdentityService.Identity identity, PreparedRule prepared) {
+        JsonNode rule = prepared.rule();
         String audienceType = rule.path("audienceType").asText("all").trim().toLowerCase(Locale.ROOT);
         if (!AUDIENCE_TYPES.contains(audienceType) || !matchesAudience(identity, audienceType, values(rule.get("audienceValues")))) {
             return false;
         }
         String selectorType = rule.path("assetSelectorType").asText("assetIds").trim();
-        Set<String> selectorValues = values(rule.get("assetValues"));
+        Set<String> selectorValues = prepared.assetValues();
         if (!ASSET_SELECTOR_TYPES.contains(selectorType) || selectorValues.isEmpty()) return false;
         return switch (selectorType) {
             case "assetIds" -> selectorValues.contains(asset.path("id").asText(""))
@@ -164,6 +169,14 @@ public class SelfServiceAssetScopeService {
         return !normalized.isEmpty() && values.stream().anyMatch(value -> value.equalsIgnoreCase(normalized));
     }
 
+    private Set<String> expandedCategories(Set<String> categories) {
+        if (categories.isEmpty() || referenceCatalog == null) return categories;
+        Set<String> expanded = new LinkedHashSet<>(categories);
+        Set<String> descendants = referenceCatalog.expandCategories(categories);
+        if (descendants != null) expanded.addAll(descendants);
+        return expanded;
+    }
+
     private Set<String> values(JsonNode node) {
         if (node == null || !node.isArray()) return Set.of();
         Set<String> result = new LinkedHashSet<>();
@@ -175,4 +188,6 @@ public class SelfServiceAssetScopeService {
         });
         return result;
     }
+
+    private record PreparedRule(JsonNode rule, Set<String> assetValues) {}
 }

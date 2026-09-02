@@ -7,6 +7,7 @@ import team.acg.access.assets.store.AppStoreRepository;
 import team.acg.access.assets.store.PortalReferenceCatalog;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,6 +64,23 @@ class SelfServiceAssetScopeServiceTest {
 
         assertThat(service.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
             .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+    }
+
+    @Test
+    void parentCategoryMatchesDescendantAssetsWithoutChangingStoredSelection() throws Exception {
+        var repository = mock(AppStoreRepository.class);
+        when(repository.find(PortalReferenceCatalog.CATEGORY_KEY)).thenReturn(Optional.of(new AppStoreRepository.StoreValue(
+            mapper.readTree("[{\"id\":\"it\",\"name\":\"IT设备\",\"children\":[{\"id\":\"monitor\",\"name\":\"显示器\",\"children\":[]},{\"id\":\"laptop\",\"name\":\"笔记本电脑\",\"children\":[]}]}]"),
+            java.time.Instant.now())));
+        var scopedService = new SelfServiceAssetScopeService(repository, new PortalReferenceCatalog(repository));
+        var settings = mapper.readTree("{\"receiveAsset\":{\"enabled\":true,\"categories\":[\"IT设备\"]}}");
+        var assets = List.of(
+            mapper.readTree("{\"id\":\"A-1\",\"category\":\"显示器\",\"status\":\"空闲\"}"),
+            mapper.readTree("{\"id\":\"A-2\",\"category\":\"笔记本电脑\",\"status\":\"空闲\"}"),
+            mapper.readTree("{\"id\":\"A-3\",\"category\":\"办公家具\",\"status\":\"空闲\"}"));
+
+        assertThat(scopedService.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-1", "A-2");
     }
 
     @Test
