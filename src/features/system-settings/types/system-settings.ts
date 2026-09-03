@@ -108,7 +108,7 @@ export type SelfServiceScopeRule = {
   audienceValues: string[]
   assetSelectorType: 'assetIds' | 'categories' | 'locations' | 'tags'
   assetValues: string[]
-  /** Empty asset-id values inherit the upper category pool unless explicit. */
+  /** Legacy compatibility field; asset-id rules are always whitelists. */
   assetValuesMode?: 'inherit' | 'explicit'
 }
 
