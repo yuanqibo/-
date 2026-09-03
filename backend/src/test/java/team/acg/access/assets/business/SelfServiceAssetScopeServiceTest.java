@@ -57,7 +57,7 @@ class SelfServiceAssetScopeServiceTest {
     }
 
     @Test
-    void emptyAssetIdSelectorInheritsTheCommonCategoryPool() throws Exception {
+    void emptyAssetIdSelectorDoesNotExposeTheCommonCategoryPool() throws Exception {
         var settings = mapper.readTree("""
             {"receiveAsset":{"enabled":true,"categories":["笔记本电脑"],"scopeRules":[
               {"enabled":true,"audienceType":"all","audienceValues":[],
@@ -68,12 +68,11 @@ class SelfServiceAssetScopeServiceTest {
             mapper.readTree("{\"id\":\"A-1\",\"category\":\"笔记本电脑\",\"status\":\"空闲\"}"),
             mapper.readTree("{\"id\":\"A-2\",\"category\":\"显示器\",\"status\":\"空闲\"}"));
 
-        assertThat(service.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
-            .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+        assertThat(service.filterAvailable(assets, salesEmployee, settings, "receiveAsset")).isEmpty();
     }
 
     @Test
-    void managerSelfServiceStillUsesTheConfiguredCategoryScope() throws Exception {
+    void managerSelfServiceDoesNotBypassAnEmptyAssetIdSelector() throws Exception {
         var settings = mapper.readTree("""
             {"receiveAsset":{"enabled":true,"categories":["笔记本电脑"],"scopeRules":[
               {"enabled":true,"audienceType":"all","audienceValues":[],
@@ -84,8 +83,7 @@ class SelfServiceAssetScopeServiceTest {
             mapper.readTree("{\"id\":\"A-1\",\"category\":\"笔记本电脑\",\"status\":\"空闲\"}"),
             mapper.readTree("{\"id\":\"A-2\",\"category\":\"显示器\",\"status\":\"空闲\"}"));
 
-        assertThat(service.filterAvailable(assets, assetManager, settings, "receiveAsset"))
-            .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+        assertThat(service.filterAvailable(assets, assetManager, settings, "receiveAsset")).isEmpty();
         assertThat(service.allows(assets.get(1), assetManager, settings.path("receiveAsset"), "receiveAsset"))
             .isFalse();
     }
