@@ -99,10 +99,7 @@ public class SelfServiceAssetScopeService {
                                                    String settingKey) {
         if (!AVAILABLE_SETTING_KEYS.contains(settingKey)) return asset -> false;
         if (policy == null || !policy.isObject() || !policy.path("enabled").asBoolean(false)) return asset -> false;
-        Set<String> configuredCategories = values(policy.get("categories"));
-        Set<String> categories = enabledRules(policy).isEmpty()
-            ? configuredCategories
-            : expandedCategories(configuredCategories);
+        Set<String> categories = expandedCategories(values(policy.get("categories")));
         List<JsonNode> rules = enabledRules(policy);
         if (!rules.isEmpty()) {
             List<PreparedRule> preparedRules = rules.stream()

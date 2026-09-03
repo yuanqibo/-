@@ -117,7 +117,7 @@ class SelfServiceAssetScopeServiceTest {
     }
 
     @Test
-    void parentCategoryIsOnlyAGroupWithoutAConfiguredAssetPool() throws Exception {
+    void parentCategoryMatchesDescendantAssetsWithoutChangingStoredSelection() throws Exception {
         var repository = mock(AppStoreRepository.class);
         when(repository.find(PortalReferenceCatalog.CATEGORY_KEY)).thenReturn(Optional.of(new AppStoreRepository.StoreValue(
             mapper.readTree("[{\"id\":\"it\",\"name\":\"IT设备\",\"children\":[{\"id\":\"monitor\",\"name\":\"显示器\",\"children\":[]},{\"id\":\"laptop\",\"name\":\"笔记本电脑\",\"children\":[]}]}]"),
@@ -129,7 +129,8 @@ class SelfServiceAssetScopeServiceTest {
             mapper.readTree("{\"id\":\"A-2\",\"category\":\"笔记本电脑\",\"status\":\"空闲\"}"),
             mapper.readTree("{\"id\":\"A-3\",\"category\":\"办公家具\",\"status\":\"空闲\"}"));
 
-        assertThat(scopedService.filterAvailable(assets, salesEmployee, settings, "receiveAsset")).isEmpty();
+        assertThat(scopedService.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-1", "A-2");
     }
 
     @Test
