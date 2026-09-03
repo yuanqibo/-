@@ -575,7 +575,7 @@ onActivated(() => {
                     <span class="self-service-asset-pool-caret" aria-hidden="true"></span>
                   </div>
                 </template>
-                <el-tree :ref="bindAssetPoolTreeRef(treeSelectKey('asset', definition.key, index))" :data="assetPoolTreeOptions(definition.key)" node-key="value" show-checkbox check-on-click-node :default-expand-all="false" :expand-on-click-node="false" :default-checked-keys="rule.assetValues" @check="createScopeAssetTreeCheckHandler(definition.key, rule)" />
+                <el-tree :ref="bindAssetPoolTreeRef(treeSelectKey('asset', definition.key, index))" :data="assetPoolTreeOptions(definition.key)" node-key="value" show-checkbox check-on-click-node :default-expand-all="false" :expand-on-click-node="false" :default-checked-keys="rule.assetValues" v-on="{ check: createScopeAssetTreeCheckHandler(definition.key, rule) }" />
               </el-popover>
               <el-input v-else :model-value="scopeValuesText(rule.assetValues)" :disabled="!canUpdate" :placeholder="scopeSelectorPlaceholder(rule.assetSelectorType)" @input="updateScopeValues(rule, 'assetValues', String($event))" />
               <button v-if="canUpdate" class="link danger" type="button" @click="removeScopeRule(definition.key, index)">删除规则</button>
