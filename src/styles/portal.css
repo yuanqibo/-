@@ -7702,6 +7702,11 @@ button.asset-code-rule-field-name {
 .self-service-add-scope-rule { min-width: 0; padding: 0.3em 0.6em; border: 1px solid #d0d5dd; border-radius: 2px; background: #ffffff; color: #1f2937; font-size: 14px; line-height: 1.35; white-space: nowrap; }
 .self-service-scope-page-default { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: start; padding-bottom: 12px; border-bottom: 1px solid #f0f2f5; color: #667085; font-size: 13px; }
 .self-service-scope-page-default-control { min-width: 0; }
+.self-service-scope-category-picker { position: relative; min-width: 0; }
+.self-service-scope-category-picker .el-select__selection { max-height: 54px; padding-right: 28px; overflow: hidden; }
+.self-service-scope-category-more { position: absolute; right: 30px; bottom: 7px; z-index: 1; border: 0; padding: 0 4px; color: #667085; background: #ffffff; font-size: 16px; line-height: 24px; cursor: pointer; }
+.self-service-scope-category-more:hover,
+.self-service-scope-category-more:focus-visible { color: #344054; outline: none; }
 .self-service-scope-category-count { margin: 5px 0 0; color: #667085; font-size: 12px; line-height: 1.45; }
 .self-service-scope-category-hint { margin: 5px 0 0; font-size: 12px; line-height: 1.45; }
 .self-service-scope-category-hint.is-success { color: #16a34a; }

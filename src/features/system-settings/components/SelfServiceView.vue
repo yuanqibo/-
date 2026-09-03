@@ -63,6 +63,9 @@ const pageInitialized = ref(false)
 const treeSelectInstances = new Map<string, SelfServiceTreeSelectInstance>()
 const treeSelectReopenTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const treeSelectRefBindings = new Map<string, (instance: unknown) => void>()
+const scopeCategoryPickerElements = new Map<string, HTMLElement>()
+const scopeCategoryPickerRefBindings = new Map<string, (element: unknown) => void>()
+const scopeCategoryOverflow = reactive<Record<string, boolean>>({})
 const assetPoolPickers = reactive<Record<string, boolean>>({})
 const assetPoolTreeInstances = new Map<string, SelfServiceAssetTreeInstance>()
 const assetPoolTreeCache = new Map<string, { signature: string; options: SelfServiceAssetTreeOption[] }>()
@@ -166,6 +169,33 @@ const bindTreeSelectRef = (key: string): ((instance: unknown) => void) => {
   const binding = (instance: unknown): void => setTreeSelectRef(key, instance)
   treeSelectRefBindings.set(key, binding)
   return binding
+}
+const setScopeCategoryPickerRef = (key: string, element: unknown): void => {
+  if (element instanceof HTMLElement) scopeCategoryPickerElements.set(key, element)
+  else scopeCategoryPickerElements.delete(key)
+}
+const bindScopeCategoryPickerRef = (key: string): ((element: unknown) => void) => {
+  const existing = scopeCategoryPickerRefBindings.get(key)
+  if (existing) return existing
+  const binding = (element: unknown): void => setScopeCategoryPickerRef(key, element)
+  scopeCategoryPickerRefBindings.set(key, binding)
+  return binding
+}
+const refreshScopeCategoryOverflow = (key: string): void => {
+  void nextTick(() => {
+    const selection = scopeCategoryPickerElements.get(key)?.querySelector<HTMLElement>('.el-select__selection')
+    scopeCategoryOverflow[key] = Boolean(selection && selection.scrollHeight > selection.clientHeight + 1)
+  })
+}
+const refreshAllScopeCategoryOverflows = (): void => {
+  scopeDefinitions.value.forEach((definition) => refreshScopeCategoryOverflow(definition.key))
+}
+const scopeCategoryHasOverflow = (key: string): boolean => Boolean(scopeCategoryOverflow[key])
+const openTreeSelectMenu = (key: string): void => {
+  const select = treeSelectInstances.get(key)?.selectRef
+  if (!select || treeSelectIsVisible(select.dropdownMenuVisible)) return
+  select.focus?.()
+  select.toggleMenu?.()
 }
 const setAssetPoolTreeRef = (key: string, instance: unknown): void => {
   if (instance && typeof instance === 'object') assetPoolTreeInstances.set(key, instance as SelfServiceAssetTreeInstance)
@@ -416,6 +446,7 @@ const handleScopeCategoriesChange = (key: string): void => {
     ensureScopeRules(key).forEach((rule, index) => {
       assetPoolTreeInstances.get(treeSelectKey('asset', key, index))?.setCheckedKeys?.(rule.assetValues || [])
     })
+    refreshScopeCategoryOverflow(treeSelectKey('scope-category', key))
   })
 }
 const csv = (value: string): string[] => [...new Set(value.split(/[,，、\n]/).map((item) => item.trim()).filter(Boolean))]
@@ -523,13 +554,20 @@ const loadPageData = async (): Promise<void> => {
   ])
   sync()
   pageInitialized.value = true
+  refreshAllScopeCategoryOverflows()
 }
-onMounted(() => { void loadPageData() })
+onMounted(() => {
+  window.addEventListener('resize', refreshAllScopeCategoryOverflows)
+  void loadPageData()
+})
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', refreshAllScopeCategoryOverflows)
   treeSelectReopenTimers.forEach((timer) => clearTimeout(timer))
   treeSelectReopenTimers.clear()
   treeSelectInstances.clear()
   treeSelectRefBindings.clear()
+  scopeCategoryPickerElements.clear()
+  scopeCategoryPickerRefBindings.clear()
   assetPoolTreeInstances.clear()
 })
 onActivated(() => {
@@ -565,7 +603,7 @@ onActivated(() => {
       <div class="self-service-scope-page-list">
         <section v-for="definition in scopeDefinitions" :key="definition.key" class="self-service-scope-page-block">
           <div class="self-service-scope-page-title"><h3>{{ definition.title }}</h3><button v-if="canUpdate" class="self-service-add-scope-rule" type="button" @click="addScopeRule(definition.key)">添加范围规则</button></div>
-          <div class="self-service-scope-page-default"><span>资产分类范围</span><div class="self-service-scope-page-default-control"><el-tree-select :ref="bindTreeSelectRef(treeSelectKey('scope-category', definition.key))" v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择父类或子类" :disabled="!canUpdate" :title="`已选择 ${scopeCategories(definition.key).length} 个分类，父类会包含其子分类`" @change="normalizeCategorySelection(definition.key); handleScopeCategoriesChange(definition.key); keepTreeSelectOpen(treeSelectKey('scope-category', definition.key))" /><p v-if="scopeCategories(definition.key).length > 3" class="self-service-scope-category-count">已选择 {{ scopeCategories(definition.key).length }} 个分类，父类会包含其子分类。</p><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
+          <div class="self-service-scope-page-default"><span>资产分类范围</span><div class="self-service-scope-page-default-control"><div :ref="bindScopeCategoryPickerRef(treeSelectKey('scope-category', definition.key))" class="self-service-scope-category-picker"><el-tree-select :ref="bindTreeSelectRef(treeSelectKey('scope-category', definition.key))" v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择父类或子类" :disabled="!canUpdate" :title="`已选择 ${scopeCategories(definition.key).length} 个分类，父类会包含其子分类`" @change="normalizeCategorySelection(definition.key); handleScopeCategoriesChange(definition.key); keepTreeSelectOpen(treeSelectKey('scope-category', definition.key))" /><button v-if="scopeCategoryHasOverflow(treeSelectKey('scope-category', definition.key))" class="self-service-scope-category-more" type="button" aria-label="查看全部已选分类" @mousedown.prevent @click.stop="openTreeSelectMenu(treeSelectKey('scope-category', definition.key))">...</button></div><p v-if="scopeCategories(definition.key).length > 3" class="self-service-scope-category-count">已选择 {{ scopeCategories(definition.key).length }} 个分类，父类会包含其子分类。</p><p :class="['self-service-scope-category-hint', `is-${scopeCategoryHint(definition.key).tone}`]">{{ scopeCategoryHint(definition.key).text }}</p></div></div>
           <div v-if="!ensureScopeRules(definition.key).length" class="self-service-scope-page-empty">暂未配置范围规则。点击“添加范围规则”开始配置。</div>
           <div v-for="(rule, index) in ensureScopeRules(definition.key)" :key="index" class="self-service-scope-page-rule">
             <div class="self-service-scope-page-rule-row"><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-tree-select v-if="rule.audienceType === 'department' && departmentTreeOptions.length" :ref="bindTreeSelectRef(treeSelectKey('department', definition.key, index))" v-model="rule.audienceValues" class="self-service-scope-audience-select" :data="departmentTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开组织架构并选择父部门或子部门" :disabled="!canUpdate" @change="normalizeDepartmentSelection(rule); keepTreeSelectOpen(treeSelectKey('department', definition.key, index))" /><el-input v-else :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="rule.audienceType === 'department' && departmentOptionsError ? departmentOptionsError : scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
