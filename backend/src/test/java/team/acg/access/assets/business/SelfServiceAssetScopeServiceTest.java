@@ -57,11 +57,27 @@ class SelfServiceAssetScopeServiceTest {
     }
 
     @Test
-    void emptyAssetIdSelectorDoesNotExposeTheCommonCategoryPool() throws Exception {
+    void emptyInheritedAssetIdSelectorExposesTheCommonCategoryPool() throws Exception {
         var settings = mapper.readTree("""
             {"receiveAsset":{"enabled":true,"categories":["笔记本电脑"],"scopeRules":[
               {"enabled":true,"audienceType":"all","audienceValues":[],
                "assetSelectorType":"assetIds","assetValues":[]}
+            ]}}
+            """);
+        var assets = List.of(
+            mapper.readTree("{\"id\":\"A-1\",\"category\":\"笔记本电脑\",\"status\":\"空闲\"}"),
+            mapper.readTree("{\"id\":\"A-2\",\"category\":\"显示器\",\"status\":\"空闲\"}"));
+
+        assertThat(service.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+    }
+
+    @Test
+    void explicitEmptyAssetIdSelectorDoesNotExposeTheCommonCategoryPool() throws Exception {
+        var settings = mapper.readTree("""
+            {"receiveAsset":{"enabled":true,"categories":["笔记本电脑"],"scopeRules":[
+              {"enabled":true,"audienceType":"all","audienceValues":[],
+               "assetSelectorType":"assetIds","assetValues":[],"assetValuesMode":"explicit"}
             ]}}
             """);
         var assets = List.of(
@@ -76,7 +92,7 @@ class SelfServiceAssetScopeServiceTest {
         var settings = mapper.readTree("""
             {"receiveAsset":{"enabled":true,"categories":["笔记本电脑"],"scopeRules":[
               {"enabled":true,"audienceType":"all","audienceValues":[],
-               "assetSelectorType":"assetIds","assetValues":[]}
+               "assetSelectorType":"assetIds","assetValues":[],"assetValuesMode":"explicit"}
             ]}}
             """);
         var assets = List.of(

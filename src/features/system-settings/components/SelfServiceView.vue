@@ -241,13 +241,13 @@ const scopeCategoryHint = (key: string): { tone: 'success' | 'info' | 'warning';
   const item = ensureItem(key)
   const hasCategories = Boolean(item.categories?.length)
   const hasRules = ensureScopeRules(key).some((rule) => rule.enabled)
-  if (hasRules && hasCategories) return { tone: 'info', text: '员工需同时满足上方资产分类、适用人员和资产池；资产池只开放明确勾选的资产编码。' }
+  if (hasRules && hasCategories) return { tone: 'info', text: '员工需同时满足上方资产分类、适用人员和资产池；未指定编码时继承分类下全部空闲资产，勾选编码后按编码精确开放。' }
   if (hasRules) return { tone: 'info', text: '员工将按下方适用人员规则匹配资产，规则按并集生效。' }
   if (hasCategories) return { tone: 'success', text: '当前作为默认资产池生效，员工只能看到这些分类的空闲资产。' }
   return { tone: 'warning', text: '当前没有资产分类，也没有范围规则，员工将看不到可领用或借用的空闲资产。请配置资产分类或范围规则。' }
 }
 const addScopeRule = (key: string): void => {
-  ensureScopeRules(key).push({ enabled: true, audienceType: 'all', audienceValues: [], assetSelectorType: 'assetIds', assetValues: [] })
+  ensureScopeRules(key).push({ enabled: true, audienceType: 'all', audienceValues: [], assetSelectorType: 'assetIds', assetValues: [], assetValuesMode: 'inherit' })
 }
 const removeScopeRule = (key: string, index: number): void => { ensureScopeRules(key).splice(index, 1) }
 const scopeCategories = (key: string): string[] => (ensureItem(key).categories || []).map((value) => value.trim()).filter(Boolean)
@@ -358,11 +358,13 @@ const assetPoolTagGroups = (key: string, rule: SelfServiceScopeRule): Array<{ va
 }
 const removeAssetPoolCategory = (key: string, rule: SelfServiceScopeRule, categoryKey: string): void => {
   const leaves = new Set(assetPoolTopCategoryLeaves(key).get(categoryKey) || [])
+  rule.assetValuesMode = 'explicit'
   rule.assetValues = (rule.assetValues || []).filter((value) => !leaves.has(value))
 }
 const handleScopeAssetTreeChange = (key: string, rule: SelfServiceScopeRule, value: unknown): void => {
   const availableIds = new Set(assetOptionsForScope(key).flatMap((asset) => [asset.id, displayAssetCode(asset)]))
   const categoryLeaves = assetPoolCategoryLeaves(key)
+  rule.assetValuesMode = 'explicit'
   rule.assetValues = [...new Set((Array.isArray(value) ? value : []).flatMap((item) => {
     const normalized = String(item || '').trim()
     const leaves = categoryLeaves.get(normalized)
@@ -380,8 +382,8 @@ const removeAssetPoolCategoryFromPicker = (definitionKey: string, rule: SelfServ
   removeAssetPoolCategory(definitionKey, rule, categoryKey)
   assetPoolTreeInstances.get(pickerKey)?.setCheckedKeys?.(rule.assetValues || [])
 }
-const scopeAssetPlaceholder = (key: string): string => scopeCategories(key).length
-  ? '展开分类并勾选要开放的资产编码'
+const scopeAssetPlaceholder = (key: string, rule?: SelfServiceScopeRule): string => scopeCategories(key).length
+  ? rule?.assetValuesMode === 'explicit' ? '展开分类并勾选要开放的资产编码' : '未指定编码，默认开放所选分类下全部空闲资产'
   : '请先选择上方资产分类'
 const handleScopeCategoriesChange = (key: string): void => {
   const availableIds = new Set(assetOptionsForScope(key).flatMap((asset) => [asset.id, displayAssetCode(asset)]))
@@ -391,7 +393,10 @@ const handleScopeCategoriesChange = (key: string): void => {
 }
 const csv = (value: string): string[] => [...new Set(value.split(/[,，、\n]/).map((item) => item.trim()).filter(Boolean))]
 const scopeValuesText = (values: string[] | undefined): string => (values || []).join(', ')
-const updateScopeValues = (rule: SelfServiceScopeRule, field: 'audienceValues' | 'assetValues', value: string): void => { rule[field] = csv(value) }
+const updateScopeValues = (rule: SelfServiceScopeRule, field: 'audienceValues' | 'assetValues', value: string): void => {
+  if (field === 'assetValues' && rule.assetSelectorType === 'assetIds') rule.assetValuesMode = 'explicit'
+  rule[field] = csv(value)
+}
 const scopeAudiencePlaceholder = (type: SelfServiceScopeRule['audienceType']): string => type === 'all' ? '全员生效，无需填写' : '多个值用逗号分隔'
 const scopeSelectorPlaceholder = (type: SelfServiceScopeRule['assetSelectorType']): string => type === 'assetIds'
   ? '输入资产编码，多个用逗号分隔'
@@ -400,6 +405,7 @@ const changeScopeSelectorType = (rule: SelfServiceScopeRule, value: unknown): vo
   const nextType = String(value || '').trim() as SelfServiceScopeRule['assetSelectorType']
   rule.assetSelectorType = nextType
   rule.assetValues = []
+  rule.assetValuesMode = nextType === 'assetIds' ? 'inherit' : undefined
 }
 const assetOptionLabel = (item: AssetRecord): string => `${displayAssetCode(item)} · ${item.name}`
 const signDefinitions = computed(() => signPages.flatMap((page) => page.items))
@@ -535,7 +541,7 @@ onActivated(() => {
                     <template v-if="assetPoolTagGroups(definition.key, rule).length">
                       <el-tag v-for="tag in assetPoolTagGroups(definition.key, rule)" :key="tag.value" :closable="canUpdate" disable-transitions @click.stop @close="removeAssetPoolCategoryFromPicker(definition.key, rule, tag.value, treeSelectKey('asset', definition.key, index))">{{ tag.label }}</el-tag>
                     </template>
-                    <span v-else class="self-service-asset-pool-placeholder">{{ assetOptionsError || scopeAssetPlaceholder(definition.key) }}</span>
+                    <span v-else class="self-service-asset-pool-placeholder">{{ assetOptionsError || scopeAssetPlaceholder(definition.key, rule) }}</span>
                     <span class="self-service-asset-pool-caret" aria-hidden="true"></span>
                   </div>
                 </template>

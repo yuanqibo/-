@@ -108,6 +108,8 @@ export type SelfServiceScopeRule = {
   audienceValues: string[]
   assetSelectorType: 'assetIds' | 'categories' | 'locations' | 'tags'
   assetValues: string[]
+  /** Empty asset-id values inherit the upper category pool unless explicit. */
+  assetValuesMode?: 'inherit' | 'explicit'
 }
 
 export type SelfServiceSignItem = {

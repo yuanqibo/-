@@ -113,10 +113,16 @@ public class PortalDocumentValidator {
                 if (!Set.of("assetIds", "categories", "locations", "tags").contains(selectorType)) {
                     throw new IllegalArgumentException("Invalid self-service asset selector type");
                 }
+                String assetValuesMode = rule.path("assetValuesMode").asText("inherit").trim();
+                if (!Set.of("inherit", "explicit").contains(assetValuesMode)) {
+                    throw new IllegalArgumentException("Invalid self-service asset values mode");
+                }
                 boolean inheritedCategoryPool = "assetIds".equals(selectorType)
                     && hasTextValue(policy.get("categories"));
+                boolean explicitEmptySelection = "assetIds".equals(selectorType)
+                    && "explicit".equals(assetValuesMode);
                 if (!rule.path("assetValues").isArray()
-                    || rule.path("assetValues").isEmpty() && !inheritedCategoryPool) {
+                    || rule.path("assetValues").isEmpty() && !inheritedCategoryPool && !explicitEmptySelection) {
                     throw new IllegalArgumentException("Self-service asset scope must select at least one asset value");
                 }
                 if (!"all".equals(audienceType)
