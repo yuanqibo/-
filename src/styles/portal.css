@@ -7699,6 +7699,7 @@ button.asset-code-rule-field-name {
 .self-service-scope-page-block { min-width: 0; padding: 14px; border: 1px solid #e5eaf1; border-radius: 6px; background: #ffffff; }
 .self-service-scope-page-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .self-service-scope-page-title h3 { margin: 0; color: #344054; font-size: 16px; line-height: 1.35; }
+.self-service-add-scope-rule { min-width: 0; padding: 0.3em 0.6em; border: 1px solid #1f2937; border-radius: 2px; background: #ffffff; color: #1f2937; font-size: 14px; line-height: 1.35; white-space: nowrap; }
 .self-service-scope-page-default { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: start; padding-bottom: 12px; border-bottom: 1px solid #f0f2f5; color: #667085; font-size: 13px; }
 .self-service-scope-page-default-control { min-width: 0; }
 .self-service-scope-category-count { margin: 5px 0 0; color: #667085; font-size: 12px; line-height: 1.45; }
