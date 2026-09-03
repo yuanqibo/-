@@ -246,8 +246,21 @@ const scopeCategoryHint = (key: string): { tone: 'success' | 'info' | 'warning';
   if (hasCategories) return { tone: 'success', text: '当前作为默认资产池生效，员工只能看到已勾选分类及其子分类的空闲资产。' }
   return { tone: 'warning', text: '当前没有资产分类，也没有范围规则，员工将看不到可领用或借用的空闲资产。请配置资产分类或范围规则。' }
 }
+const populateScopeRuleAssetPool = (key: string, rule: SelfServiceScopeRule): void => {
+  if (rule.assetSelectorType !== 'assetIds') return
+  const availableAssets = assetOptionsForScope(key)
+  const availableIds = new Set(availableAssets.flatMap((asset) => [asset.id, displayAssetCode(asset)]))
+  if (!rule.assetValues.length && availableAssets.length) {
+    rule.assetValues = availableAssets.map((asset) => asset.id)
+    rule.assetValuesMode = 'explicit'
+    return
+  }
+  rule.assetValues = rule.assetValues.filter((assetId) => availableIds.has(assetId))
+}
 const addScopeRule = (key: string): void => {
-  ensureScopeRules(key).push({ enabled: true, audienceType: 'all', audienceValues: [], assetSelectorType: 'assetIds', assetValues: [], assetValuesMode: 'explicit' })
+  const rule: SelfServiceScopeRule = { enabled: true, audienceType: 'all', audienceValues: [], assetSelectorType: 'assetIds', assetValues: [], assetValuesMode: 'explicit' }
+  ensureScopeRules(key).push(rule)
+  populateScopeRuleAssetPool(key, rule)
 }
 const removeScopeRule = (key: string, index: number): void => { ensureScopeRules(key).splice(index, 1) }
 const scopeCategories = (key: string): string[] => (ensureItem(key).categories || []).map((value) => value.trim()).filter(Boolean)
@@ -386,20 +399,7 @@ const scopeAssetPlaceholder = (key: string, _rule?: SelfServiceScopeRule): strin
   ? '勾选父分类默认开放全部资产，可取消子分类或单个编码'
   : '请先选择上方资产分类'
 const handleScopeCategoriesChange = (key: string): void => {
-  const availableAssets = assetOptionsForScope(key)
-  const availableIds = new Set(availableAssets.flatMap((asset) => [asset.id, displayAssetCode(asset)]))
-  ensureScopeRules(key).forEach((rule) => {
-    if (rule.assetSelectorType !== 'assetIds') return
-    // Selecting a category is the bulk action: initialize an empty pool with
-    // every idle asset in that category. Subsequent tree changes preserve the
-    // explicit whitelist and only remove assets that leave the category scope.
-    if (!rule.assetValues.length && availableAssets.length) {
-      rule.assetValues = availableAssets.map((asset) => asset.id)
-      rule.assetValuesMode = 'explicit'
-      return
-    }
-    rule.assetValues = rule.assetValues.filter((assetId) => availableIds.has(assetId))
-  })
+  ensureScopeRules(key).forEach((rule) => populateScopeRuleAssetPool(key, rule))
 }
 const csv = (value: string): string[] => [...new Set(value.split(/[,，、\n]/).map((item) => item.trim()).filter(Boolean))]
 const scopeValuesText = (values: string[] | undefined): string => (values || []).join(', ')
@@ -411,11 +411,12 @@ const scopeAudiencePlaceholder = (type: SelfServiceScopeRule['audienceType']): s
 const scopeSelectorPlaceholder = (type: SelfServiceScopeRule['assetSelectorType']): string => type === 'assetIds'
   ? '输入资产编码，多个用逗号分隔'
   : type === 'locations' ? '输入资产位置，多个用逗号分隔' : '兼容历史配置，多个用逗号分隔'
-const changeScopeSelectorType = (rule: SelfServiceScopeRule, value: unknown): void => {
+const changeScopeSelectorType = (key: string, rule: SelfServiceScopeRule, value: unknown): void => {
   const nextType = String(value || '').trim() as SelfServiceScopeRule['assetSelectorType']
   rule.assetSelectorType = nextType
   rule.assetValues = []
   rule.assetValuesMode = nextType === 'assetIds' ? 'explicit' : undefined
+  populateScopeRuleAssetPool(key, rule)
 }
 const assetOptionLabel = (item: AssetRecord): string => `${displayAssetCode(item)} · ${item.name}`
 const signDefinitions = computed(() => signPages.flatMap((page) => page.items))
@@ -544,7 +545,7 @@ onActivated(() => {
             <div class="self-service-scope-page-rule-row"><el-switch v-model="rule.enabled" :disabled="!canUpdate" /><span>适用人员</span><el-select v-model="rule.audienceType" :disabled="!canUpdate" class="self-service-scope-select"><el-option v-for="item in audienceOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select><el-tree-select v-if="rule.audienceType === 'department' && departmentTreeOptions.length" :ref="bindTreeSelectRef(treeSelectKey('department', definition.key, index))" v-model="rule.audienceValues" class="self-service-scope-audience-select" :data="departmentTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开组织架构并选择父部门或子部门" :disabled="!canUpdate" @change="normalizeDepartmentSelection(rule); keepTreeSelectOpen(treeSelectKey('department', definition.key, index))" /><el-input v-else :model-value="scopeValuesText(rule.audienceValues)" :disabled="!canUpdate || rule.audienceType === 'all'" :placeholder="rule.audienceType === 'department' && departmentOptionsError ? departmentOptionsError : scopeAudiencePlaceholder(rule.audienceType)" @input="updateScopeValues(rule, 'audienceValues', String($event))" /></div>
             <div class="self-service-scope-page-rule-row">
               <span>资产池</span>
-              <el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select>
+              <el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(definition.key, rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select>
               <el-popover v-if="rule.assetSelectorType === 'assetIds'" :visible="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" trigger="manual" placement="bottom-start" :width="500" popper-class="self-service-asset-pool-popper">
                 <template #reference>
                   <div class="self-service-scope-asset-select self-service-asset-pool-trigger" :class="{ disabled: !canUpdate || !scopeCategories(definition.key).length }" role="button" tabindex="0" :aria-expanded="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" @click="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.enter.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.space.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))">
