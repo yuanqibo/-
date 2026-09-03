@@ -93,8 +93,27 @@ public class PortalConfigController {
         identityService.requirePermission(servletRequest, config.permission());
         JsonNode value = requireValue(request);
         validator.validate(config.key(), value);
+        requireCurrentSelfServiceVersion(config, request);
         Instant updatedAt = repository.saveAll(Map.of(config.key(), value));
         return Map.of("ok", true, "domain", domain, "updatedAt", updatedAt);
+    }
+
+    private void requireCurrentSelfServiceVersion(ConfigDomain config, ConfigWrite request) {
+        if (!"assetPortalSelfServiceSettingsV9".equals(config.key())) return;
+        String expectedValue = request.expectedUpdatedAt() == null ? "" : request.expectedUpdatedAt().trim();
+        if (expectedValue.isEmpty()) return;
+        Instant expected;
+        try {
+            expected = Instant.parse(expectedValue);
+        } catch (java.time.format.DateTimeParseException error) {
+            throw new IllegalArgumentException("Invalid self-service configuration version");
+        }
+        Instant current = repository.find(config.key()).map(AppStoreRepository.StoreValue::updatedAt).orElse(null);
+        if (!expected.equals(current)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT,
+                "Self-service configuration changed. Reload it before saving.");
+        }
     }
 
     private ConfigDomain requireDomain(Map<String, ConfigDomain> domains, String domain) {
@@ -135,5 +154,9 @@ public class PortalConfigController {
     }
 
     private record ConfigDomain(String key, String permission) {}
-    public record ConfigWrite(JsonNode value) {}
+    public record ConfigWrite(JsonNode value, String expectedUpdatedAt) {
+        public ConfigWrite(JsonNode value) {
+            this(value, null);
+        }
+    }
 }

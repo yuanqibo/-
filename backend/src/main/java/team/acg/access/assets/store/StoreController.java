@@ -73,7 +73,7 @@ public class StoreController {
                 .orElse(true)) {
                 JsonNode document = record.value();
                 if ("assetPortalSelfServiceSettingsV9".equals(key)
-                    && identity.map(value -> !value.manager()).orElse(false)) {
+                    && identity.map(value -> !value.hasPermission("asset:self_service:update")).orElse(false)) {
                     document = redactSelfServiceScopeRules(document);
                 }
                 values.put(key, document);

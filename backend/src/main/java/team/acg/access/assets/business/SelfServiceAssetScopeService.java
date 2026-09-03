@@ -120,7 +120,9 @@ public class SelfServiceAssetScopeService {
         if (rules == null || !rules.isArray()) return List.of();
         List<JsonNode> enabled = new ArrayList<>();
         rules.forEach(rule -> {
-            if (rule != null && rule.isObject() && rule.path("enabled").asBoolean(true)) enabled.add(rule);
+            // A configured rule is active. Rule removal is the only way to
+            // disable it; the former per-rule switch is ignored for compatibility.
+            if (rule != null && rule.isObject()) enabled.add(rule);
         });
         return enabled;
     }

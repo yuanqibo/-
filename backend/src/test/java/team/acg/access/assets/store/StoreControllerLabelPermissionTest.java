@@ -64,6 +64,44 @@ class StoreControllerLabelPermissionTest {
     }
 
     @Test
+    void selfServiceEditorsReceiveTheConfiguredAssetPool() throws Exception {
+        var editor = new RequestIdentityService.Identity(
+            "自助配置员", "editor", "account-1", "directory-1", "tenant-1", "研发部", "示例公司",
+            Set.of("department-1"), "employee", Set.of("asset:self_service:view", "asset:self_service:update"));
+        var settings = mapper.readTree("""
+            {"receiveAsset":{"scopeRules":[{"assetValues":["A-1"]}]}}
+            """);
+        when(identity.current(request)).thenReturn(Optional.of(editor));
+        when(repository.findAll()).thenReturn(Map.of("assetPortalSelfServiceSettingsV9", value(settings)));
+
+        Map<String, Object> response = controller.list(request);
+
+        @SuppressWarnings("unchecked")
+        Map<String, JsonNode> values = (Map<String, JsonNode>) response.get("values");
+        assertThat(values.get("assetPortalSelfServiceSettingsV9").path("receiveAsset").path("scopeRules"))
+            .hasSize(1);
+    }
+
+    @Test
+    void selfServiceViewersDoNotReceiveTheAssetPool() throws Exception {
+        var viewer = new RequestIdentityService.Identity(
+            "普通员工", "viewer", "account-1", "directory-1", "tenant-1", "研发部", "示例公司",
+            Set.of("department-1"), "employee", Set.of("asset:self_service:view"));
+        var settings = mapper.readTree("""
+            {"receiveAsset":{"scopeRules":[{"assetValues":["A-1"]}]}}
+            """);
+        when(identity.current(request)).thenReturn(Optional.of(viewer));
+        when(repository.findAll()).thenReturn(Map.of("assetPortalSelfServiceSettingsV9", value(settings)));
+
+        Map<String, Object> response = controller.list(request);
+
+        @SuppressWarnings("unchecked")
+        Map<String, JsonNode> values = (Map<String, JsonNode>) response.get("values");
+        assertThat(values.get("assetPortalSelfServiceSettingsV9").path("receiveAsset").has("scopeRules"))
+            .isFalse();
+    }
+
+    @Test
     void exposesAllLabelWritePermissionsAtTheEcpAnnotationBoundary() throws Exception {
         RequireAnyPermission annotation = StoreController.class
             .getMethod("save", StoreController.StoreWriteRequest.class, HttpServletRequest.class)

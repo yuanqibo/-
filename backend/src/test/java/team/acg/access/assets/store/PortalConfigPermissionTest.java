@@ -8,10 +8,13 @@ import team.acg.access.assets.auth.RequestIdentityService;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,5 +37,25 @@ class PortalConfigPermissionTest {
         controller.saveCatalog("categories", new PortalConfigController.ConfigWrite(value), request);
 
         verify(identity).requirePermission(request, "asset:category_settings:delete");
+    }
+
+    @Test
+    void rejectsStaleSelfServiceConfigurationWrites() {
+        AppStoreRepository repository = mock(AppStoreRepository.class);
+        PortalDocumentValidator validator = mock(PortalDocumentValidator.class);
+        RequestIdentityService identity = mock(RequestIdentityService.class);
+        PortalReferenceCatalog catalog = mock(PortalReferenceCatalog.class);
+        AssetService assets = mock(AssetService.class);
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        Instant currentVersion = Instant.parse("2026-09-03T05:00:00Z");
+        when(repository.find("assetPortalSelfServiceSettingsV9"))
+            .thenReturn(Optional.of(new AppStoreRepository.StoreValue(new ObjectMapper().createObjectNode(), currentVersion)));
+        PortalConfigController controller = new PortalConfigController(repository, validator, identity, catalog, assets);
+
+        assertThatThrownBy(() -> controller.saveSettings("self-service",
+            new PortalConfigController.ConfigWrite(new ObjectMapper().createObjectNode(), Instant.EPOCH.toString()), request))
+            .hasMessageContaining("Reload it before saving");
+
+        verify(repository, never()).saveAll(any());
     }
 }

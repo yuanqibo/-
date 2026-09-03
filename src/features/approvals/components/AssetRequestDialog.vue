@@ -46,6 +46,7 @@ const requestOperatorsLoading = ref(false)
 const requestOperatorsError = ref(false)
 const selfServiceAssets = ref<AssetRecord[]>([])
 const selfServiceAssetsLoaded = ref(false)
+const selfServiceAssetsError = ref('')
 const form = reactive({
   type: '资产领用',
   assetIds: [] as string[],
@@ -137,13 +138,9 @@ const requestOperatorPlaceholder = computed(() => requestOperatorsLoading.value
     ? '经办人加载失败'
     : requestOperators.value.length ? '请选择经办人' : '暂未配置经办人')
 const availableCategories = computed(() => {
-  if (selfServiceAssetsLoaded.value) return [...new Set(selfServiceAssets.value.map((item) => item.category).filter(Boolean))]
-  const settingKey = isSelfBorrow.value ? 'borrowAsset' : 'receiveAsset'
-  const settings = store.value.assetPortalSelfServiceSettingsV9?.[settingKey]
-  if (!settings || typeof settings !== 'object') return []
-  const categories = (settings as { categories?: unknown }).categories
-  if (!Array.isArray(categories)) return []
-  return [...new Set(categories.map((item) => String(item || '').trim()).filter(Boolean))]
+  return selfServiceAssetsLoaded.value
+    ? [...new Set(selfServiceAssets.value.map((item) => item.category).filter(Boolean))]
+    : []
 })
 const buildEmployeeCategoryTree = (nodes: CatalogNode[], available: Set<string>): EmployeeCategoryTreeNode[] => nodes.flatMap((node) => {
   const category = String(node.name || '').trim()
@@ -181,8 +178,7 @@ const belongsToCurrentEmployee = (item: AssetRecord): boolean => {
 }
 const requestAssets = computed(() => assets.value.filter((item) => {
   if (isAvailableSelfService.value) {
-    const scoped = selfServiceAssetsLoaded.value ? selfServiceAssets.value : assets.value
-    return scoped.some((candidate) => candidate.id === item.id)
+    return selfServiceAssets.value.some((candidate) => candidate.id === item.id)
       && item.status === '空闲'
   }
   if (isSelfGiveBack.value) return ['借用', '借用中'].includes(item.status) && belongsToCurrentEmployee(item)
@@ -251,9 +247,17 @@ const prepare = async (): Promise<void> => {
   requestSignatureImage.value = ''
   selfServiceAssets.value = []
   selfServiceAssetsLoaded.value = false
+  selfServiceAssetsError.value = ''
   await Promise.all([loadAssets(), loadStore(), loadRequestOperators(),
     isAvailableSelfService.value
-      ? fetchSelfServiceAssets(isSelfBorrow.value ? 'borrow' : 'receive').then((items) => { selfServiceAssets.value = items; selfServiceAssetsLoaded.value = true })
+      ? fetchSelfServiceAssets(isSelfBorrow.value ? 'borrow' : 'receive').then((items) => {
+        selfServiceAssets.value = items
+        selfServiceAssetsLoaded.value = true
+      }).catch((error) => {
+        selfServiceAssets.value = []
+        selfServiceAssetsLoaded.value = true
+        selfServiceAssetsError.value = error instanceof Error ? error.message : '资产范围加载失败，请刷新后重试'
+      })
       : Promise.resolve()])
   if (!requestEnabled.value) {
     ElMessage.warning('该员工自助功能已关闭')
@@ -490,10 +494,14 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
         <aside v-if="isAvailableSelfService" class="self-receive-categories" :aria-label="isSelfBorrow ? '可借用资产分类' : '可领用资产分类'">
           <div class="self-receive-category-head"><strong>资产分类</strong><span>{{ availableCategories.length }}</span></div>
           <div class="self-receive-category-list">
-            <el-tree v-if="employeeCategoryTree.length" :data="employeeCategoryTree" node-key="category" :current-node-key="selectedCategory || null" :expand-on-click-node="false" :default-expand-all="false" highlight-current class="self-receive-category-tree" @node-click="selectEmployeeCategory">
+            <div v-if="!selfServiceAssetsLoaded" class="handover-asset-empty">正在加载可用资产</div>
+            <el-tree v-else-if="employeeCategoryTree.length" :data="employeeCategoryTree" node-key="category" :current-node-key="selectedCategory || null" :expand-on-click-node="false" :default-expand-all="false" highlight-current class="self-receive-category-tree" @node-click="selectEmployeeCategory">
               <template #default="{ data }"><span class="self-receive-category-node">{{ data.label }}</span></template>
             </el-tree>
-            <button v-else v-for="category in availableCategories" :key="category" type="button" :class="{ active: selectedCategory === category }" @click="selectedCategory = category"><span>{{ category }}</span><em>{{ requestAssets.filter((item) => item.category === category).length }}</em></button>
+            <template v-else>
+              <button v-for="category in availableCategories" :key="category" type="button" :class="{ active: selectedCategory === category }" @click="selectedCategory = category"><span>{{ category }}</span><em>{{ requestAssets.filter((item) => item.category === category).length }}</em></button>
+              <div v-if="!availableCategories.length" class="handover-asset-empty">{{ selfServiceAssetsError || '当前没有可用资产' }}</div>
+            </template>
           </div>
         </aside>
         <div class="handover-asset-column">
@@ -509,7 +517,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
               <el-checkbox :model-value="form.assetIds.includes(item.id)" :aria-label="`选择资产 ${displayAssetCode(item)}`" @change="setAssetSelected(item.id, Boolean($event))" />
               <span><strong class="asset-code-text">{{ displayAssetCode(item) }}</strong><em>{{ item.name }}</em><small>{{ assetMeta(item) }}</small></span>
             </label>
-            <div v-if="!filteredRequestAssets.length" class="handover-asset-empty">{{ isAvailableSelfService && (!selectedCategory || selectedCategoryIsParent) ? '请选择子分类查看资产' : isSelfReceive ? '当前分类没有可领用的空闲资产' : isSelfBorrow ? '当前分类没有可借用的空闲资产' : isSelfGiveBack ? '没有可归还的本人借用资产' : isSelfReturn ? '没有可退还的本人领用资产' : '没有符合条件的本人资产' }}</div>
+            <div v-if="!filteredRequestAssets.length" class="handover-asset-empty">{{ selfServiceAssetsError || (isAvailableSelfService && (!selectedCategory || selectedCategoryIsParent) ? '请选择子分类查看资产' : isSelfReceive ? '当前分类没有可领用的空闲资产' : isSelfBorrow ? '当前分类没有可借用的空闲资产' : isSelfGiveBack ? '没有可归还的本人借用资产' : isSelfReturn ? '没有可退还的本人领用资产' : '没有符合条件的本人资产') }}</div>
           </div>
         </div>
         <div class="handover-asset-column selected-column">

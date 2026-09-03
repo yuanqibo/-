@@ -72,6 +72,22 @@ class SelfServiceAssetScopeServiceTest {
     }
 
     @Test
+    void configuredRuleRemainsActiveWhenLegacySwitchIsFalse() throws Exception {
+        var settings = mapper.readTree("""
+            {"receiveAsset":{"enabled":true,"scopeRules":[
+              {"enabled":false,"audienceType":"all","audienceValues":[],
+               "assetSelectorType":"assetIds","assetValues":["A-1"]}
+            ]}}
+            """);
+        var assets = List.of(
+            mapper.readTree("{\"id\":\"A-1\",\"status\":\"空闲\"}"),
+            mapper.readTree("{\"id\":\"A-2\",\"status\":\"空闲\"}"));
+
+        assertThat(service.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+    }
+
+    @Test
     void explicitEmptyAssetIdSelectorDoesNotExposeTheCommonCategoryPool() throws Exception {
         var settings = mapper.readTree("""
             {"receiveAsset":{"enabled":true,"categories":["笔记本电脑"],"scopeRules":[

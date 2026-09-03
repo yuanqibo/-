@@ -32,10 +32,18 @@ export const saveForm = (value: Omit<SystemFormDefinition, 'id' | 'updatedAt'> &
 export const deleteForm = (id: string, expectedVersion: number): Promise<void> =>
   apiRequest(`/api/system/forms/${encodeURIComponent(id)}?expectedVersion=${expectedVersion}`, { method: 'DELETE' })
 
-export const fetchSelfServiceSettings = async (): Promise<SelfServiceSettings> => {
-  const payload = await apiRequest<{ values?: { assetPortalSelfServiceSettingsV9?: SelfServiceSettings } }>('/api/store')
-  return payload.values?.assetPortalSelfServiceSettingsV9 || {}
+export type SelfServiceSettingsSnapshot = { value: SelfServiceSettings; updatedAt: string }
+
+export const fetchSelfServiceSettings = async (): Promise<SelfServiceSettingsSnapshot> => {
+  const payload = await apiRequest<{
+    values?: { assetPortalSelfServiceSettingsV9?: SelfServiceSettings }
+    updatedAt?: { assetPortalSelfServiceSettingsV9?: string }
+  }>('/api/store')
+  return {
+    value: payload.values?.assetPortalSelfServiceSettingsV9 || {},
+    updatedAt: String(payload.updatedAt?.assetPortalSelfServiceSettingsV9 || '')
+  }
 }
 
-export const saveSelfServiceSettings = (value: SelfServiceSettings): Promise<unknown> =>
-  apiRequest('/api/config/settings/self-service', { method: 'PUT', body: { value } })
+export const saveSelfServiceSettings = (value: SelfServiceSettings, expectedUpdatedAt: string): Promise<{ updatedAt?: string }> =>
+  apiRequest('/api/config/settings/self-service', { method: 'PUT', body: { value, expectedUpdatedAt } })
