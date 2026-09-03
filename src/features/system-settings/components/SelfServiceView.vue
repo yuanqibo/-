@@ -301,21 +301,26 @@ const assetPoolTreeOptions = (key: string): SelfServiceAssetTreeOption[] => {
     assetsByCategory.set(category, items)
   })
   const seenCategories = new Set<string>()
-  const build = (nodes: CatalogNode[]): SelfServiceAssetTreeOption[] => nodes.flatMap((node) => {
+  const selectedCategories = new Set(scopeCategories(key))
+  const build = (nodes: CatalogNode[], inheritedSelection = false): SelfServiceAssetTreeOption[] => nodes.flatMap((node) => {
     const category = String(node.name || '').trim()
     if (!category) return []
-    const children = build(node.children || [])
+    const selected = inheritedSelection || selectedCategories.has(category)
+    const children = build(node.children || [], selected)
     const assets = (assetsByCategory.get(category) || []).map((asset) => ({
       value: asset.id,
       label: assetOptionLabel(asset)
     }))
-    if (!children.length && !assets.length) return []
-    seenCategories.add(category)
-    return [{ value: assetPoolCategoryKey(category), label: category, children: [...children, ...assets] }]
+    if (selected) {
+      if (!children.length && !assets.length) return []
+      seenCategories.add(category)
+      return [{ value: assetPoolCategoryKey(category), label: category, children: [...children, ...assets] }]
+    }
+    return children
   })
   const tree = build(catalogCategoryTree.value)
   const unlistedCategories = [...assetsByCategory.keys()]
-    .filter((category) => !seenCategories.has(category))
+    .filter((category) => selectedCategories.has(category) && !seenCategories.has(category))
     .map((category) => ({
       value: assetPoolCategoryKey(category),
       label: category,
