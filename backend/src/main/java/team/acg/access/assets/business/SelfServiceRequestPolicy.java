@@ -72,7 +72,7 @@ public class SelfServiceRequestPolicy {
         if ("deviceRequest".equals(settingKey)) {
             enforceDeviceRequest(details, policy);
         } else if (AVAILABLE_ASSET_SETTINGS.contains(settingKey)) {
-            enforceAvailableAssetSelection(details, policy, settings, identity, settingKey);
+            enforceAvailableAssetSelection(details, policy, identity, settingKey);
         } else if (OWNED_ASSET_STATUSES.containsKey(settingKey)) {
             enforceOwnedAssetSelection(details, identity, OWNED_ASSET_STATUSES.get(settingKey));
         }
@@ -137,7 +137,7 @@ public class SelfServiceRequestPolicy {
         return !policy.isObject() || policy.path("approvalRequired").asBoolean(true);
     }
 
-    private void enforceAvailableAssetSelection(JsonNode details, JsonNode policy, JsonNode settings,
+    private void enforceAvailableAssetSelection(JsonNode details, JsonNode policy,
                                                 RequestIdentityService.Identity identity, String settingKey) {
         List<String> assetIds = readAssetIds(details);
         List<JsonNode> assets = assetService.findAccessibleByIds(identity, assetIds);
@@ -151,19 +151,17 @@ public class SelfServiceRequestPolicy {
         }
 
         if (assetScope != null) {
-            JsonNode scopePolicy = assetScope.scopePolicy(settings, settingKey);
             List<JsonNode> scoped = assets.stream()
-                .filter(asset -> assetScope.allows(asset, identity, scopePolicy, settingKey)).toList();
+                .filter(asset -> assetScope.allows(asset, identity, policy, settingKey)).toList();
             if (scoped.size() != assets.size()) {
                 throw new IllegalArgumentException("One or more requested assets are outside the configured self-service scope");
             }
         }
 
-        JsonNode scopePolicy = assetScope == null ? policy : assetScope.scopePolicy(settings, settingKey);
-        if (assetScope != null && assetScope.hasEnabledRules(scopePolicy)) return;
+        if (assetScope != null && assetScope.hasEnabledRules(policy)) return;
 
         Set<String> allowedCategories = new LinkedHashSet<>();
-        JsonNode categories = scopePolicy.path("categories");
+        JsonNode categories = policy.path("categories");
         if (categories.isArray()) {
             categories.forEach(category -> {
                 if (category.isTextual() && !category.asText().isBlank()) {

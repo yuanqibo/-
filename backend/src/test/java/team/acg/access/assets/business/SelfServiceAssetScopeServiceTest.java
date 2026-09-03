@@ -183,20 +183,22 @@ class SelfServiceAssetScopeServiceTest {
     }
 
     @Test
-    void borrowUsesTheConfiguredReceiveAssetScope() throws Exception {
+    void receiveAndBorrowKeepIndependentAssetScopes() throws Exception {
         var settings = mapper.readTree("""
-            {"receiveAsset":{"enabled":true,"categories":["显示器"],"scopeRules":[
+            {"receiveAsset":{"enabled":true,"scopeRules":[
               {"audienceType":"all","assetSelectorType":"assetIds","assetValues":["A-1"]}
-            ]},"borrowAsset":{"enabled":true,"categories":["旧分类"],"scopeRules":[
+            ]},"borrowAsset":{"enabled":true,"scopeRules":[
               {"audienceType":"all","assetSelectorType":"assetIds","assetValues":["A-2"]}
             ]}}
             """);
         var assets = List.of(
-            mapper.readTree("{\"id\":\"A-1\",\"category\":\"显示器\",\"status\":\"空闲\"}"),
-            mapper.readTree("{\"id\":\"A-2\",\"category\":\"旧分类\",\"status\":\"空闲\"}"));
+            mapper.readTree("{\"id\":\"A-1\",\"status\":\"空闲\"}"),
+            mapper.readTree("{\"id\":\"A-2\",\"status\":\"空闲\"}"));
 
-        assertThat(service.filterAvailable(assets, salesEmployee, settings, "borrowAsset"))
+        assertThat(service.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
             .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+        assertThat(service.filterAvailable(assets, salesEmployee, settings, "borrowAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-2");
     }
 
     @Test

@@ -201,7 +201,7 @@ const definitions = [
   { key: 'handoverAsset', title: '自助资产交接', description: '员工可自行交接名下资产。' },
   { key: 'deviceRequest', title: '办公设备申领', description: '系统内没有满足条件的设备时发起申领。' }
 ]
-const scopeDefinitions = [{ key: 'receiveAsset', title: '自助资产领用与借用' }] as const
+const scopeDefinitions = computed(() => definitions.filter((item) => item.categories))
 
 const signPages: SignPage[] = [
   { key: 'assetReceive', title: '资产领用', items: [
@@ -238,12 +238,6 @@ const ensureScopeRules = (key: string): SelfServiceScopeRule[] => {
   const item = ensureItem(key)
   if (!Array.isArray(item.scopeRules)) item.scopeRules = []
   return item.scopeRules
-}
-const synchronizeBorrowScope = (): void => {
-  const receive = ensureItem('receiveAsset')
-  const borrow = ensureItem('borrowAsset')
-  borrow.categories = structuredClone(receive.categories || [])
-  borrow.scopeRules = structuredClone(receive.scopeRules || [])
 }
 const scopeCategoryHint = (key: string): { tone: 'success' | 'info' | 'warning'; text: string } => {
   const item = ensureItem(key)
@@ -495,7 +489,6 @@ const sync = (): void => {
 const submit = async (): Promise<void> => {
   if (saving.value) return
   saving.value = true
-  synchronizeBorrowScope()
   const submitted = structuredClone(toRaw(form))
   try {
     await saveSelfService(submitted)
@@ -557,7 +550,7 @@ onActivated(() => {
             <div class="self-service-config-rows">
               <div class="self-service-config-row compact"><label>启用</label><el-switch v-model="ensureItem(definition.key).enabled" :disabled="!canUpdate" /></div>
               <div v-if="['receiveAsset', 'borrowAsset', 'handoverAsset'].includes(definition.key)" class="self-service-config-row compact"><label>需要管理员审批</label><el-switch v-model="ensureItem(definition.key).approvalRequired" :disabled="!canUpdate" /></div>
-              <div v-if="definition.key === 'receiveAsset'" class="self-service-config-row category-row"><label>自助申请资产类别</label><el-tree-select :ref="bindTreeSelectRef(treeSelectKey('main-category', definition.key))" v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择父类或子类" :disabled="!canUpdate" @change="normalizeCategorySelection(definition.key); keepTreeSelectOpen(treeSelectKey('main-category', definition.key))" /></div>
+              <div v-if="definition.categories" class="self-service-config-row category-row"><label>自助申请资产类别</label><el-tree-select :ref="bindTreeSelectRef(treeSelectKey('main-category', definition.key))" v-model="ensureItem(definition.key).categories" class="self-service-category-select" :data="categoryTreeOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="3" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="展开分类并选择父类或子类" :disabled="!canUpdate" @change="normalizeCategorySelection(definition.key); keepTreeSelectOpen(treeSelectKey('main-category', definition.key))" /></div>
               <div v-if="definition.key === 'deviceRequest'" class="self-service-config-row compact"><label>允许员工添加设备</label><el-switch v-model="ensureItem(definition.key).allowEmployeeAddDevice" :disabled="!canUpdate" /></div>
               <div class="self-service-config-row compact"><label>备注必填</label><el-switch v-model="ensureItem(definition.key).remarkRequired" :disabled="!canUpdate" /></div>
               <div class="self-service-config-row textarea-row"><label>备注提示语</label><div class="self-service-textarea-wrap"><textarea v-model="ensureItem(definition.key).remarkPrompt" maxlength="300" rows="3" placeholder="请输入提示语" :disabled="!canUpdate"></textarea><div class="self-service-char-count">{{ ensureItem(definition.key).remarkPrompt.length }} / 300</div></div></div>
@@ -568,7 +561,7 @@ onActivated(() => {
       </form>
     </section>
     <section v-else-if="activeSection === 'scope'" class="panel self-service-scope-panel">
-      <div class="self-service-scope-page-header"><div><h2>资产范围配置</h2><p>领用和借用共用资产池及适用人员。员工只能看到规则匹配的空闲资产，多条规则按并集生效。</p></div><div class="self-service-scope-page-actions"><span v-if="hasUnsavedChanges" class="self-service-unsaved-hint">有未保存修改</span><span v-else class="self-service-saved-hint">已保存</span><button v-if="canUpdate" class="btn primary" type="button" :disabled="saving" @click="submit">{{ saving ? '保存中...' : '保存配置' }}</button></div></div>
+      <div class="self-service-scope-page-header"><div><h2>资产范围配置</h2><p>为领用和借用分别配置资产池及适用人员。员工只能看到规则匹配的空闲资产，多条规则按并集生效。</p></div><div class="self-service-scope-page-actions"><span v-if="hasUnsavedChanges" class="self-service-unsaved-hint">有未保存修改</span><span v-else class="self-service-saved-hint">已保存</span><button v-if="canUpdate" class="btn primary" type="button" :disabled="saving" @click="submit">{{ saving ? '保存中...' : '保存配置' }}</button></div></div>
       <div class="self-service-scope-page-list">
         <section v-for="definition in scopeDefinitions" :key="definition.key" class="self-service-scope-page-block">
           <div class="self-service-scope-page-title"><h3>{{ definition.title }}</h3><button v-if="canUpdate" class="link" type="button" @click="addScopeRule(definition.key)">＋ 添加范围规则</button></div>
