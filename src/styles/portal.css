@@ -7715,8 +7715,9 @@ button.asset-code-rule-field-name {
 .self-service-scope-page-empty { padding: 18px 0 4px; color: #98a2b3; font-size: 13px; }
 .self-service-scope-page-rule { display: grid; gap: 8px; padding: 12px 0 2px; border-bottom: 1px dashed #edf2f7; }
 .self-service-scope-page-rule:last-child { border-bottom: 0; }
-.self-service-scope-page-rule-row { display: grid; grid-template-columns: 48px 110px minmax(160px, 1fr) auto; gap: 8px; align-items: center; color: #667085; font-size: 13px; }
-.self-service-scope-page-rule-row:first-child { grid-template-columns: 40px 70px 136px minmax(160px, 1fr); }
+.self-service-scope-page-rule-row { display: grid; grid-template-columns: 60px 140px minmax(220px, 1fr) auto; gap: 8px; align-items: center; color: #667085; font-size: 13px; }
+.self-service-scope-page-rule-row:first-child { grid-template-columns: 60px 140px minmax(220px, 1fr); }
+.self-service-scope-page-rule-row > span { white-space: nowrap; }
 .self-service-scope-page-default > .el-select,
 .self-service-scope-page-rule-row > .el-select,
 .self-service-scope-page-rule-row > .el-tree-select,
@@ -7731,14 +7732,13 @@ button.asset-code-rule-field-name {
   min-width: 0;
 }
 .self-service-asset-pool-trigger {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  position: relative;
+  display: block;
   min-height: 34px;
   overflow: hidden;
   border: 1px solid #d0d5dd;
   border-radius: 4px;
-  padding: 3px 10px;
+  padding: 3px 34px 3px 10px;
   color: #344054;
   background: #ffffff;
   cursor: pointer;
@@ -7755,26 +7755,54 @@ button.asset-code-rule-field-name {
   cursor: not-allowed;
   pointer-events: none;
 }
+.self-service-asset-pool-values {
+  display: flex;
+  align-content: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 54px;
+  padding-right: 28px;
+  overflow: hidden;
+}
 .self-service-asset-pool-trigger .el-tag {
   flex: 0 1 auto;
   max-width: calc(100% - 24px);
 }
 .self-service-asset-pool-placeholder {
-  flex: 1 1 auto;
+  display: block;
+  min-height: 26px;
+  line-height: 26px;
   overflow: hidden;
   color: #98a2b3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .self-service-asset-pool-caret {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 50%;
+  right: 13px;
   width: 8px;
   height: 8px;
-  margin-left: auto;
   border-right: 1px solid #98a2b3;
   border-bottom: 1px solid #98a2b3;
-  transform: rotate(45deg) translateY(-2px);
+  transform: translateY(-60%) rotate(45deg);
 }
+.self-service-asset-pool-more {
+  position: absolute;
+  right: 30px;
+  bottom: 5px;
+  z-index: 1;
+  border: 0;
+  padding: 0 4px;
+  color: #667085;
+  background: #ffffff;
+  font-size: 16px;
+  line-height: 24px;
+  cursor: pointer;
+}
+.self-service-asset-pool-more:hover,
+.self-service-asset-pool-more:focus-visible { color: #344054; outline: none; }
 .self-service-asset-pool-popper {
   max-width: min(500px, calc(100vw - 24px));
   padding: 6px;

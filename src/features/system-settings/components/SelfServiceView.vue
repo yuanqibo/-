@@ -66,6 +66,9 @@ const treeSelectRefBindings = new Map<string, (instance: unknown) => void>()
 const scopeCategoryPickerElements = new Map<string, HTMLElement>()
 const scopeCategoryPickerRefBindings = new Map<string, (element: unknown) => void>()
 const scopeCategoryOverflow = reactive<Record<string, boolean>>({})
+const assetPoolPickerElements = new Map<string, HTMLElement>()
+const assetPoolPickerRefBindings = new Map<string, (element: unknown) => void>()
+const assetPoolOverflow = reactive<Record<string, boolean>>({})
 const assetPoolPickers = reactive<Record<string, boolean>>({})
 const assetPoolTreeInstances = new Map<string, SelfServiceAssetTreeInstance>()
 const assetPoolTreeCache = new Map<string, { signature: string; options: SelfServiceAssetTreeOption[] }>()
@@ -197,6 +200,30 @@ const openTreeSelectMenu = (key: string): void => {
   select.focus?.()
   select.toggleMenu?.()
 }
+const setAssetPoolPickerRef = (key: string, element: unknown): void => {
+  if (element instanceof HTMLElement) assetPoolPickerElements.set(key, element)
+  else assetPoolPickerElements.delete(key)
+}
+const bindAssetPoolPickerRef = (key: string): ((element: unknown) => void) => {
+  const existing = assetPoolPickerRefBindings.get(key)
+  if (existing) return existing
+  const binding = (element: unknown): void => setAssetPoolPickerRef(key, element)
+  assetPoolPickerRefBindings.set(key, binding)
+  return binding
+}
+const refreshAssetPoolOverflow = (key: string): void => {
+  void nextTick(() => {
+    const values = assetPoolPickerElements.get(key)?.querySelector<HTMLElement>('.self-service-asset-pool-values')
+    assetPoolOverflow[key] = Boolean(values && values.scrollHeight > values.clientHeight + 1)
+  })
+}
+const refreshAllAssetPoolOverflows = (): void => {
+  scopeDefinitions.value.forEach((definition) => {
+    ensureScopeRules(definition.key).forEach((_, index) => refreshAssetPoolOverflow(treeSelectKey('asset', definition.key, index)))
+  })
+}
+const assetPoolHasOverflow = (key: string): boolean => Boolean(assetPoolOverflow[key])
+const openAssetPoolPicker = (key: string): void => { assetPoolPickers[key] = true }
 const setAssetPoolTreeRef = (key: string, instance: unknown): void => {
   if (instance && typeof instance === 'object') assetPoolTreeInstances.set(key, instance as SelfServiceAssetTreeInstance)
   else assetPoolTreeInstances.delete(key)
@@ -305,6 +332,7 @@ const addScopeRule = (key: string): void => {
   const rule: SelfServiceScopeRule = { enabled: true, audienceType: 'all', audienceValues: [], assetSelectorType: 'assetIds', assetValues: [], assetValuesMode: 'explicit' }
   ensureScopeRules(key).push(rule)
   selectAllScopeRuleAssets(key, rule)
+  refreshAssetPoolOverflow(treeSelectKey('asset', key, ensureScopeRules(key).length - 1))
 }
 const removeScopeRule = (key: string, index: number): void => { ensureScopeRules(key).splice(index, 1) }
 const scopeCategories = (key: string): string[] => (ensureItem(key).categories || []).map((value) => value.trim()).filter(Boolean)
@@ -425,6 +453,8 @@ const handleScopeAssetTreeChange = (key: string, rule: SelfServiceScopeRule, val
     const normalized = String(item || '').trim()
     return availableIds.has(normalized) ? [normalized] : []
   }))]
+  const ruleIndex = ensureScopeRules(key).indexOf(rule)
+  if (ruleIndex >= 0) refreshAssetPoolOverflow(treeSelectKey('asset', key, ruleIndex))
 }
 const handleScopeAssetTreeCheck = (key: string, rule: SelfServiceScopeRule, checkedKeys: unknown): void => {
   handleScopeAssetTreeChange(key, rule, checkedKeys)
@@ -436,6 +466,7 @@ const createScopeAssetTreeCheckHandler = (key: string, rule: SelfServiceScopeRul
 const removeAssetPoolCategoryFromPicker = (definitionKey: string, rule: SelfServiceScopeRule, categoryKey: string, pickerKey: string): void => {
   removeAssetPoolCategory(definitionKey, rule, categoryKey)
   assetPoolTreeInstances.get(pickerKey)?.setCheckedKeys?.(rule.assetValues || [])
+  refreshAssetPoolOverflow(pickerKey)
 }
 const scopeAssetPlaceholder = (key: string, _rule?: SelfServiceScopeRule): string => scopeCategories(key).length
   ? '勾选父分类默认开放全部资产，可取消子分类或单个编码'
@@ -445,6 +476,7 @@ const handleScopeCategoriesChange = (key: string): void => {
   void nextTick(() => {
     ensureScopeRules(key).forEach((rule, index) => {
       assetPoolTreeInstances.get(treeSelectKey('asset', key, index))?.setCheckedKeys?.(rule.assetValues || [])
+      refreshAssetPoolOverflow(treeSelectKey('asset', key, index))
     })
     refreshScopeCategoryOverflow(treeSelectKey('scope-category', key))
   })
@@ -465,6 +497,8 @@ const changeScopeSelectorType = (key: string, rule: SelfServiceScopeRule, value:
   rule.assetValues = []
   rule.assetValuesMode = nextType === 'assetIds' ? 'explicit' : undefined
   if (nextType === 'assetIds') selectAllScopeRuleAssets(key, rule)
+  const ruleIndex = ensureScopeRules(key).indexOf(rule)
+  if (ruleIndex >= 0) refreshAssetPoolOverflow(treeSelectKey('asset', key, ruleIndex))
 }
 const assetOptionLabel = (item: AssetRecord): string => `${displayAssetCode(item)} · ${item.name}`
 const signDefinitions = computed(() => signPages.flatMap((page) => page.items))
@@ -555,19 +589,24 @@ const loadPageData = async (): Promise<void> => {
   sync()
   pageInitialized.value = true
   refreshAllScopeCategoryOverflows()
+  refreshAllAssetPoolOverflows()
 }
 onMounted(() => {
   window.addEventListener('resize', refreshAllScopeCategoryOverflows)
+  window.addEventListener('resize', refreshAllAssetPoolOverflows)
   void loadPageData()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', refreshAllScopeCategoryOverflows)
+  window.removeEventListener('resize', refreshAllAssetPoolOverflows)
   treeSelectReopenTimers.forEach((timer) => clearTimeout(timer))
   treeSelectReopenTimers.clear()
   treeSelectInstances.clear()
   treeSelectRefBindings.clear()
   scopeCategoryPickerElements.clear()
   scopeCategoryPickerRefBindings.clear()
+  assetPoolPickerElements.clear()
+  assetPoolPickerRefBindings.clear()
   assetPoolTreeInstances.clear()
 })
 onActivated(() => {
@@ -612,11 +651,12 @@ onActivated(() => {
               <el-select v-model="rule.assetSelectorType" :disabled="!canUpdate" class="self-service-scope-select" @change="changeScopeSelectorType(definition.key, rule, $event)"><el-option v-for="item in selectorOptions" :key="item.value" :label="item.label" :value="item.value" /></el-select>
               <el-popover v-if="rule.assetSelectorType === 'assetIds'" :visible="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" trigger="manual" placement="bottom-start" :width="500" popper-class="self-service-asset-pool-popper">
                 <template #reference>
-                  <div class="self-service-scope-asset-select self-service-asset-pool-trigger" :class="{ disabled: !canUpdate || !scopeCategories(definition.key).length }" role="button" tabindex="0" :aria-expanded="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" @click="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.enter.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.space.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))">
-                    <template v-if="assetPoolTagGroups(definition.key, rule).length">
+                  <div :ref="bindAssetPoolPickerRef(treeSelectKey('asset', definition.key, index))" class="self-service-scope-asset-select self-service-asset-pool-trigger" :class="{ disabled: !canUpdate || !scopeCategories(definition.key).length }" role="button" tabindex="0" :aria-expanded="assetPoolPickerVisible(treeSelectKey('asset', definition.key, index))" @click="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.enter.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))" @keydown.space.prevent="toggleAssetPoolPicker(treeSelectKey('asset', definition.key, index))">
+                    <div v-if="assetPoolTagGroups(definition.key, rule).length" class="self-service-asset-pool-values">
                       <el-tag v-for="tag in assetPoolTagGroups(definition.key, rule)" :key="tag.value" :closable="canUpdate" disable-transitions @close="removeAssetPoolCategoryFromPicker(definition.key, rule, tag.value, treeSelectKey('asset', definition.key, index))">{{ tag.label }}</el-tag>
-                    </template>
+                    </div>
                     <span v-else class="self-service-asset-pool-placeholder">{{ assetOptionsError || scopeAssetPlaceholder(definition.key, rule) }}</span>
+                    <button v-if="assetPoolHasOverflow(treeSelectKey('asset', definition.key, index))" class="self-service-asset-pool-more" type="button" aria-label="查看完整资产池" @mousedown.prevent @click.stop="openAssetPoolPicker(treeSelectKey('asset', definition.key, index))">...</button>
                     <span class="self-service-asset-pool-caret" aria-hidden="true"></span>
                   </div>
                 </template>
