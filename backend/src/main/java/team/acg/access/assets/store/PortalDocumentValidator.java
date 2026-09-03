@@ -117,12 +117,8 @@ public class PortalDocumentValidator {
                 if (!Set.of("inherit", "explicit").contains(assetValuesMode)) {
                     throw new IllegalArgumentException("Invalid self-service asset values mode");
                 }
-                boolean inheritedCategoryPool = "assetIds".equals(selectorType)
-                    && hasTextValue(policy.get("categories"));
-                boolean explicitEmptySelection = "assetIds".equals(selectorType)
-                    && "explicit".equals(assetValuesMode);
                 if (!rule.path("assetValues").isArray()
-                    || rule.path("assetValues").isEmpty() && !inheritedCategoryPool && !explicitEmptySelection) {
+                    || rule.path("assetValues").isEmpty() && !"assetIds".equals(selectorType)) {
                     throw new IllegalArgumentException("Self-service asset scope must select at least one asset value");
                 }
                 if (!"all".equals(audienceType)
@@ -142,14 +138,6 @@ public class PortalDocumentValidator {
                 throw new IllegalArgumentException("Invalid self-service scope value");
             }
         }
-    }
-
-    private boolean hasTextValue(JsonNode values) {
-        if (values == null || !values.isArray()) return false;
-        for (JsonNode value : values) {
-            if (value.isTextual() && !value.asText().trim().isEmpty()) return true;
-        }
-        return false;
     }
 
     private void validateVersion(JsonNode value) {

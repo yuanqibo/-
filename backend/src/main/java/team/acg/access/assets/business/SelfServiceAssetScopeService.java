@@ -99,7 +99,10 @@ public class SelfServiceAssetScopeService {
                                                    String settingKey) {
         if (!AVAILABLE_SETTING_KEYS.contains(settingKey)) return asset -> false;
         if (policy == null || !policy.isObject() || !policy.path("enabled").asBoolean(false)) return asset -> false;
-        Set<String> categories = expandedCategories(values(policy.get("categories")));
+        Set<String> configuredCategories = values(policy.get("categories"));
+        Set<String> categories = enabledRules(policy).isEmpty()
+            ? configuredCategories
+            : expandedCategories(configuredCategories);
         List<JsonNode> rules = enabledRules(policy);
         if (!rules.isEmpty()) {
             List<PreparedRule> preparedRules = rules.stream()
@@ -109,7 +112,7 @@ public class SelfServiceAssetScopeService {
             // The category pool is the common asset boundary; audience rules further
             // narrow it by department and the selected asset id/location.
             return asset -> (categories.isEmpty() || categories.contains(asset.path("category").asText("")))
-                && preparedRules.stream().anyMatch(rule -> matchesRule(asset, identity, rule, !categories.isEmpty()));
+                && preparedRules.stream().anyMatch(rule -> matchesRule(asset, identity, rule));
         }
         // Backwards compatibility: existing installations only configured categories.
         return asset -> !categories.isEmpty() && categories.contains(asset.path("category").asText(""));
@@ -125,8 +128,7 @@ public class SelfServiceAssetScopeService {
         return enabled;
     }
 
-    private boolean matchesRule(JsonNode asset, RequestIdentityService.Identity identity, PreparedRule prepared,
-                                boolean hasCategoryPool) {
+    private boolean matchesRule(JsonNode asset, RequestIdentityService.Identity identity, PreparedRule prepared) {
         JsonNode rule = prepared.rule();
         String audienceType = rule.path("audienceType").asText("all").trim().toLowerCase(Locale.ROOT);
         if (!AUDIENCE_TYPES.contains(audienceType) || !matchesAudience(identity, audienceType, values(rule.get("audienceValues")))) {
@@ -135,14 +137,9 @@ public class SelfServiceAssetScopeService {
         String selectorType = rule.path("assetSelectorType").asText("assetIds").trim();
         Set<String> selectorValues = prepared.assetValues();
         if (!ASSET_SELECTOR_TYPES.contains(selectorType)) return false;
-        // An empty asset-id selection inherits the upper category pool unless
-        // the administrator explicitly entered the asset picker and saved an
-        // explicit empty selection.
-        if (selectorValues.isEmpty()) {
-            return "assetIds".equals(selectorType)
-                && !"explicit".equals(rule.path("assetValuesMode").asText("inherit").trim())
-                && hasCategoryPool;
-        }
+        // Asset-id rules are a whitelist. An empty pool deliberately exposes
+        // nothing, even when an upper category boundary is configured.
+        if (selectorValues.isEmpty()) return false;
         return switch (selectorType) {
             case "assetIds" -> selectorValues.contains(asset.path("id").asText(""))
                 || selectorValues.contains(asset.path("assetCode").asText(""));
