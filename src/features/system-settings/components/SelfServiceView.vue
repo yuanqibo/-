@@ -389,12 +389,10 @@ const removeAssetPoolCategory = (key: string, rule: SelfServiceScopeRule, catego
 }
 const handleScopeAssetTreeChange = (key: string, rule: SelfServiceScopeRule, value: unknown): void => {
   const availableIds = new Set(assetOptionsForScope(key).flatMap((asset) => [asset.id, displayAssetCode(asset)]))
-  const categoryLeaves = assetPoolCategoryLeaves(key)
   rule.assetValuesMode = 'explicit'
   rule.assetValues = [...new Set((Array.isArray(value) ? value : []).flatMap((item) => {
     const normalized = String(item || '').trim()
-    const leaves = categoryLeaves.get(normalized)
-    return leaves ? leaves.filter((leaf) => availableIds.has(leaf)) : availableIds.has(normalized) ? [normalized] : []
+    return availableIds.has(normalized) ? [normalized] : []
   }))]
 }
 const handleScopeAssetTreeCheck = (key: string, rule: SelfServiceScopeRule, checkedKeys: unknown): void => {
