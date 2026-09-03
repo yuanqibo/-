@@ -19,6 +19,7 @@ rsync -az --delete \
   --exclude '.git/' \
   --exclude 'data/' \
   --exclude 'node_modules/' \
+  --exclude '.tools/' \
   --exclude 'backend/target/' \
   --exclude '*.log' \
   --exclude '*.pid' \
