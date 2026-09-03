@@ -17,6 +17,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 rsync -az --delete \
   --exclude '.DS_Store' \
   --exclude '.git/' \
+  --exclude 'backups/' \
   --exclude 'data/' \
   --exclude 'node_modules/' \
   --exclude '.tools/' \
