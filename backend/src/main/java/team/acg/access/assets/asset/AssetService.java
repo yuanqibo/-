@@ -208,7 +208,7 @@ public class AssetService {
             "", request.path("department").asText(""), request.path("company").asText(""), departmentIds,
             request.path("applicantRoleCode").asText(""), Set.of("asset:request:create"));
         JsonNode settings = selfServiceAssetScope.loadSettings();
-        JsonNode policy = settings == null ? null : settings.path(settingKey);
+        JsonNode policy = selfServiceAssetScope.scopePolicy(settings, settingKey);
         Map<String, JsonNode> assets = repository.findAll().stream().collect(Collectors.toMap(
             asset -> asset.path("id").asText(), asset -> asset));
         for (String assetId : assetIds) {

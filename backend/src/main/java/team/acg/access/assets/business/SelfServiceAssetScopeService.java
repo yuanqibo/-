@@ -1,6 +1,8 @@
 package team.acg.access.assets.business;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.store.AppStoreRepository;
@@ -59,7 +61,7 @@ public class SelfServiceAssetScopeService {
                                           JsonNode settings, String settingKey) {
         if (assets == null || assets.isEmpty()) return List.of();
         java.util.Map<String, Boolean> domesticByLocation = domesticLocationCache(assets);
-        JsonNode policy = settings == null ? null : settings.path(settingKey);
+        JsonNode policy = scopePolicy(settings, settingKey);
         Predicate<JsonNode> predicate = availablePredicate(identity, policy, settingKey);
         return assets.stream().filter(asset -> "空闲".equals(asset.path("status").asText()))
             .filter(asset -> domesticByLocation.getOrDefault(asset.path("location").asText(""), true))
@@ -93,6 +95,32 @@ public class SelfServiceAssetScopeService {
 
     public boolean hasEnabledRules(JsonNode policy) {
         return !enabledRules(policy).isEmpty();
+    }
+
+    /**
+     * Asset scope is configured once for both employee receive and borrow.
+     * Borrow retains its own enablement and approval settings, while category
+     * and asset-pool selection always follow receive.
+     */
+    public JsonNode scopePolicy(JsonNode settings, String settingKey) {
+        if (settings == null || !settings.isObject()) return null;
+        JsonNode requested = settings.path(settingKey);
+        if (!"borrowAsset".equals(settingKey)) return requested;
+        JsonNode receive = settings.path("receiveAsset");
+        if (!receive.isObject()) return requested;
+
+        ObjectNode effective = requested.isObject()
+            ? ((ObjectNode) requested).deepCopy()
+            : JsonNodeFactory.instance.objectNode();
+        copyScopeField(receive, effective, "categories");
+        copyScopeField(receive, effective, "scopeRules");
+        return effective;
+    }
+
+    private void copyScopeField(JsonNode source, ObjectNode target, String field) {
+        JsonNode value = source.get(field);
+        if (value == null) target.remove(field);
+        else target.set(field, value);
     }
 
     private Predicate<JsonNode> availablePredicate(RequestIdentityService.Identity identity, JsonNode policy,

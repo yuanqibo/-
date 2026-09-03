@@ -183,6 +183,23 @@ class SelfServiceAssetScopeServiceTest {
     }
 
     @Test
+    void borrowUsesTheConfiguredReceiveAssetScope() throws Exception {
+        var settings = mapper.readTree("""
+            {"receiveAsset":{"enabled":true,"categories":["显示器"],"scopeRules":[
+              {"audienceType":"all","assetSelectorType":"assetIds","assetValues":["A-1"]}
+            ]},"borrowAsset":{"enabled":true,"categories":["旧分类"],"scopeRules":[
+              {"audienceType":"all","assetSelectorType":"assetIds","assetValues":["A-2"]}
+            ]}}
+            """);
+        var assets = List.of(
+            mapper.readTree("{\"id\":\"A-1\",\"category\":\"显示器\",\"status\":\"空闲\"}"),
+            mapper.readTree("{\"id\":\"A-2\",\"category\":\"旧分类\",\"status\":\"空闲\"}"));
+
+        assertThat(service.filterAvailable(assets, salesEmployee, settings, "borrowAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+    }
+
+    @Test
     void excludesOverseasIdleAssetsWhenCatalogMarksTheLocationAsForeign() throws Exception {
         var catalog = mock(PortalReferenceCatalog.class);
         var scopedService = new SelfServiceAssetScopeService(mock(AppStoreRepository.class), catalog);
