@@ -191,7 +191,7 @@ watch(historyOpen, (open) => {
 </script>
 
 <template>
-  <div class="system-content">
+  <div class="system-content system-full-page">
     <section class="panel">
       <div class="panel-header">
         <div>

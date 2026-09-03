@@ -2015,8 +2015,9 @@ test.describe('登录后门户质量回归', () => {
       ['/assets/settings/label-templates', '.asset-label-template-page'],
       ['/requests', '.approvals-view'],
       ['/system/employees', '.employee-directory-feature'],
-      ['/system/integrations', '.standard-system-content > .system-content'],
-      ['/system/forms', '.standard-system-content > .system-content']
+      ['/system/self-service', '.standard-system-content > .system-full-page'],
+      ['/system/integrations', '.standard-system-content > .system-full-page'],
+      ['/system/forms', '.standard-system-content > .system-full-page']
     ] as const) {
       await page.goto(path)
       const workspace = page.locator(selector).first()

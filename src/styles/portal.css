@@ -7261,6 +7261,12 @@ button.asset-code-rule-field-name {
   overflow: hidden;
 }
 
+.standard-system-content > .system-full-page {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+}
+
 .self-service-panel {
   min-height: 0;
   height: 100%;

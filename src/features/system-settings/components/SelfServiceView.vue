@@ -615,7 +615,7 @@ onActivated(() => {
 </script>
 
 <template>
-  <div class="system-content self-service-management self-service-vue-view">
+  <div class="system-content system-full-page self-service-management self-service-vue-view">
     <aside class="self-service-panel"><div class="self-service-heading"><h2>自助管理</h2></div><div class="self-service-rule" aria-hidden="true"></div><div class="self-service-list"><button class="self-service-item" :class="{ active: activeSection === 'main' }" type="button" @click="openMainSection"><span>员工自助管理</span></button><button class="self-service-item" :class="{ active: activeSection === 'scope' }" type="button" @click="openScopeSection"><span>资产范围配置</span><small>资产池与适用人员</small></button><div class="self-service-group" :class="{ open: signExpanded }"><button class="self-service-item self-service-parent" :class="{ active: activeSection === 'sign' }" type="button" :aria-expanded="signExpanded" @click="toggleSignSection"><span>签字设置</span><span class="self-service-caret" aria-hidden="true"></span></button><div class="self-service-children"><button v-for="page in signPages" :key="page.key" class="self-service-child" :class="{ active: activeSignPage === page.key }" type="button" @click="openSignPage(page.key)">{{ page.title }}</button></div></div></div></aside>
     <el-skeleton v-if="state.loading" :rows="8" animated />
     <section v-else-if="activeSection === 'main'" class="panel self-service-config-panel">
