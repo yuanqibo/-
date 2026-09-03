@@ -383,7 +383,7 @@ const removeAssetPoolCategoryFromPicker = (definitionKey: string, rule: SelfServ
   assetPoolTreeInstances.get(pickerKey)?.setCheckedKeys?.(rule.assetValues || [])
 }
 const scopeAssetPlaceholder = (key: string, _rule?: SelfServiceScopeRule): string => scopeCategories(key).length
-  ? '展开叶子分类并勾选要开放的资产编码（留空不开放）'
+  ? '勾选父分类默认开放全部资产，可取消子分类或单个编码'
   : '请先选择上方资产分类'
 const handleScopeCategoriesChange = (key: string): void => {
   const availableAssets = assetOptionsForScope(key)
