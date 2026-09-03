@@ -386,9 +386,19 @@ const scopeAssetPlaceholder = (key: string, _rule?: SelfServiceScopeRule): strin
   ? '展开叶子分类并勾选要开放的资产编码（留空不开放）'
   : '请先选择上方资产分类'
 const handleScopeCategoriesChange = (key: string): void => {
-  const availableIds = new Set(assetOptionsForScope(key).flatMap((asset) => [asset.id, displayAssetCode(asset)]))
+  const availableAssets = assetOptionsForScope(key)
+  const availableIds = new Set(availableAssets.flatMap((asset) => [asset.id, displayAssetCode(asset)]))
   ensureScopeRules(key).forEach((rule) => {
-    if (rule.assetSelectorType === 'assetIds') rule.assetValues = rule.assetValues.filter((assetId) => availableIds.has(assetId))
+    if (rule.assetSelectorType !== 'assetIds') return
+    // Selecting a category is the bulk action: initialize an empty pool with
+    // every idle asset in that category. Subsequent tree changes preserve the
+    // explicit whitelist and only remove assets that leave the category scope.
+    if (!rule.assetValues.length && availableAssets.length) {
+      rule.assetValues = availableAssets.map((asset) => asset.id)
+      rule.assetValuesMode = 'explicit'
+      return
+    }
+    rule.assetValues = rule.assetValues.filter((assetId) => availableIds.has(assetId))
   })
 }
 const csv = (value: string): string[] => [...new Set(value.split(/[,，、\n]/).map((item) => item.trim()).filter(Boolean))]
