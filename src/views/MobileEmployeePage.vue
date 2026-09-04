@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Box, Camera, ChatLineRound, DocumentAdd, Files, FullScreen, House, Memo, Search, Tickets, User } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { usePortalSession } from '../core/auth/portal-session'
@@ -18,11 +18,8 @@ const { state, assets, loadAssets } = useAssets()
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
 const activeTab = ref<MobileTab>('home')
 const assetPageOpen = ref(false)
-const query = ref('')
 const assetQuery = ref('')
 const assetStatusFilter = ref<AssetStatusFilter>('all')
-const scanOpen = ref(false)
-const scanInput = ref<HTMLInputElement>()
 const scanBusy = ref(false)
 const detail = ref<AssetRecord | null>(null)
 const requestOpen = ref(false)
@@ -57,7 +54,6 @@ const myRequests = computed(() => approvalRows.value.filter((item) => {
 }))
 const pendingStatuses = new Set(['审批中', '待审批', '待执行'])
 const pendingRequests = computed(() => myRequests.value.filter((item) => pendingStatuses.has(String(item.status || ''))))
-const searchableAssets = computed(() => myAssets.value.filter((asset) => matchesAsset(asset, query.value)))
 const statusText = (asset: AssetRecord): string => displayAssetStatus(asset).trim()
 const statusMatches = (asset: AssetRecord, filter: AssetStatusFilter): boolean => {
   if (filter === 'all') return true
@@ -86,34 +82,22 @@ const openScanner = async (): Promise<void> => {
   try {
     const value = await scanWithFeishu()
     if (value) {
-      query.value = value
-      lookup()
+      assetQuery.value = value
+      const asset = myAssets.value.find((item) => matchesAsset(item, value))
+      if (asset) detail.value = asset
+      else ElMessage.warning('未找到匹配的资产，请检查编码')
     } else {
       ElMessage.info('飞书没有返回扫码内容')
     }
   } catch (error) {
     if (error instanceof FeishuScanUnavailableError) {
-      scanOpen.value = true
-      await nextTick()
-      scanInput.value?.focus()
+      ElMessage.warning('请在飞书客户端中使用扫一扫')
     } else {
       ElMessage.info('扫码已取消')
     }
   } finally {
     scanBusy.value = false
   }
-}
-const closeScanner = (): void => { scanOpen.value = false; query.value = '' }
-const lookup = (): void => {
-  const value = extractScannedAssetCode(query.value)
-  if (!value) return
-  const exact = searchableAssets.value.find((asset) => matchesAsset(asset, value))
-  if (exact) {
-    detail.value = exact
-    closeScanner()
-    return
-  }
-  if (!searchableAssets.value.length) ElMessage.warning('未找到匹配的资产，请检查编码')
 }
 const showAssets = (filter: AssetStatusFilter = 'all'): void => {
   assetStatusFilter.value = filter
@@ -140,7 +124,7 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
     <span>{{ errorMessage ? '请返回桌面端重新登录' : '认证完成后将进入移动资产工作台' }}</span>
   </main>
   <main v-else class="mobile-app">
-    <header class="mobile-header">
+    <header v-if="!assetPageOpen" class="mobile-header">
       <div>
         <span class="mobile-eyebrow">资产管理</span>
         <h1>{{ assetPageOpen ? '我的资产' : activeTab === 'workspace' ? '工作台' : activeTab === 'messages' ? '消息' : activeTab === 'profile' ? '我的' : `你好，${user?.name || '同事'}` }}</h1>
@@ -190,10 +174,6 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
       <button type="button" :class="{ active: activeTab === 'profile' }" @click="activeTab = 'profile'"><el-icon><User /></el-icon><span>我的</span></button>
     </nav>
 
-    <div v-if="scanOpen" class="mobile-sheet-backdrop" @click.self="closeScanner">
-      <section class="mobile-sheet mobile-scan-sheet" role="dialog" aria-modal="true" aria-label="查找资产"><div class="mobile-sheet-head"><h2>资产编码查询</h2><button type="button" aria-label="关闭" @click="closeScanner">×</button></div><p>请在飞书客户端点击“飞书扫码查资产”直接扫描标签；当前环境也可以手工输入资产编码。</p><div class="mobile-scan-input"><el-icon><Search /></el-icon><input ref="scanInput" v-model="query" inputmode="text" autocomplete="off" placeholder="资产编码 / 序列号" @keyup.enter="lookup"><button type="button" @click="lookup">查找</button></div><div v-if="query && searchableAssets.length" class="mobile-scan-results"><button v-for="asset in searchableAssets.slice(0, 5)" :key="asset.id" type="button" @click="detail = asset; closeScanner()"><strong>{{ displayAssetCode(asset) }}</strong><span>{{ asset.name }}</span></button></div></section>
-    </div>
-
     <div v-if="detail" class="mobile-sheet-backdrop" @click.self="detail = null"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><div class="mobile-sheet-head"><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="detail = null">×</button></div><div class="mobile-detail-code">{{ displayAssetCode(detail) }}<span class="mobile-status" :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl class="mobile-detail-grid"><div><dt>分类</dt><dd>{{ detail.category || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>管理员</dt><dd>{{ detail.custodian || '-' }}</dd></div></dl><div v-if="isMine(detail)" class="mobile-detail-actions"><button type="button" @click="openRequest(['借用', '借用中'].includes(detail.status) ? '资产归还' : '资产退还', detail)">申请退还</button><button type="button" @click="openRequest('资产交接', detail)">发起交接</button></div></section></div>
 
     <AssetRequestDialog v-model="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" @submitted="loadMobileData" />
@@ -233,7 +213,7 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
 .mobile-approval-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }.mobile-approval-card .mobile-status { grid-column: 2; grid-row: 1; }.mobile-approval-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 11px; }.mobile-approval-actions button { min-height: 38px; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 13px; }.mobile-approval-actions__reject { border: 1px solid #e8b3b3; color: #bd4545; background: #fff; }.mobile-approval-actions__approve { border: 1px solid #1d83c6; color: #fff; background: #1d83c6; }
 .mobile-bottom-nav { position: fixed; z-index: 20; right: 0; bottom: 0; left: 0; min-height: 66px; padding: 7px 8px calc(7px + env(safe-area-inset-bottom)); border-top: 1px solid #e0e8f0; display: grid; grid-template-columns: repeat(3, 1fr); background: rgba(255,255,255,.96); box-shadow: 0 -5px 18px rgba(32, 62, 92, .07); }.mobile-bottom-nav--manager { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mobile-bottom-nav button { position: relative; border: 0; display: grid; place-items: center; gap: 3px; color: #8a98a8; background: transparent; font-size: 11px; }.mobile-bottom-nav button.active { color: #1776b9; font-weight: 600; }.mobile-bottom-nav .el-icon { font-size: 19px; }.mobile-bottom-nav b { position: absolute; top: 0; left: calc(50% + 4px); min-width: 16px; padding: 1px 4px; border-radius: 8px; color: #fff; background: #e55757; font-size: 10px; }
-.mobile-sheet-backdrop { position: fixed; z-index: 100; inset: 0; display: flex; align-items: flex-end; background: rgba(16, 30, 48, .42); }.mobile-sheet { width: 100%; max-height: min(82dvh, 680px); overflow: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(24px + env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -10px 30px rgba(15, 35, 58, .18); }.mobile-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }.mobile-sheet-head h2 { margin: 0; font-size: 19px; }.mobile-sheet-head button { width: 32px; height: 32px; border: 0; border-radius: 8px; color: #6c7b8e; background: #f1f4f7; font-size: 22px; line-height: 1; }.mobile-scan-sheet p, .mobile-decision-sheet p { margin: 0 0 14px; color: #7c8b9d; font-size: 13px; }.mobile-scan-input { height: 48px; border: 1px solid #cddbe7; border-radius: 10px; padding-left: 12px; display: flex; align-items: center; gap: 8px; }.mobile-scan-input input { min-width: 0; flex: 1; border: 0; outline: 0; color: #172033; font-size: 15px; }.mobile-scan-input button { height: 34px; margin-right: 6px; border: 0; border-radius: 7px; padding: 0 12px; color: #fff; background: #1d83c6; }.mobile-scan-results { display: grid; gap: 6px; margin-top: 12px; }.mobile-scan-results button { border: 1px solid #e3eaf2; border-radius: 9px; padding: 11px; display: flex; justify-content: space-between; gap: 12px; color: #24344d; background: #fff; text-align: left; }.mobile-scan-results span { overflow: hidden; color: #8291a4; text-overflow: ellipsis; white-space: nowrap; }.mobile-detail-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #57708d; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }.mobile-detail-grid { margin: 20px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px 12px; }.mobile-detail-grid div { min-width: 0; }.mobile-detail-grid dt { margin-bottom: 4px; color: #8896a6; font-size: 11px; }.mobile-detail-grid dd { margin: 0; overflow-wrap: anywhere; color: #26384f; font-size: 14px; }.mobile-detail-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }.mobile-detail-actions button { min-height: 44px; border: 1px solid #1d83c6; border-radius: 9px; color: #1d73ae; background: #fff; }.mobile-detail-actions button:last-child { color: #fff; background: #1d83c6; }.mobile-decision-sheet label { display: block; margin-bottom: 7px; color: #5b6d82; font-size: 13px; }.mobile-decision-sheet textarea { box-sizing: border-box; width: 100%; resize: vertical; border: 1px solid #cddbe7; border-radius: 9px; padding: 10px; color: #24344d; font: inherit; line-height: 1.5; }.mobile-decision-submit { width: 100%; min-height: 44px; margin-top: 14px; border: 0; border-radius: 9px; color: #fff; background: #1d83c6; font-weight: 600; }.mobile-decision-submit:disabled, .mobile-sheet-head button:disabled { opacity: .6; }.mobile-loading { position: fixed; z-index: 200; top: 12px; left: 50%; transform: translateX(-50%); border-radius: 15px; padding: 6px 12px; color: #52708c; background: #fff; box-shadow: 0 5px 20px rgba(31, 60, 88, .12); font-size: 12px; }
+.mobile-sheet-backdrop { position: fixed; z-index: 100; inset: 0; display: flex; align-items: flex-end; background: rgba(16, 30, 48, .42); }.mobile-sheet { width: 100%; max-height: min(82dvh, 680px); overflow: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(24px + env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -10px 30px rgba(15, 35, 58, .18); }.mobile-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }.mobile-sheet-head h2 { margin: 0; font-size: 19px; }.mobile-sheet-head button { width: 32px; height: 32px; border: 0; border-radius: 8px; color: #6c7b8e; background: #f1f4f7; font-size: 22px; line-height: 1; }.mobile-decision-sheet p { margin: 0 0 14px; color: #7c8b9d; font-size: 13px; }.mobile-detail-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #57708d; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }.mobile-detail-grid { margin: 20px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px 12px; }.mobile-detail-grid div { min-width: 0; }.mobile-detail-grid dt { margin-bottom: 4px; color: #8896a6; font-size: 11px; }.mobile-detail-grid dd { margin: 0; overflow-wrap: anywhere; color: #26384f; font-size: 14px; }.mobile-detail-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }.mobile-detail-actions button { min-height: 44px; border: 1px solid #1d83c6; border-radius: 9px; color: #1d73ae; background: #fff; }.mobile-detail-actions button:last-child { color: #fff; background: #1d83c6; }.mobile-decision-sheet label { display: block; margin-bottom: 7px; color: #5b6d82; font-size: 13px; }.mobile-decision-sheet textarea { box-sizing: border-box; width: 100%; resize: vertical; border: 1px solid #cddbe7; border-radius: 9px; padding: 10px; color: #24344d; font: inherit; line-height: 1.5; }.mobile-decision-submit { width: 100%; min-height: 44px; margin-top: 14px; border: 0; border-radius: 9px; color: #fff; background: #1d83c6; font-weight: 600; }.mobile-decision-submit:disabled, .mobile-sheet-head button:disabled { opacity: .6; }.mobile-loading { position: fixed; z-index: 200; top: 12px; left: 50%; transform: translateX(-50%); border-radius: 15px; padding: 6px 12px; color: #52708c; background: #fff; box-shadow: 0 5px 20px rgba(31, 60, 88, .12); font-size: 12px; }
 @media (min-width: 761px) { .mobile-app { max-width: 520px; min-height: 100vh; margin: 0 auto; border-right: 1px solid #e1e8ef; border-left: 1px solid #e1e8ef; } }
 body:has(.mobile-app) { overflow: auto; background: #f6f8fb; }
 body:has(.mobile-app) #app { min-height: 100dvh; }
@@ -267,7 +247,7 @@ body:has(.mobile-app) .asset-request-dialog .el-dialog__footer { padding: 10px 1
 .mobile-action strong { font-size: 12px; }
 .mobile-action small { font-size: 10px; }
 .mobile-section-head { margin: 2px 0 0; }
-.mobile-assets-page { min-height: calc(100dvh - 64px); margin: 0 -16px; padding-bottom: 18px; background: #f5f6f8; }
+.mobile-assets-page { min-height: 100dvh; margin: 0 -16px; padding-bottom: 18px; background: #f5f6f8; }
 .mobile-assets-toolbar { padding: 12px 16px; display: flex; gap: 8px; background: #2d8ce5; }
 .mobile-assets-search { height: 44px; min-width: 0; flex: 1; box-sizing: border-box; border-radius: 7px; padding: 0 12px; display: flex; align-items: center; gap: 8px; color: #8595a5; background: #fff; }
 .mobile-assets-search input { min-width: 0; flex: 1; border: 0; outline: 0; appearance: none; -webkit-appearance: none; color: #273c55; background: transparent; font-size: 14px; }

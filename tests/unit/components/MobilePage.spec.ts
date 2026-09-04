@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   usePortalSession: vi.fn(),
   useAssets: vi.fn(),
   useApprovals: vi.fn(),
+  scanWithFeishu: vi.fn(),
   push: vi.fn()
 }))
 
@@ -14,6 +15,10 @@ vi.mock('../../../src/features/assets/composables/useAssets', () => ({ useAssets
 vi.mock('../../../src/features/approvals/composables/useApprovals', () => ({ useApprovals: mocks.useApprovals }))
 vi.mock('../../../src/features/approvals/components/AssetRequestDialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../../../src/features/assets/composables/assetScan', () => ({ extractScannedAssetCode: (value: unknown) => String(value || '').trim() }))
+vi.mock('../../../src/features/assets/composables/feishuScan', () => ({
+  FeishuScanUnavailableError: class FeishuScanUnavailableError extends Error {},
+  scanWithFeishu: mocks.scanWithFeishu
+}))
 vi.mock('element-plus', () => ({ ElMessage: { error: vi.fn(), info: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 
@@ -98,6 +103,7 @@ describe('MobilePage ECP session gate', () => {
     const assetsButton = wrapper.findAll('button').find((button) => button.text().trim().startsWith('我的资产'))
     await assetsButton?.trigger('click')
     expect(wrapper.find('.mobile-assets-page').exists()).toBe(true)
+    expect(wrapper.find('.mobile-header').exists()).toBe(false)
     expect(wrapper.find('nav[aria-label="移动端导航"]').exists()).toBe(false)
     expect(wrapper.findAll('.mobile-assets-search input')).toHaveLength(1)
     expect(wrapper.find('.mobile-assets-search input').attributes('type')).toBe('text')
@@ -107,6 +113,29 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.find('.mobile-asset-card-detail').text()).toContain('资产编码：AST-OWNED')
     expect(wrapper.text()).toContain('品牌-型号')
     expect(wrapper.text()).toContain('管理员')
+    wrapper.unmount()
+  })
+
+  it('starts Feishu scan directly without showing a manual asset lookup sheet', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.scanWithFeishu.mockRejectedValueOnce(new Error('scan cancelled'))
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.findAll('button').find((button) => button.text().trim().startsWith('我的资产'))?.trigger('click')
+    await wrapper.find('.mobile-assets-scan').trigger('click')
+    await Promise.resolve()
+
+    expect(mocks.scanWithFeishu).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.mobile-scan-sheet').exists()).toBe(false)
+    expect(wrapper.find('[aria-label="查找资产"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
