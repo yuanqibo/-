@@ -124,10 +124,10 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
     <span>{{ errorMessage ? '请返回桌面端重新登录' : '认证完成后将进入移动资产工作台' }}</span>
   </main>
   <main v-else class="mobile-app">
-    <header v-if="!assetPageOpen" class="mobile-header">
+    <header v-if="!assetPageOpen && activeTab !== 'workspace'" class="mobile-header">
       <div>
         <span class="mobile-eyebrow">资产管理</span>
-        <h1>{{ assetPageOpen ? '我的资产' : activeTab === 'workspace' ? '工作台' : activeTab === 'messages' ? '消息' : activeTab === 'profile' ? '我的' : `你好，${user?.name || '同事'}` }}</h1>
+        <h1>{{ activeTab === 'messages' ? '消息' : activeTab === 'profile' ? '我的' : `你好，${user?.name || '同事'}` }}</h1>
       </div>
     </header>
 
@@ -158,8 +158,6 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
       <section class="mobile-workspace-section" aria-labelledby="mobile-workspace-self-service">
         <h2 id="mobile-workspace-self-service">资产自助</h2>
         <div class="mobile-workspace-grid">
-          <button type="button" class="mobile-workspace-action mobile-workspace-action--blue" @click="showAssets('all')"><span><el-icon><Files /></el-icon></span><strong>我的资产</strong></button>
-          <button type="button" class="mobile-workspace-action mobile-workspace-action--cyan" :disabled="scanBusy" @click="openScanner"><span><el-icon><FullScreen /></el-icon></span><strong>扫码查资产</strong></button>
           <button type="button" class="mobile-workspace-action mobile-workspace-action--amber" @click="openRequest('资产领用')"><span><el-icon><TakeawayBox /></el-icon></span><strong>资产领用</strong></button>
           <button type="button" class="mobile-workspace-action mobile-workspace-action--violet" @click="openRequest('资产借用')"><span><el-icon><Switch /></el-icon></span><strong>资产借用</strong></button>
           <button type="button" class="mobile-workspace-action mobile-workspace-action--teal" @click="openRequest('资产退还')"><span><el-icon><RefreshLeft /></el-icon></span><strong>资产退还</strong></button>
@@ -249,12 +247,12 @@ body:has(.mobile-app) .asset-request-dialog .el-dialog__footer { padding: 10px 1
 .mobile-data-grid strong { color: #182033; font-size: 22px; font-weight: 500; line-height: 1; }
 .mobile-workspace-page { margin: 0 -16px; display: grid; gap: 8px; padding-top: 8px; background: #f1f3f6; }
 .mobile-tab-content { display: grid; gap: 14px; padding-top: 14px; }
-.mobile-workspace-section { padding: 18px 16px 21px; background: #fff; }
-.mobile-workspace-section h2 { margin: 0 0 18px; color: #1b2b42; font-size: 20px; line-height: 1.2; }
-.mobile-workspace-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 8px; }
-.mobile-workspace-action { min-height: 93px; border: 0; padding: 0 2px; display: grid; grid-template-rows: 56px minmax(30px, auto); justify-items: center; align-content: start; gap: 8px; color: #182b46; background: transparent; text-align: center; }
-.mobile-workspace-action > span { width: 56px; height: 56px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 29px; }
-.mobile-workspace-action strong { width: 100%; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; line-height: 1.32; }
+.mobile-workspace-section { padding: 15px 16px 17px; background: #fff; }
+.mobile-workspace-section h2 { margin: 0 0 14px; color: #1b2b42; font-size: 18px; line-height: 1.2; }
+.mobile-workspace-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px 6px; }
+.mobile-workspace-action { min-height: 76px; border: 0; padding: 0 2px; display: grid; grid-template-rows: 46px minmax(24px, auto); justify-items: center; align-content: start; gap: 6px; color: #182b46; background: transparent; text-align: center; }
+.mobile-workspace-action > span { width: 46px; height: 46px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 24px; }
+.mobile-workspace-action strong { width: 100%; overflow-wrap: anywhere; font-size: 12px; font-weight: 500; line-height: 1.3; }
 .mobile-workspace-action:disabled { opacity: .55; }
 .mobile-workspace-action--blue > span { background: #358ee6; }.mobile-workspace-action--cyan > span { background: #27afd5; }.mobile-workspace-action--amber > span { background: #f3a933; }.mobile-workspace-action--violet > span { background: #7864e7; }.mobile-workspace-action--teal > span { background: #23a69d; }.mobile-workspace-action--sky > span { background: #4a9bef; }.mobile-workspace-action--coral > span { background: #eb6a62; }
 .mobile-assets-page { min-height: 100dvh; margin: 0 -16px; padding-bottom: 18px; background: #f5f6f8; }
