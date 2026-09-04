@@ -27,6 +27,7 @@ type MobileHistoryState = {
 const { ready, user, errorMessage } = usePortalSession()
 const { state, assets, loadAssets } = useAssets()
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
+const emit = defineEmits<{ (event: 'switch-to-manager'): void }>()
 const activeTab = ref<MobileTab>('home')
 const assetPageOpen = ref(false)
 const assetQuery = ref('')
@@ -60,6 +61,7 @@ const isMine = (asset: AssetRecord): boolean => {
   return !ownerSubject && normalize(asset.owner) === normalize(user.value?.name)
 }
 const myAssets = computed(() => assets.value.filter(isMine))
+const canSwitchToManager = computed(() => Boolean(user.value?.managerRoleCode))
 const myRequests = computed(() => approvalRows.value.filter((item) => {
   const applicantSubject = normalize(item.applicantSubject)
   if (applicantSubject) return matchesCurrentSubject(applicantSubject)
@@ -224,7 +226,7 @@ onBeforeUnmount(() => {
   <main v-else class="mobile-app">
     <header v-if="!assetPageOpen && activeTab !== 'workspace'" class="mobile-header">
       <div>
-        <span v-if="activeTab !== 'messages'" class="mobile-eyebrow">资产管理</span>
+        <span v-if="activeTab === 'home'" class="mobile-eyebrow">资产管理</span>
         <h1>{{ activeTab === 'messages' ? '消息' : activeTab === 'profile' ? '我的' : `你好，${user?.name || '同事'}` }}</h1>
       </div>
     </header>
@@ -278,7 +280,7 @@ onBeforeUnmount(() => {
       <article class="mobile-system-message"><span class="mobile-system-message__icon"><el-icon><Memo /></el-icon></span><div><strong>系统信息</strong><p>资产领用、借用、退还和交接申请可在工作台发起。</p></div></article>
     </section>
 
-    <section v-else class="mobile-profile-page"><section class="mobile-profile-card"><span class="mobile-profile-avatar"><el-icon><User /></el-icon></span><div><strong>{{ user?.name || '同事' }}</strong><small>{{ user?.department || user?.company || 'ECP 统一账号' }}</small></div></section><button class="mobile-profile-link" type="button" @click="showAssets('all')"><span><el-icon><Files /></el-icon>我的资产</span><strong>{{ myAssets.length }}</strong></button></section>
+    <section v-else class="mobile-profile-page"><section class="mobile-profile-card"><span class="mobile-profile-avatar"><el-icon><User /></el-icon></span><div><strong>{{ user?.name || '同事' }}</strong><small>{{ user?.department || user?.company || 'ECP 统一账号' }}</small></div></section><button v-if="canSwitchToManager" class="mobile-profile-link mobile-profile-switch" type="button" @click="emit('switch-to-manager')"><span><el-icon><Switch /></el-icon>切换至管理端</span></button></section>
 
     <nav v-if="!assetPageOpen" class="mobile-bottom-nav" aria-label="移动端导航">
       <button type="button" :class="{ active: activeTab === 'home' }" @click="openTab('home')"><el-icon><House /></el-icon><span>首页</span></button>
@@ -389,5 +391,6 @@ body:has(.mobile-app) .asset-request-dialog .el-dialog__footer { padding: 10px 1
 .mobile-profile-avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #257ec1; background: #eaf5ff; font-size: 21px; }
 .mobile-profile-card div { min-width: 0; display: grid; gap: 4px; }.mobile-profile-card strong { font-size: 15px; }.mobile-profile-card small { overflow: hidden; color: #8796a7; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .mobile-profile-link { justify-content: space-between; }.mobile-profile-link span { display: inline-flex; align-items: center; gap: 8px; }.mobile-profile-link .el-icon { color: #2584cf; font-size: 19px; }.mobile-profile-link strong { color: #2584cf; font-size: 18px; }
+.mobile-profile-switch { justify-content: flex-start; }
 @media (max-width: 360px) { .mobile-data-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }.mobile-asset-image { width: 86px; height: 86px; } }
 </style>

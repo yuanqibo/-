@@ -202,6 +202,30 @@ describe('MobilePage ECP session gate', () => {
     wrapper.unmount()
   })
 
+  it('keeps the profile page clean and exposes the manager switch only to ECP managers', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '资产管理员', externalSubject: 'ecp:manager-1', managerRoleCode: 'admin' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.findAll('button').find((button) => button.text().includes('员工端'))?.trigger('click')
+    await wrapper.find('nav[aria-label="移动端导航"] button:nth-child(4)').trigger('click')
+
+    expect(wrapper.find('.mobile-eyebrow').exists()).toBe(false)
+    expect(wrapper.findAll('button').some((button) => button.text().trim().startsWith('我的资产'))).toBe(false)
+    const managerButton = wrapper.findAll('button').find((button) => button.text().includes('切换至管理端'))
+    expect(managerButton?.exists()).toBe(true)
+    await managerButton?.trigger('click')
+    expect(wrapper.find('.manager-mobile-app').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('restores assets, details, and application dialogs one layer at a time', async () => {
     const loadAssets = vi.fn().mockResolvedValue(undefined)
     const loadApprovals = vi.fn().mockResolvedValue(undefined)
