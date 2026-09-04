@@ -20,10 +20,10 @@ const arrayValue = <T>(value: unknown): T[] => Array.isArray(value) ? value as T
 const READ_CACHE_TTL_MS = 15_000
 const readCache = new Map<string, { expiresAt: number; request: Promise<unknown> }>()
 
-const cachedRead = <T>(key: string, loader: () => Promise<T>): Promise<T> => {
+const cachedRead = <T>(key: string, loader: () => Promise<T>, refresh = false): Promise<T> => {
   const now = Date.now()
   const cached = readCache.get(key)
-  if (cached && cached.expiresAt > now) return cached.request as Promise<T>
+  if (!refresh && cached && cached.expiresAt > now) return cached.request as Promise<T>
   const request = loader().catch((error) => {
     readCache.delete(key)
     throw error
@@ -40,14 +40,14 @@ export const invalidateAssetDataCache = (): void => {
   invalidateReads('assets', 'operations', 'business')
 }
 
-export const fetchAssetCatalog = (): Promise<AssetCatalogResponse> => cachedRead('assets', async () => {
+export const fetchAssetCatalog = (refresh = false): Promise<AssetCatalogResponse> => cachedRead('assets', async () => {
   const payload = await apiRequest<Partial<AssetCatalogResponse> | null>('/api/assets')
   const catalog = payload && typeof payload === 'object' ? payload : {}
   return {
     items: arrayValue<AssetRecord>(catalog.items).filter(isObjectRecord) as AssetRecord[],
     disposedCount: Math.max(0, Number(catalog.disposedCount || 0))
   }
-})
+}, refresh)
 
 export const fetchAssets = async (): Promise<AssetRecord[]> => (await fetchAssetCatalog()).items
 

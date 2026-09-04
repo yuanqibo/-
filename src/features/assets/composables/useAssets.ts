@@ -87,7 +87,7 @@ const loadAssets = async (force = false): Promise<void> => {
     beginRequest()
     state.errorMessage = ''
     try {
-      const catalog = await fetchAssetCatalog()
+      const catalog = await fetchAssetCatalog(force)
       state.assets = asAssetRecords(catalog.items)
       state.disposedCount = Math.max(0, Number(catalog.disposedCount || 0))
       state.assetsLoaded = true

@@ -47,6 +47,17 @@ describe('assets feature API', () => {
     expect(apiRequest).toHaveBeenCalledTimes(3)
   })
 
+  it('refreshes the asset catalog when a dashboard requests current data', async () => {
+    apiRequest
+      .mockResolvedValueOnce({ items: [{ id: 'AST-OLD' }], disposedCount: 1 })
+      .mockResolvedValueOnce({ items: [{ id: 'AST-CURRENT' }], disposedCount: 2 })
+
+    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [{ id: 'AST-OLD' }], disposedCount: 1 })
+    await expect(fetchAssetCatalog(true)).resolves.toEqual({ items: [{ id: 'AST-CURRENT' }], disposedCount: 2 })
+    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [{ id: 'AST-CURRENT' }], disposedCount: 2 })
+    expect(apiRequest).toHaveBeenCalledTimes(2)
+  })
+
   it('normalizes empty successful catalog and business responses', async () => {
     apiRequest.mockResolvedValueOnce(null).mockResolvedValueOnce(null)
 
