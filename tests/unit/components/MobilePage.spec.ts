@@ -14,7 +14,7 @@ vi.mock('../../../src/features/assets/composables/useAssets', () => ({ useAssets
 vi.mock('../../../src/features/approvals/composables/useApprovals', () => ({ useApprovals: mocks.useApprovals }))
 vi.mock('../../../src/features/approvals/components/AssetRequestDialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../../../src/features/assets/composables/assetScan', () => ({ extractScannedAssetCode: (value: unknown) => String(value || '').trim() }))
-vi.mock('element-plus', () => ({ ElMessage: { info: vi.fn(), warning: vi.fn() } }))
+vi.mock('element-plus', () => ({ ElMessage: { error: vi.fn(), info: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 
 import MobilePage from '../../../src/views/MobilePage.vue'
@@ -84,6 +84,77 @@ describe('MobilePage ECP session gate', () => {
 
     expect(wrapper.text()).toContain('当前用户资产')
     expect(wrapper.text()).not.toContain('同名他人资产')
+    wrapper.unmount()
+  })
+
+  it('shows the ECP-authorized asset ledger and pending approvals to a manager, then uses the existing decision action', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    const decide = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({
+        name: '资产管理员', externalSubject: 'ecp:manager-1', managerRoleCode: 'admin',
+        permissionCodes: ['asset:request:review']
+      }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([
+        { id: 'AST-MINE', name: '管理员自己的资产', status: '领用', owner: '资产管理员', ownerSubject: 'manager-1', model: '', category: '电脑' },
+        { id: 'AST-OTHER', name: '其他同事的资产', status: '领用', owner: '李四', ownerSubject: 'user-2', model: '', category: '电脑' }
+      ]),
+      loadAssets
+    })
+    mocks.useApprovals.mockReturnValue({
+      rows: ref([{ id: 'REQ-MOBILE-001', type: '资产领用', applicant: '李四', asset: '其他同事的资产', status: '待审批', date: '2026-09-04' }]),
+      load: loadApprovals,
+      decide
+    })
+
+    const wrapper = mountPage()
+    await wrapper.vm.$nextTick()
+
+    const ledgerButton = wrapper.findAll('button').find((button) => button.text().includes('资产台账'))
+    await ledgerButton?.trigger('click')
+    expect(wrapper.text()).toContain('其他同事的资产')
+
+    const approvalsButton = wrapper.findAll('button').find((button) => button.text().includes('待审批'))
+    await approvalsButton?.trigger('click')
+    expect(wrapper.text()).toContain('REQ-MOBILE-001')
+    const approveButton = wrapper.findAll('button').find((button) => button.text().includes('同意'))
+    await approveButton?.trigger('click')
+    await wrapper.find('#mobile-decision-reason').setValue('同意发放')
+    const confirmButton = wrapper.findAll('button').find((button) => button.text().includes('确认同意'))
+    await confirmButton?.trigger('click')
+
+    expect(decide).toHaveBeenCalledWith('REQ-MOBILE-001', 'approve', '同意发放', '资产管理员')
+    wrapper.unmount()
+  })
+
+  it('does not render approval controls for a manager without the ECP review permission', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '只读管理员', externalSubject: 'ecp:manager-2', managerRoleCode: 'admin', permissionCodes: [] }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useApprovals.mockReturnValue({
+      rows: ref([{ id: 'REQ-MOBILE-002', type: '资产借用', applicant: '王五', asset: '会议设备', status: '待审批', date: '2026-09-04' }]),
+      load: loadApprovals,
+      decide: vi.fn()
+    })
+
+    const wrapper = mountPage()
+    await wrapper.vm.$nextTick()
+    const approvalsButton = wrapper.findAll('button').find((button) => button.text().includes('待审批'))
+    await approvalsButton?.trigger('click')
+
+    expect(wrapper.text()).toContain('REQ-MOBILE-002')
+    expect(wrapper.find('.mobile-approval-actions').exists()).toBe(false)
     wrapper.unmount()
   })
 })

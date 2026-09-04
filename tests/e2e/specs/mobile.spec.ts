@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { installApiMocks } from '../fixtures/api'
 
 test.describe('移动资产工作台', () => {
-  test('手机入口进入已认证的工作台并保持内容可见', async ({ page, isMobile }) => {
+  test('手机入口进入已认证的管理工作台并保持内容可见', async ({ page, isMobile }) => {
     test.skip(!isMobile, '仅在移动端项目执行')
     await installApiMocks(page, {
       assets: [{
@@ -24,6 +24,11 @@ test.describe('移动资产工作台', () => {
     await expect(page.getByRole('heading', { name: '你好，测试管理员', exact: true })).toBeVisible()
     await expect(page.getByText('移动端测试笔记本', { exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: '移动端导航' })).toBeVisible()
+    await page.getByRole('navigation', { name: '移动端导航' }).getByRole('button', { name: '待审批', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '待审批', exact: true })).toBeVisible()
+    await expect(page.getByText('MOB-REQ-001', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '同意', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '驳回', exact: true })).toBeVisible()
 
     const metrics = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
