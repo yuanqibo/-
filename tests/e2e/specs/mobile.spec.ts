@@ -1,0 +1,36 @@
+import { expect, test } from '@playwright/test'
+import { installApiMocks } from '../fixtures/api'
+
+test.describe('移动资产工作台', () => {
+  test('手机入口进入已认证的工作台并保持内容可见', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await installApiMocks(page, {
+      assets: [{
+        id: 'MOB-001', name: '移动端测试笔记本', status: '领用', category: 'IT设备', type: '设备',
+        owner: '测试管理员', ownerSubject: 'E2E001', department: '研发部', company: '示例公司',
+        location: '杭州仓库', custodian: '管理员', model: 'M-1', brand: '测试品牌', sn: 'MOB-SN-001',
+        assetTag: '', supplier: '测试供应商', price: 5000, purchaseDate: '2026-07-01',
+        warrantyDate: '2029-07-01', note: '', lifecycle: []
+      }],
+      approvals: [{
+        id: 'MOB-REQ-001', type: '资产领用', applicant: '测试管理员', applicantSubject: 'E2E001',
+        asset: '移动端测试笔记本', status: '审批中', date: '2026-07-18'
+      }]
+    })
+
+    await page.goto('/')
+    await expect(page).toHaveURL(/\/m$/)
+    await expect(page.locator('.mobile-app')).toBeVisible()
+    await expect(page.getByRole('heading', { name: '你好，测试管理员', exact: true })).toBeVisible()
+    await expect(page.getByText('移动端测试笔记本', { exact: true })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: '移动端导航' })).toBeVisible()
+
+    const metrics = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      bodyScrollWidth: document.body.scrollWidth
+    }))
+    expect(metrics.scrollWidth, JSON.stringify(metrics)).toBeLessThanOrEqual(metrics.viewport + 1)
+    expect(metrics.bodyScrollWidth, JSON.stringify(metrics)).toBeLessThanOrEqual(metrics.viewport + 1)
+  })
+})

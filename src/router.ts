@@ -12,6 +12,12 @@ const routes: RouteRecordRaw[] = [
         name: 'system-workspace-shell',
         component: () => import('./components/SystemWorkspaceRouteLayout.vue'),
         children: []
+      },
+      {
+        path: '/m',
+        name: 'mobile-workspace',
+        component: () => import('./views/MobilePage.vue'),
+        meta: { title: '移动资产工作台' }
       }
     ]
   }
@@ -20,6 +26,21 @@ const routes: RouteRecordRaw[] = [
 export const router = createRouter({
   history: createWebHistory(),
   routes
+})
+
+const MOBILE_WORKSPACE_PATH = '/m'
+
+const isMobileViewport = (): boolean => {
+  if (typeof window === 'undefined') return false
+  return window.matchMedia?.('(max-width: 760px)').matches ?? window.innerWidth <= 760
+}
+
+// Mobile users enter through the same application URL as desktop users. Keep
+// the ECP login endpoints untouched, but send portal pages to the mobile shell
+// before a desktop workspace can consume the narrow viewport.
+router.beforeEach((to) => {
+  if (!isMobileViewport() || [MOBILE_WORKSPACE_PATH, '/login', '/no-permission'].includes(to.path)) return true
+  return { name: 'mobile-workspace', replace: true }
 })
 
 // A tab can keep an older immutable entry chunk while the server has already
