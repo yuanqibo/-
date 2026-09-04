@@ -84,6 +84,18 @@ describe('MobilePage ECP session gate', () => {
 
     expect(wrapper.text()).toContain('当前用户资产')
     expect(wrapper.text()).not.toContain('同名他人资产')
+    const navigation = wrapper.find('nav[aria-label="移动端导航"]')
+    expect(navigation.text()).toContain('首页')
+    expect(navigation.text()).toContain('工作台')
+    expect(navigation.text()).toContain('消息')
+    expect(navigation.text()).toContain('我的')
+
+    const myButton = wrapper.findAll('button').find((button) => button.text().includes('我的'))
+    await myButton?.trigger('click')
+    expect(wrapper.find('.mobile-assets-page').exists()).toBe(true)
+    expect(wrapper.find('.mobile-asset-card-detail').text()).toContain('资产编码：AST-OWNED')
+    expect(wrapper.text()).toContain('品牌-型号')
+    expect(wrapper.text()).toContain('管理员')
     wrapper.unmount()
   })
 
