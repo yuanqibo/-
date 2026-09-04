@@ -39,7 +39,7 @@ describe('MobilePage ECP session gate', () => {
     const loadAssets = vi.fn()
     const loadApprovals = vi.fn()
     mocks.usePortalSession.mockReturnValue({ ready: ref(false), user: ref(null), errorMessage: ref('') })
-    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), disposedCount: ref(0), loadAssets })
     mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
 
     const wrapper = mountPage()
@@ -59,7 +59,7 @@ describe('MobilePage ECP session gate', () => {
       user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
       errorMessage: ref('')
     })
-    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), disposedCount: ref(0), loadAssets })
     mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
 
     const wrapper = mountPage()
@@ -210,7 +210,7 @@ describe('MobilePage ECP session gate', () => {
       user: ref({ name: '资产管理员', externalSubject: 'ecp:manager-1', managerRoleCode: 'admin' }),
       errorMessage: ref('')
     })
-    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), disposedCount: ref(0), loadAssets })
     mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
 
     const wrapper = mountPage()
@@ -285,8 +285,9 @@ describe('MobilePage ECP session gate', () => {
       state: { loading: false },
       assets: ref([
         { id: 'AST-MINE', name: '管理员自己的资产', status: '领用', owner: '资产管理员', ownerSubject: 'manager-1', model: '', category: '电脑' },
-        { id: 'AST-OTHER', name: '其他同事的资产', status: '领用', owner: '李四', ownerSubject: 'user-2', model: '', category: '电脑' }
+        { id: 'AST-OTHER', name: '其他同事的资产', status: '退库审批中', owner: '李四', ownerSubject: 'user-2', model: '', category: '电脑' }
       ]),
+      disposedCount: ref(3),
       loadAssets
     })
     mocks.useApprovals.mockReturnValue({
@@ -299,7 +300,10 @@ describe('MobilePage ECP session gate', () => {
     await wrapper.vm.$nextTick()
 
     expect(wrapper.find('.manager-mobile-home').text()).toContain('我的数据')
-    expect(wrapper.findAll('.manager-mobile-data-card')).toHaveLength(8)
+    expect(wrapper.findAll('.manager-mobile-data-card')).toHaveLength(3)
+    expect(wrapper.find('.manager-mobile-home').text()).toContain('资产总数')
+    expect(wrapper.find('.manager-mobile-home').text()).toContain('领用')
+    expect(wrapper.find('.manager-mobile-home').text()).toContain('已处置')
     const workspaceButton = wrapper.findAll('button').find((button) => button.text().trim() === '工作台')
     await workspaceButton?.trigger('click')
     expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(8)
@@ -344,7 +348,7 @@ describe('MobilePage ECP session gate', () => {
       user: ref({ name: '只读管理员', externalSubject: 'ecp:manager-2', managerRoleCode: 'admin', permissionCodes: ['asset:request:view'] }),
       errorMessage: ref('')
     })
-    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), disposedCount: ref(0), loadAssets })
     mocks.useApprovals.mockReturnValue({
       rows: ref([{ id: 'REQ-MOBILE-002', type: '资产借用', applicant: '王五', asset: '会议设备', status: '待审批', date: '2026-09-04' }]),
       load: loadApprovals,

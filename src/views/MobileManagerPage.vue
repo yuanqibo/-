@@ -10,6 +10,7 @@ import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetComm
 import type { ApprovalDecision, ApprovalRecord } from '../features/approvals/types/approval'
 import { useDisposals } from '../features/disposals/composables/useDisposals'
 import type { DisposalRecord } from '../features/disposals/types/disposal'
+import { buildDashboardStatusRows } from '../features/dashboard/dashboard-status'
 
 type ManagerTab = 'home' | 'workspace' | 'messages' | 'profile'
 type ManagerWorkspacePanel = 'menu' | 'assets' | 'inbound' | 'receive-return' | 'borrow-return' | 'handover' | 'stocktake' | 'disposals' | 'approvals'
@@ -30,7 +31,7 @@ type ManagerHistoryState = {
 
 const props = defineProps<{ user: ManagerUser }>()
 const emit = defineEmits<{ switchToEmployee: [] }>()
-const { state, assets, business, loadAssets, loadBusiness, create, command, createStocktake, updateStocktake, withdrawStocktake } = useAssets()
+const { state, assets, disposedCount, business, loadAssets, loadBusiness, create, command, createStocktake, updateStocktake, withdrawStocktake } = useAssets()
 const { rows: approvals, load: loadApprovals, decide } = useApprovals()
 const { items: disposals, load: loadDisposals, create: createDisposal, complete: completeDisposal, cancel: cancelDisposal } = useDisposals()
 const activeTab = ref<ManagerTab>('home')
@@ -92,19 +93,10 @@ const operationAssets = computed(() => {
   ].some((field) => String(field || '').toLowerCase().includes(value))))
 })
 const availableDisposalAssets = computed(() => assets.value.filter((asset) => ['空闲', '闲置', '上架', '待验收'].includes(displayAssetStatus(asset).trim())))
-const dashboardStats = computed(() => {
-  const countByStatus = (statuses: readonly string[]): number => assets.value.filter((asset) => statuses.includes(displayAssetStatus(asset).trim())).length
-  return [
-    { label: '全部资产', value: assets.value.length },
-    { label: '已领用', value: countByStatus(['领用']) },
-    { label: '空闲中', value: countByStatus(['空闲', '上架', '闲置']) },
-    { label: '已借用', value: countByStatus(['借用', '借用中']) },
-    { label: '调拨中', value: countByStatus(['调拨中', '调拨审批中']) },
-    { label: '维修中', value: countByStatus(['报修中', '维修中', '维修']) },
-    { label: '处置中', value: countByStatus(['处置中', '待处置']) },
-    { label: '已处置', value: countByStatus(['已处置']) }
-  ]
-})
+const dashboardStats = computed(() => [
+  { label: '资产总数', value: assets.value.length },
+  ...buildDashboardStatusRows(assets.value, disposedCount.value).map(({ label, count }) => ({ label, value: count }))
+])
 const managerHeader = computed(() => {
   if (activeTab.value === 'profile') return '我的'
   return ({

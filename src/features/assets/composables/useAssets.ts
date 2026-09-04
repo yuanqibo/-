@@ -4,7 +4,7 @@ import {
   copyAsset as copyAssetRequest,
   createStocktake as createStocktakeRequest,
   fetchAssetOperations,
-  fetchAssets,
+  fetchAssetCatalog,
   fetchBusinessData,
   fetchPortalStore,
   importAssets as importAssetsRequest,
@@ -32,6 +32,7 @@ const asOperationRecords = (value: unknown): AssetOperationRecord[] => Array.isA
 
 type AssetState = {
   assets: AssetRecord[]
+  disposedCount: number
   operations: AssetOperationRecord[]
   business: Record<string, BusinessRecord[]>
   store: PortalStoreValues
@@ -46,6 +47,7 @@ type AssetState = {
 
 const state = reactive<AssetState>({
   assets: [],
+  disposedCount: 0,
   operations: [],
   business: {},
   store: {},
@@ -85,7 +87,9 @@ const loadAssets = async (force = false): Promise<void> => {
     beginRequest()
     state.errorMessage = ''
     try {
-      state.assets = asAssetRecords(await fetchAssets())
+      const catalog = await fetchAssetCatalog()
+      state.assets = asAssetRecords(catalog.items)
+      state.disposedCount = Math.max(0, Number(catalog.disposedCount || 0))
       state.assetsLoaded = true
       syncInitialized()
     } catch (error) {
@@ -248,6 +252,7 @@ const withdrawStocktake = async (id: string): Promise<void> => {
 export const useAssets = () => ({
   state: readonly(state),
   assets: computed(() => state.assets),
+  disposedCount: computed(() => state.disposedCount),
   operations: computed(() => state.operations),
   business: computed(() => state.business),
   store: computed(() => state.store),
