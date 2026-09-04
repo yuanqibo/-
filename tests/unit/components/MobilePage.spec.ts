@@ -214,7 +214,8 @@ describe('MobilePage ECP session gate', () => {
     mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
 
     const wrapper = mountPage()
-    await wrapper.findAll('button').find((button) => button.text().includes('员工端'))?.trigger('click')
+    await wrapper.find('nav[aria-label="管理端导航"] button:nth-child(4)').trigger('click')
+    await wrapper.findAll('button').find((button) => button.text().includes('切换至员工端'))?.trigger('click')
     await wrapper.find('nav[aria-label="移动端导航"] button:nth-child(4)').trigger('click')
 
     expect(wrapper.find('.mobile-eyebrow').exists()).toBe(false)
@@ -294,11 +295,13 @@ describe('MobilePage ECP session gate', () => {
     const wrapper = mountPage()
     await wrapper.vm.$nextTick()
 
-    const ledgerButton = wrapper.findAll('button').find((button) => button.text().includes('资产台账'))
+    expect(wrapper.find('.manager-mobile-home').text()).toContain('我的数据')
+    expect(wrapper.findAll('.manager-mobile-data-card')).toHaveLength(8)
+    const ledgerButton = wrapper.findAll('button').find((button) => button.text().trim() === '资产')
     await ledgerButton?.trigger('click')
     expect(wrapper.text()).toContain('其他同事的资产')
 
-    const approvalsButton = wrapper.findAll('button').find((button) => button.text().includes('待审批'))
+    const approvalsButton = wrapper.findAll('button').find((button) => button.text().trim().startsWith('审批'))
     await approvalsButton?.trigger('click')
     expect(wrapper.text()).toContain('REQ-MOBILE-001')
     const approveButton = wrapper.findAll('button').find((button) => button.text().includes('同意'))
@@ -308,7 +311,8 @@ describe('MobilePage ECP session gate', () => {
     await confirmButton?.trigger('click')
 
     expect(decide).toHaveBeenCalledWith('REQ-MOBILE-001', 'approve', '同意发放', '资产管理员')
-    const employeeViewButton = wrapper.findAll('button').find((button) => button.text().includes('员工端'))
+    await wrapper.find('nav[aria-label="管理端导航"] button:nth-child(4)').trigger('click')
+    const employeeViewButton = wrapper.findAll('button').find((button) => button.text().includes('切换至员工端'))
     await employeeViewButton?.trigger('click')
     expect(wrapper.find('.mobile-app').exists()).toBe(true)
     expect(wrapper.findAll('button').some((button) => button.text().includes('管理端'))).toBe(false)
@@ -332,7 +336,7 @@ describe('MobilePage ECP session gate', () => {
 
     const wrapper = mountPage()
     await wrapper.vm.$nextTick()
-    const approvalsButton = wrapper.findAll('button').find((button) => button.text().includes('待审批'))
+    const approvalsButton = wrapper.findAll('button').find((button) => button.text().trim().startsWith('审批'))
     await approvalsButton?.trigger('click')
 
     expect(wrapper.text()).toContain('REQ-MOBILE-002')
