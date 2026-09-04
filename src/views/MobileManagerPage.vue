@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Box, Check, Close, House, Search, Tickets, User } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import type { PortalUser } from '../core/auth/portal-context'
@@ -8,20 +8,34 @@ import { useApprovals } from '../features/approvals/composables/useApprovals'
 import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetRecord } from '../features/assets/types/assets'
 import type { ApprovalDecision, ApprovalRecord } from '../features/approvals/types/approval'
 
-type ManagerTab = 'home' | 'assets' | 'approvals' | 'profile'
+type ManagerTab = 'home' | 'workspace' | 'messages' | 'profile'
+type ManagerWorkspacePanel = 'menu' | 'assets' | 'approvals'
 type ManagerUser = Omit<PortalUser, 'permissionCodes'> & { permissionCodes: readonly string[] }
+type ManagerHistoryState = {
+  mobileManagerPortal: true
+  activeTab: ManagerTab
+  workspacePanel: ManagerWorkspacePanel
+  query: string
+  detailId: string
+  decisionItemId: string
+  decision: ApprovalDecision
+  decisionReason: string
+}
 
 const props = defineProps<{ user: ManagerUser }>()
 const emit = defineEmits<{ switchToEmployee: [] }>()
 const { state, assets, loadAssets } = useAssets()
 const { rows: approvals, load: loadApprovals, decide } = useApprovals()
 const activeTab = ref<ManagerTab>('home')
+const workspacePanel = ref<ManagerWorkspacePanel>('menu')
 const query = ref('')
 const detail = ref<AssetRecord | null>(null)
 const decisionItem = ref<ApprovalRecord | null>(null)
 const decision = ref<ApprovalDecision>('approve')
 const decisionReason = ref('')
 const deciding = ref(false)
+const historyReady = ref(false)
+const restoringHistory = ref(false)
 
 const pendingStatuses = new Set(['审批中', '待审批', '待执行'])
 const canReview = computed(() => new Set(props.user.permissionCodes || []).has('asset:request:review'))
@@ -48,9 +62,79 @@ const dashboardStats = computed(() => {
     { label: '已处置', value: countByStatus(['已处置']) }
   ]
 })
+const managerHeader = computed(() => {
+  if (activeTab.value === 'profile') return '我的'
+  return workspacePanel.value === 'assets' ? '资产台账' : '审批中心'
+})
+
+const managerHistoryState = (): ManagerHistoryState => ({
+  mobileManagerPortal: true,
+  activeTab: activeTab.value,
+  workspacePanel: workspacePanel.value,
+  query: query.value,
+  detailId: detail.value?.id || '',
+  decisionItemId: decisionItem.value?.id || '',
+  decision: decision.value,
+  decisionReason: decisionReason.value
+})
+const isManagerHistoryState = (value: unknown): value is ManagerHistoryState => {
+  return Boolean(value && typeof value === 'object' && (value as { mobileManagerPortal?: unknown }).mobileManagerPortal === true)
+}
+const replaceManagerHistory = (): void => {
+  if (!historyReady.value || typeof window === 'undefined') return
+  window.history.replaceState(managerHistoryState(), '')
+}
+const navigateManager = (action: () => void): void => {
+  if (!historyReady.value || typeof window === 'undefined') {
+    action()
+    return
+  }
+  replaceManagerHistory()
+  action()
+  window.history.pushState(managerHistoryState(), '')
+}
+const restoreManagerHistory = async (state: ManagerHistoryState): Promise<void> => {
+  restoringHistory.value = true
+  activeTab.value = state.activeTab
+  workspacePanel.value = state.workspacePanel
+  query.value = state.query
+  detail.value = state.detailId ? assets.value.find((asset) => asset.id === state.detailId) || null : null
+  decisionItem.value = state.decisionItemId ? approvals.value.find((item) => item.id === state.decisionItemId) || null : null
+  decision.value = state.decision
+  decisionReason.value = state.decisionReason
+  await nextTick()
+  restoringHistory.value = false
+}
+const handleManagerPopState = (event: PopStateEvent): void => {
+  if (isManagerHistoryState(event.state)) void restoreManagerHistory(event.state)
+}
+const closeCurrentLayer = (): void => {
+  if (historyReady.value && typeof window !== 'undefined' && isManagerHistoryState(window.history.state)) {
+    window.history.back()
+    return
+  }
+  detail.value = null
+  closeDecision()
+}
 
 const loadManagerData = async (): Promise<void> => {
   await Promise.all([loadAssets(true), loadApprovals()])
+}
+const openManagerTab = (tab: ManagerTab): void => {
+  if (activeTab.value === tab && (tab !== 'workspace' || workspacePanel.value === 'menu')) return
+  navigateManager(() => {
+    activeTab.value = tab
+    if (tab === 'workspace') workspacePanel.value = 'menu'
+  })
+}
+const openWorkspacePanel = (panel: Exclude<ManagerWorkspacePanel, 'menu'>): void => {
+  navigateManager(() => {
+    activeTab.value = 'workspace'
+    workspacePanel.value = panel
+  })
+}
+const openDetail = (asset: AssetRecord): void => {
+  navigateManager(() => { detail.value = asset })
 }
 const statusClass = (status: string): string => {
   if (['空闲', '上架', '闲置'].includes(status)) return 'is-idle'
@@ -60,9 +144,11 @@ const statusClass = (status: string): string => {
 }
 const openDecision = (item: ApprovalRecord, nextDecision: ApprovalDecision): void => {
   if (!canReview.value) return
-  decisionItem.value = item
-  decision.value = nextDecision
-  decisionReason.value = ''
+  navigateManager(() => {
+    decisionItem.value = item
+    decision.value = nextDecision
+    decisionReason.value = ''
+  })
 }
 const closeDecision = (): void => {
   if (deciding.value) return
@@ -86,12 +172,24 @@ const submitDecision = async (): Promise<void> => {
 }
 
 watch(() => props.user.account, () => { void loadManagerData() }, { immediate: true })
+watch([activeTab, workspacePanel, query, detail, decisionItem, decision, decisionReason], () => {
+  if (!restoringHistory.value) replaceManagerHistory()
+})
+onMounted(() => {
+  if (typeof window === 'undefined') return
+  historyReady.value = true
+  replaceManagerHistory()
+  window.addEventListener('popstate', handleManagerPopState)
+})
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') window.removeEventListener('popstate', handleManagerPopState)
+})
 </script>
 
 <template>
   <main class="manager-mobile-app">
-    <header v-if="activeTab !== 'home'" class="manager-mobile-header">
-      <h1>{{ activeTab === 'assets' ? '资产台账' : activeTab === 'approvals' ? '审批中心' : '我的' }}</h1>
+    <header v-if="activeTab === 'profile' || (activeTab === 'workspace' && workspacePanel !== 'menu')" class="manager-mobile-header">
+      <h1>{{ managerHeader }}</h1>
     </header>
 
     <section v-if="activeTab === 'home'" class="manager-mobile-home">
@@ -101,25 +199,29 @@ watch(() => props.user.account, () => { void loadManagerData() }, { immediate: t
       </div>
     </section>
 
-    <section v-else-if="activeTab === 'assets'" class="manager-mobile-content">
-      <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="query" type="search" inputmode="search" autocomplete="off" placeholder="资产编码、名称、使用人或位置"></label>
-      <p class="manager-mobile-count">共 {{ filteredAssets.length }} 项资产</p>
-      <div v-if="filteredAssets.length" class="manager-mobile-asset-list"><button v-for="asset in filteredAssets" :key="asset.id" type="button" @click="detail = asset"><span><el-icon><Box /></el-icon></span><div><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.location || '未设置位置' }}</small><small>使用人：{{ displayAssetOwner(asset) || '未分配' }}</small></div><em :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></button></div>
-      <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>未找到匹配资产</span></div>
+    <section v-else-if="activeTab === 'workspace'" class="manager-mobile-workspace">
+      <section v-if="workspacePanel === 'menu'" class="manager-mobile-workspace-section" aria-labelledby="manager-workspace-functions"><h2 id="manager-workspace-functions">管理功能</h2><div class="manager-mobile-workspace-grid"><button type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--blue" @click="openWorkspacePanel('assets')"><span><el-icon><Box /></el-icon></span><strong>资产台账</strong></button><button type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--amber" @click="openWorkspacePanel('approvals')"><span><el-icon><Tickets /></el-icon></span><strong>审批处理</strong><b v-if="pendingApprovals.length">{{ pendingApprovals.length > 9 ? '9+' : pendingApprovals.length }}</b></button></div></section>
+      <section v-else-if="workspacePanel === 'assets'" class="manager-mobile-content">
+        <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="query" type="search" inputmode="search" autocomplete="off" placeholder="资产编码、名称、使用人或位置"></label>
+        <p class="manager-mobile-count">共 {{ filteredAssets.length }} 项资产</p>
+        <div v-if="filteredAssets.length" class="manager-mobile-asset-list"><button v-for="asset in filteredAssets" :key="asset.id" type="button" @click="openDetail(asset)"><span><el-icon><Box /></el-icon></span><div><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.location || '未设置位置' }}</small><small>使用人：{{ displayAssetOwner(asset) || '未分配' }}</small></div><em :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></button></div>
+        <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>未找到匹配资产</span></div>
+      </section>
+      <section v-else class="manager-mobile-content">
+        <p v-if="!canReview" class="manager-mobile-notice">当前 ECP 账号没有审批权限，仅可查看当前范围内的申请。</p>
+        <div v-if="pendingApprovals.length" class="manager-mobile-approval-list"><article v-for="item in pendingApprovals" :key="item.id"><div class="manager-mobile-approval-main"><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.applicant || '未填写申请人' }} · {{ item.date || '-' }}</small><small>{{ item.id }} · {{ item.asset || '未关联资产' }}</small></div><span class="manager-mobile-status is-pending">{{ item.status || '待审批' }}</span><div v-if="canReview" class="mobile-approval-actions"><button type="button" class="mobile-approval-actions__reject" @click="openDecision(item, 'reject')"><el-icon><Close /></el-icon>驳回</button><button type="button" class="mobile-approval-actions__approve" @click="openDecision(item, 'approve')"><el-icon><Check /></el-icon>同意</button></div></article></div>
+        <div v-else class="manager-mobile-empty"><el-icon><Tickets /></el-icon><span>暂无待审批申请</span></div>
+      </section>
     </section>
 
-    <section v-else-if="activeTab === 'approvals'" class="manager-mobile-content">
-      <p v-if="!canReview" class="manager-mobile-notice">当前 ECP 账号没有审批权限，仅可查看当前范围内的申请。</p>
-      <div v-if="pendingApprovals.length" class="manager-mobile-approval-list"><article v-for="item in pendingApprovals" :key="item.id"><div class="manager-mobile-approval-main"><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.applicant || '未填写申请人' }} · {{ item.date || '-' }}</small><small>{{ item.id }} · {{ item.asset || '未关联资产' }}</small></div><span class="manager-mobile-status is-pending">{{ item.status || '待审批' }}</span><div v-if="canReview" class="mobile-approval-actions"><button type="button" class="mobile-approval-actions__reject" @click="openDecision(item, 'reject')"><el-icon><Close /></el-icon>驳回</button><button type="button" class="mobile-approval-actions__approve" @click="openDecision(item, 'approve')"><el-icon><Check /></el-icon>同意</button></div></article></div>
-      <div v-else class="manager-mobile-empty"><el-icon><Tickets /></el-icon><span>暂无待审批申请</span></div>
-    </section>
+    <section v-else-if="activeTab === 'messages'" class="manager-mobile-message-page"><article class="manager-mobile-system-message"><span><el-icon><Tickets /></el-icon></span><div><strong>系统信息</strong><p>资产台账和审批处理可在工作台使用。</p></div></article></section>
 
     <section v-else class="manager-mobile-profile-page"><section class="manager-mobile-profile-card"><span><el-icon><User /></el-icon></span><div><strong>{{ user.name || '管理员' }}</strong><small>{{ user.managerRoleName || user.department || user.company || 'ECP 统一账号' }}</small></div></section><button type="button" class="manager-mobile-profile-switch" @click="emit('switchToEmployee')"><el-icon><User /></el-icon>切换至员工端</button></section>
 
-    <nav class="manager-mobile-nav" aria-label="管理端导航"><button type="button" :class="{ active: activeTab === 'home' }" @click="activeTab = 'home'"><el-icon><House /></el-icon><span>首页</span></button><button type="button" :class="{ active: activeTab === 'assets' }" @click="activeTab = 'assets'"><el-icon><Box /></el-icon><span>工作台</span></button><button type="button" :class="{ active: activeTab === 'approvals' }" @click="activeTab = 'approvals'"><el-icon><Tickets /></el-icon><span>消息</span><b v-if="pendingApprovals.length">{{ pendingApprovals.length > 9 ? '9+' : pendingApprovals.length }}</b></button><button type="button" :class="{ active: activeTab === 'profile' }" @click="activeTab = 'profile'"><el-icon><User /></el-icon><span>我的</span></button></nav>
+    <nav class="manager-mobile-nav" aria-label="管理端导航"><button type="button" :class="{ active: activeTab === 'home' }" @click="openManagerTab('home')"><el-icon><House /></el-icon><span>首页</span></button><button type="button" :class="{ active: activeTab === 'workspace' }" @click="openManagerTab('workspace')"><el-icon><Box /></el-icon><span>工作台</span></button><button type="button" :class="{ active: activeTab === 'messages' }" @click="openManagerTab('messages')"><el-icon><Tickets /></el-icon><span>消息</span></button><button type="button" :class="{ active: activeTab === 'profile' }" @click="openManagerTab('profile')"><el-icon><User /></el-icon><span>我的</span></button></nav>
 
-    <div v-if="detail" class="manager-mobile-backdrop" @click.self="detail = null"><section class="manager-mobile-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><header><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="detail = null">×</button></header><div class="manager-mobile-code">{{ displayAssetCode(detail) }}<span :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div></dl></section></div>
-    <div v-if="decisionItem" class="manager-mobile-backdrop" @click.self="closeDecision"><section class="manager-mobile-sheet" role="dialog" aria-modal="true" aria-label="处理审批"><header><h2>{{ decision === 'approve' ? '同意申请' : '驳回申请' }}</h2><button type="button" aria-label="关闭" :disabled="deciding" @click="closeDecision">×</button></header><p>{{ decisionItem.type || '资产申请' }} · {{ decisionItem.applicant || '未填写申请人' }}</p><label for="mobile-decision-reason">处理意见（可选）</label><textarea id="mobile-decision-reason" v-model="decisionReason" rows="3" maxlength="200" placeholder="填写审批意见"></textarea><button class="manager-mobile-submit" type="button" :disabled="deciding" @click="submitDecision">{{ deciding ? '正在提交' : decision === 'approve' ? '确认同意' : '确认驳回' }}</button></section></div>
+    <div v-if="detail" class="manager-mobile-backdrop" @click.self="closeCurrentLayer"><section class="manager-mobile-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><header><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></header><div class="manager-mobile-code">{{ displayAssetCode(detail) }}<span :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div></dl></section></div>
+    <div v-if="decisionItem" class="manager-mobile-backdrop" @click.self="closeCurrentLayer"><section class="manager-mobile-sheet" role="dialog" aria-modal="true" aria-label="处理审批"><header><h2>{{ decision === 'approve' ? '同意申请' : '驳回申请' }}</h2><button type="button" aria-label="关闭" :disabled="deciding" @click="closeCurrentLayer">×</button></header><p>{{ decisionItem.type || '资产申请' }} · {{ decisionItem.applicant || '未填写申请人' }}</p><label for="mobile-decision-reason">处理意见（可选）</label><textarea id="mobile-decision-reason" v-model="decisionReason" rows="3" maxlength="200" placeholder="填写审批意见"></textarea><button class="manager-mobile-submit" type="button" :disabled="deciding" @click="submitDecision">{{ deciding ? '正在提交' : decision === 'approve' ? '确认同意' : '确认驳回' }}</button></section></div>
     <div v-if="state.loading" class="manager-mobile-loading" aria-live="polite">正在加载</div>
   </main>
 </template>
@@ -140,4 +242,5 @@ body:has(.manager-mobile-app) { overflow: auto; background: #f4f7fb; } body:has(
 .manager-mobile-data-card span { font-size: 12px; white-space: nowrap; }.manager-mobile-data-card strong { color: #182033; font-size: 22px; font-weight: 500; line-height: 1; }
 .manager-mobile-profile-page { display: grid; gap: 12px; padding-top: 14px; }.manager-mobile-profile-card, .manager-mobile-profile-switch { border: 1px solid #e3eaf2; border-radius: 9px; padding: 14px; display: flex; align-items: center; gap: 11px; color: #243b55; background: #fff; text-align: left; }.manager-mobile-profile-card > span { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #257ec1; background: #eaf5ff; font-size: 21px; }.manager-mobile-profile-card div { min-width: 0; display: grid; gap: 4px; }.manager-mobile-profile-card strong { font-size: 15px; }.manager-mobile-profile-card small { overflow: hidden; color: #8796a7; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }.manager-mobile-profile-switch { justify-content: flex-start; border: 0; width: 100%; font: inherit; }.manager-mobile-profile-switch .el-icon { color: #2584cf; font-size: 19px; }
 .manager-mobile-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); min-height: 60px; padding-top: 6px; border-top-color: #e7ebef; box-shadow: 0 -3px 12px rgba(35,63,92,.06); }.manager-mobile-nav button { font-size: 11px; }.manager-mobile-nav button.active { color: #2b8bd7; }.manager-mobile-nav .el-icon { font-size: 21px; }
+.manager-mobile-workspace { margin: 0 -16px; padding-top: 8px; background: #f1f3f6; }.manager-mobile-workspace-section { padding: 15px 16px 18px; background: #fff; }.manager-mobile-workspace-section h2 { margin: 0 0 14px; color: #1b2b42; font-size: 18px; }.manager-mobile-workspace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }.manager-mobile-workspace-action { min-height: 94px; position: relative; border: 1px solid #e8eef4; border-radius: 8px; padding: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 10px; color: #1c304a; background: #fff; text-align: left; }.manager-mobile-workspace-action > span { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 21px; }.manager-mobile-workspace-action strong { overflow-wrap: anywhere; font-size: 14px; font-weight: 500; }.manager-mobile-workspace-action b { position: absolute; top: 8px; right: 8px; min-width: 16px; border-radius: 8px; padding: 1px 4px; color: #fff; background: #e55757; font-size: 10px; text-align: center; }.manager-mobile-workspace-action--blue > span { background: #358ee6; }.manager-mobile-workspace-action--amber > span { background: #f3a933; }.manager-mobile-message-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-system-message { min-height: 58px; padding: 4px 0; display: flex; align-items: center; gap: 12px; color: #243b55; }.manager-mobile-system-message > span { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 8px; display: grid; place-items: center; color: #2584cf; background: #eaf5ff; font-size: 21px; }.manager-mobile-system-message div { min-width: 0; display: grid; gap: 4px; }.manager-mobile-system-message strong { font-size: 14px; }.manager-mobile-system-message p { margin: 0; color: #8190a1; font-size: 12px; line-height: 1.45; }
 </style>
