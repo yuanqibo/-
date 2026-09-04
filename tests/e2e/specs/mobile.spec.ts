@@ -20,8 +20,9 @@ test.describe('移动资产工作台', () => {
 
     await page.goto('/')
     await expect(page).toHaveURL(/\/m$/)
-    await expect(page.locator('.mobile-app')).toBeVisible()
-    await expect(page.getByRole('heading', { name: '你好，测试管理员', exact: true })).toBeVisible()
+    await expect(page.locator('.manager-mobile-app')).toBeVisible()
+    await expect(page.locator('.mobile-bottom-nav')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '管理工作台', exact: true })).toBeVisible()
     await expect(page.getByText('移动端测试笔记本', { exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: '移动端导航' })).toBeVisible()
     await page.getByRole('navigation', { name: '移动端导航' }).getByRole('button', { name: '待审批', exact: true }).click()
