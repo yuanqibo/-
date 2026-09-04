@@ -297,11 +297,11 @@ describe('MobilePage ECP session gate', () => {
 
     expect(wrapper.find('.manager-mobile-home').text()).toContain('我的数据')
     expect(wrapper.findAll('.manager-mobile-data-card')).toHaveLength(8)
-    const ledgerButton = wrapper.findAll('button').find((button) => button.text().trim() === '资产')
+    const ledgerButton = wrapper.findAll('button').find((button) => button.text().trim() === '工作台')
     await ledgerButton?.trigger('click')
     expect(wrapper.text()).toContain('其他同事的资产')
 
-    const approvalsButton = wrapper.findAll('button').find((button) => button.text().trim().startsWith('审批'))
+    const approvalsButton = wrapper.findAll('button').find((button) => button.text().trim().startsWith('消息'))
     await approvalsButton?.trigger('click')
     expect(wrapper.text()).toContain('REQ-MOBILE-001')
     const approveButton = wrapper.findAll('button').find((button) => button.text().includes('同意'))
@@ -336,7 +336,7 @@ describe('MobilePage ECP session gate', () => {
 
     const wrapper = mountPage()
     await wrapper.vm.$nextTick()
-    const approvalsButton = wrapper.findAll('button').find((button) => button.text().trim().startsWith('审批'))
+    const approvalsButton = wrapper.findAll('button').find((button) => button.text().trim().startsWith('消息'))
     await approvalsButton?.trigger('click')
 
     expect(wrapper.text()).toContain('REQ-MOBILE-002')

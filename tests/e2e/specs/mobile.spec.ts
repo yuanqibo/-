@@ -31,7 +31,7 @@ test.describe('移动资产工作台', () => {
     await expect(page.locator('.manager-mobile-app')).toBeVisible()
     await expect(page.getByText('移动端测试笔记本', { exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: '管理端导航' })).toBeVisible()
-    await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '审批', exact: true }).click()
+    await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '消息', exact: true }).click()
     await expect(page.getByRole('heading', { name: '审批中心', exact: true })).toBeVisible()
     await expect(page.getByText('MOB-REQ-001', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '同意', exact: true })).toBeVisible()
