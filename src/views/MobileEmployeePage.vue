@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Box, Camera, ChatLineRound, DocumentAdd, Files, House, Memo, Refresh, Search, Tickets, User, UserFilled } from '@element-plus/icons-vue'
+import { ArrowLeft, Box, Camera, ChatLineRound, DocumentAdd, Files, House, Memo, Search, Tickets, User } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { usePortalSession } from '../core/auth/portal-session'
 import { useAssets } from '../features/assets/composables/useAssets'
@@ -10,14 +10,14 @@ import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetReco
 import { extractScannedAssetCode } from '../features/assets/composables/assetScan'
 import { FeishuScanUnavailableError, scanWithFeishu } from '../features/assets/composables/feishuScan'
 
-type MobileTab = 'home' | 'workspace' | 'messages' | 'assets'
+type MobileTab = 'home' | 'workspace' | 'messages' | 'profile'
 type AssetStatusFilter = 'all' | 'repairing' | 'returning' | 'handover' | 'borrowReturning'
 
 const { ready, user, errorMessage } = usePortalSession()
-const emit = defineEmits<{ switchToManager: [] }>()
 const { state, assets, loadAssets } = useAssets()
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
 const activeTab = ref<MobileTab>('home')
+const assetPageOpen = ref(false)
 const query = ref('')
 const assetQuery = ref('')
 const assetStatusFilter = ref<AssetStatusFilter>('all')
@@ -28,8 +28,6 @@ const detail = ref<AssetRecord | null>(null)
 const requestOpen = ref(false)
 const requestType = ref('资产领用')
 const requestAssetId = ref('')
-const canSwitchToManager = computed(() => Boolean(user.value?.managerRoleCode))
-
 const normalize = (value: unknown): string => String(value || '').trim().toLowerCase()
 const matchesCurrentSubject = (value: unknown): boolean => {
   const subject = normalize(user.value?.externalSubject)
@@ -119,8 +117,9 @@ const lookup = (): void => {
 }
 const showAssets = (filter: AssetStatusFilter = 'all'): void => {
   assetStatusFilter.value = filter
-  activeTab.value = 'assets'
+  assetPageOpen.value = true
 }
+const closeAssets = (): void => { assetPageOpen.value = false; assetQuery.value = '' }
 const openRequest = (type: string, asset?: AssetRecord): void => {
   requestType.value = type
   requestAssetId.value = asset?.id || ''
@@ -143,21 +142,22 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
   </main>
   <main v-else class="mobile-app">
     <header class="mobile-header">
+      <button v-if="assetPageOpen" class="mobile-back-button" type="button" aria-label="返回首页" @click="closeAssets"><el-icon><ArrowLeft /></el-icon></button>
       <div>
         <span class="mobile-eyebrow">资产管理</span>
-        <h1>{{ activeTab === 'assets' ? '我的资产' : activeTab === 'workspace' ? '工作台' : activeTab === 'messages' ? '消息' : `你好，${user?.name || '同事'}` }}</h1>
+        <h1>{{ assetPageOpen ? '我的资产' : activeTab === 'workspace' ? '工作台' : activeTab === 'messages' ? '消息' : activeTab === 'profile' ? '我的' : `你好，${user?.name || '同事'}` }}</h1>
       </div>
-      <div class="mobile-header-actions"><button v-if="canSwitchToManager" class="mobile-view-switch" type="button" @click="emit('switchToManager')">管理端</button><button class="mobile-icon-button" type="button" aria-label="刷新数据" @click="loadMobileData"><el-icon><Refresh /></el-icon></button></div>
     </header>
 
-    <section v-if="activeTab === 'home'" class="mobile-home">
-      <section class="mobile-welcome-band">
-        <div class="mobile-welcome-copy"><span class="mobile-avatar"><el-icon><UserFilled /></el-icon></span><div><p>资产管理平台</p><h2>{{ user?.name || '同事' }}，欢迎回来</h2></div></div>
-        <button class="mobile-welcome-scan" type="button" :disabled="scanBusy" @click="openScanner"><el-icon><Camera /></el-icon><span>{{ scanBusy ? '正在打开飞书扫码' : '飞书扫码查资产' }}</span></button>
-      </section>
+    <section v-if="assetPageOpen" class="mobile-assets-page">
+      <div class="mobile-assets-toolbar"><label class="mobile-assets-search"><el-icon><Search /></el-icon><input v-model="assetQuery" type="text" inputmode="search" autocomplete="off" placeholder="请输入关键字搜索"></label><button type="button" class="mobile-assets-camera" aria-label="相机" :disabled="scanBusy" @click="openScanner"><el-icon><Camera /></el-icon></button></div>
+      <div class="mobile-status-tabs" role="tablist" aria-label="资产状态筛选"><button v-for="tab in assetStatusTabs" :key="tab.key" type="button" role="tab" :aria-selected="assetStatusFilter === tab.key" :class="{ active: assetStatusFilter === tab.key }" @click="assetStatusFilter = tab.key">{{ tab.label }}</button></div>
+      <div class="mobile-assets-count">共 {{ visibleAssets.length }} 项资产</div>
+      <div v-if="visibleAssets.length" class="mobile-asset-list mobile-asset-list-wide"><button v-for="asset in visibleAssets" :key="asset.id" class="mobile-asset-card mobile-asset-card-detail" type="button" @click="detail = asset"><div class="mobile-asset-code-row"><span>资产编码：{{ displayAssetCode(asset) }}</span><em class="mobile-status" :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></div><div class="mobile-asset-detail-body"><span class="mobile-asset-image"><img v-if="asset.image" :src="asset.image" alt=""><el-icon v-else><Box /></el-icon></span><span class="mobile-asset-copy"><strong>{{ asset.name || '未命名资产' }}</strong><small>领用时间：{{ asset.receiveDate || asset.borrowDate || asset.purchaseDate || '-' }}</small><small>品牌-型号：{{ [asset.brand, asset.model].filter(Boolean).join(' ') || '-' }}</small><small>管理员：{{ asset.custodian || '-' }}</small></span></div></button></div>
+      <div v-else class="mobile-empty"><el-icon><Box /></el-icon><span>{{ assetQuery ? '未找到匹配资产' : '暂无资产' }}</span></div>
+    </section>
 
-      <section class="mobile-banner" aria-label="资产管理平台介绍"><div><strong>资产管理平台</strong><p>让管理更高效的固定资产云管家</p><small>统一管理资产全生命周期，信息清晰可追溯</small></div><span class="mobile-banner-mark"><el-icon><Box /></el-icon></span></section>
-
+    <section v-else-if="activeTab === 'home'" class="mobile-home">
       <section class="mobile-summary-grid" aria-label="工作摘要">
         <button type="button" @click="showAssets('all')"><span>我的资产</span><strong>{{ myAssets.length }}</strong><el-icon><Files /></el-icon></button>
         <button type="button" @click="activeTab = 'messages'"><span>审批任务</span><strong>{{ pendingRequests.length }}</strong><el-icon><Memo /></el-icon></button>
@@ -173,30 +173,24 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
       <section v-if="myAssets.length" class="mobile-home-assets"><div class="mobile-section-head"><div><h2>最近资产</h2><p>快速查看当前使用中的资产</p></div><button type="button" @click="showAssets('all')">查看全部</button></div><div class="mobile-asset-list"><button v-for="asset in myAssets.slice(0, 3)" :key="asset.id" class="mobile-asset-card" type="button" @click="detail = asset"><span class="mobile-asset-mark"><el-icon><Box /></el-icon></span><span class="mobile-asset-copy"><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.model || asset.category || '未设置型号' }}</small></span><span class="mobile-status" :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</span></button></div></section>
     </section>
 
-    <section v-else-if="activeTab === 'assets'" class="mobile-assets-page">
-      <div class="mobile-assets-toolbar"><label class="mobile-assets-search"><el-icon><Search /></el-icon><input v-model="assetQuery" type="search" inputmode="search" autocomplete="off" placeholder="请输入关键字搜索"></label><button type="button" class="mobile-assets-scan" aria-label="飞书扫码查资产" :disabled="scanBusy" @click="openScanner"><el-icon><Camera /></el-icon></button></div>
-      <div class="mobile-status-tabs" role="tablist" aria-label="资产状态筛选"><button v-for="tab in assetStatusTabs" :key="tab.key" type="button" role="tab" :aria-selected="assetStatusFilter === tab.key" :class="{ active: assetStatusFilter === tab.key }" @click="assetStatusFilter = tab.key">{{ tab.label }}</button></div>
-      <div class="mobile-assets-count">共 {{ visibleAssets.length }} 项资产</div>
-      <div v-if="visibleAssets.length" class="mobile-asset-list mobile-asset-list-wide"><button v-for="asset in visibleAssets" :key="asset.id" class="mobile-asset-card mobile-asset-card-detail" type="button" @click="detail = asset"><div class="mobile-asset-code-row"><span>资产编码：{{ displayAssetCode(asset) }}</span><em class="mobile-status" :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></div><div class="mobile-asset-detail-body"><span class="mobile-asset-image"><img v-if="asset.image" :src="asset.image" alt=""><el-icon v-else><Box /></el-icon></span><span class="mobile-asset-copy"><strong>{{ asset.name || '未命名资产' }}</strong><small>领用时间：{{ asset.receiveDate || asset.borrowDate || asset.purchaseDate || '-' }}</small><small>品牌-型号：{{ [asset.brand, asset.model].filter(Boolean).join(' ') || '-' }}</small><small>管理员：{{ asset.custodian || '-' }}</small></span></div></button></div>
-      <div v-else class="mobile-empty"><el-icon><Box /></el-icon><span>{{ assetQuery ? '未找到匹配资产' : '暂无资产' }}</span></div>
-    </section>
-
     <section v-else-if="activeTab === 'workspace'" class="mobile-workspace-page">
       <section class="mobile-workspace-actions"><button type="button" class="mobile-action mobile-action-primary" :disabled="scanBusy" @click="openScanner"><span><el-icon><Camera /></el-icon></span><strong>飞书扫码查资产</strong><small>直接调用飞书扫码</small></button><button type="button" class="mobile-action" @click="openRequest('资产领用')"><span><el-icon><DocumentAdd /></el-icon></span><strong>申请领用</strong><small>提交领用申请</small></button><button type="button" class="mobile-action" @click="openRequest('资产借用')"><span><el-icon><Box /></el-icon></span><strong>申请借用</strong><small>填写归还日期</small></button></section>
       <section class="mobile-section-head"><div><h2>待处理申请</h2><p>{{ pendingRequests.length ? `${pendingRequests.length} 条申请等待处理` : '暂无待处理申请' }}</p></div><button type="button" @click="activeTab = 'messages'">查看记录</button></section>
       <div v-if="pendingRequests.length" class="mobile-request-list"><article v-for="item in pendingRequests.slice(0, 5)" :key="item.id" class="mobile-request-card"><div><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.date || '-' }} · {{ item.asset || '未关联资产' }}</small></div><span class="mobile-status is-pending">{{ item.status || '处理中' }}</span></article></div><div v-else class="mobile-empty"><el-icon><Memo /></el-icon><span>暂无待处理申请</span></div>
     </section>
 
-    <section v-else class="mobile-tab-content">
+    <section v-else-if="activeTab === 'messages'" class="mobile-tab-content">
       <div v-if="myRequests.length" class="mobile-request-list"><article v-for="item in myRequests" :key="item.id" class="mobile-request-card"><div><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.date || '-' }} · {{ item.asset || '未关联资产' }}</small></div><span class="mobile-status is-pending">{{ item.status || '处理中' }}</span></article></div><div v-else class="mobile-empty"><el-icon><Tickets /></el-icon><span>暂无申请记录</span></div>
       <button class="mobile-primary-button" type="button" @click="openRequest('资产领用')"><el-icon><DocumentAdd /></el-icon>发起新申请</button>
     </section>
 
-    <nav class="mobile-bottom-nav" aria-label="移动端导航">
+    <section v-else class="mobile-profile-page"><section class="mobile-profile-card"><span class="mobile-profile-avatar"><el-icon><User /></el-icon></span><div><strong>{{ user?.name || '同事' }}</strong><small>{{ user?.department || user?.company || 'ECP 统一账号' }}</small></div></section><button class="mobile-profile-link" type="button" @click="showAssets('all')"><span><el-icon><Files /></el-icon>我的资产</span><strong>{{ myAssets.length }}</strong></button></section>
+
+    <nav v-if="!assetPageOpen" class="mobile-bottom-nav" aria-label="移动端导航">
       <button type="button" :class="{ active: activeTab === 'home' }" @click="activeTab = 'home'"><el-icon><House /></el-icon><span>首页</span></button>
       <button type="button" :class="{ active: activeTab === 'workspace' }" @click="activeTab = 'workspace'"><el-icon><Memo /></el-icon><span>工作台</span></button>
       <button type="button" :class="{ active: activeTab === 'messages' }" @click="activeTab = 'messages'"><el-icon><ChatLineRound /></el-icon><span>消息</span><b v-if="pendingRequests.length">{{ pendingRequests.length > 9 ? '9+' : pendingRequests.length }}</b></button>
-      <button type="button" :class="{ active: activeTab === 'assets' }" @click="showAssets('all')"><el-icon><User /></el-icon><span>我的</span></button>
+      <button type="button" :class="{ active: activeTab === 'profile' }" @click="activeTab = 'profile'"><el-icon><User /></el-icon><span>我的</span></button>
     </nav>
 
     <div v-if="scanOpen" class="mobile-sheet-backdrop" @click.self="closeScanner">
@@ -216,10 +210,6 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
 .mobile-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .mobile-eyebrow { color: #64809a; font-size: 12px; }
 .mobile-header h1 { margin: 5px 0 0; font-size: 24px; line-height: 1.2; letter-spacing: 0; }
-.mobile-header-actions { display: flex; gap: 7px; }.mobile-icon-button { width: 40px; height: 40px; border: 1px solid #dbe4ee; border-radius: 10px; display: grid; place-items: center; color: #2167ad; background: #fff; font-size: 18px; }.mobile-view-switch { height: 40px; border: 1px solid #dbe4ee; border-radius: 10px; padding: 0 10px; color: #2167ad; background: #fff; font-size: 13px; }
-.mobile-search { width: 100%; min-height: 48px; border: 1px solid #dce6ef; border-radius: 12px; padding: 0 14px; display: flex; align-items: center; gap: 9px; color: #8291a4; background: #fff; text-align: left; }
-.mobile-search span { flex: 1; font-size: 14px; }
-.mobile-quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 14px 0 26px; }
 .mobile-action { min-height: 112px; border: 1px solid #e3eaf2; border-radius: 12px; padding: 13px 9px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: #24344d; background: #fff; text-align: left; }
 .mobile-action > span { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: #1776b9; background: #eaf5fb; font-size: 17px; }
 .mobile-action strong { font-size: 13px; }
@@ -262,18 +252,6 @@ body:has(.mobile-app) .asset-request-dialog .el-dialog__footer { padding: 10px 1
 .mobile-header { min-height: 64px; margin: 0 -16px; padding: 14px 16px 10px; box-sizing: border-box; background: #fff; border-bottom: 1px solid #edf0f4; }
 .mobile-eyebrow { color: #7d8b9b; font-size: 11px; }
 .mobile-header h1 { margin-top: 3px; color: #182b46; font-size: 20px; }
-.mobile-icon-button, .mobile-view-switch { height: 36px; border-radius: 8px; }
-.mobile-welcome-band { margin: 0 -16px; padding: 18px 16px 20px; color: #fff; background: #168fe0; }
-.mobile-welcome-copy { display: flex; align-items: center; gap: 10px; }
-.mobile-avatar { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #2789d8; background: #fff; font-size: 20px; }
-.mobile-welcome-copy p { margin: 0 0 3px; color: rgba(255,255,255,.75); font-size: 11px; }
-.mobile-welcome-copy h2 { margin: 0; color: #fff; font-size: 19px; font-weight: 600; }
-.mobile-welcome-scan { min-height: 36px; margin-top: 15px; border: 1px solid rgba(255,255,255,.55); border-radius: 7px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; color: #fff; background: rgba(0,70,140,.2); font-size: 12px; }
-.mobile-banner { min-height: 132px; margin: 14px 0 16px; border-radius: 10px; padding: 18px 16px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #fff; background: #14547d; overflow: hidden; }
-.mobile-banner strong { display: block; margin-bottom: 12px; font-size: 22px; }
-.mobile-banner p { margin: 0 0 9px; color: rgba(255,255,255,.88); font-size: 13px; }
-.mobile-banner small { color: rgba(255,255,255,.62); font-size: 10px; }
-.mobile-banner-mark { width: 72px; height: 72px; flex: 0 0 auto; border: 1px solid rgba(255,255,255,.25); border-radius: 50%; display: grid; place-items: center; color: #6de0e2; font-size: 38px; box-shadow: 0 0 0 10px rgba(110,220,224,.08), 0 0 0 20px rgba(110,220,224,.05); }
 .mobile-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
 .mobile-summary-grid button { min-height: 88px; position: relative; border: 1px solid #e4eaf1; border-radius: 9px; padding: 14px; display: grid; align-content: center; gap: 8px; color: #455b74; background: #fff; text-align: left; }
 .mobile-summary-grid span { font-size: 13px; }
@@ -295,8 +273,8 @@ body:has(.mobile-app) .asset-request-dialog .el-dialog__footer { padding: 10px 1
 .mobile-assets-page { min-height: calc(100dvh - 64px); margin: 0 -16px; padding-bottom: 18px; background: #f5f6f8; }
 .mobile-assets-toolbar { padding: 12px 16px; display: flex; gap: 8px; background: #2d8ce5; }
 .mobile-assets-search { height: 44px; min-width: 0; flex: 1; box-sizing: border-box; border-radius: 7px; padding: 0 12px; display: flex; align-items: center; gap: 8px; color: #8595a5; background: #fff; }
-.mobile-assets-search input { min-width: 0; flex: 1; border: 0; outline: 0; color: #273c55; font-size: 14px; }
-.mobile-assets-scan { width: 44px; height: 44px; border: 1px solid rgba(255,255,255,.65); border-radius: 7px; display: grid; place-items: center; color: #fff; background: transparent; font-size: 22px; }
+.mobile-assets-search input { min-width: 0; flex: 1; border: 0; outline: 0; appearance: none; -webkit-appearance: none; color: #273c55; background: transparent; font-size: 14px; }
+.mobile-assets-camera { width: 44px; height: 44px; border: 1px solid rgba(255,255,255,.65); border-radius: 7px; display: grid; place-items: center; color: #fff; background: transparent; font-size: 22px; }
 .mobile-status-tabs { display: flex; gap: 0; overflow-x: auto; padding: 0 16px; background: #fff; border-bottom: 1px solid #e2e7ed; scrollbar-width: none; }
 .mobile-status-tabs::-webkit-scrollbar { display: none; }
 .mobile-status-tabs button { min-width: 68px; height: 48px; position: relative; border: 0; padding: 0 8px; color: #687789; background: transparent; font-size: 13px; white-space: nowrap; }
@@ -319,5 +297,13 @@ body:has(.mobile-app) .asset-request-dialog .el-dialog__footer { padding: 10px 1
 .mobile-bottom-nav button.active { color: #2b8bd7; }
 .mobile-bottom-nav .el-icon { font-size: 21px; }
 .mobile-sheet-backdrop { z-index: 100; }
-@media (max-width: 360px) { .mobile-data-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }.mobile-banner strong { font-size: 19px; }.mobile-asset-image { width: 86px; height: 86px; } }
+.mobile-header:has(.mobile-back-button) { justify-content: flex-start; gap: 10px; }
+.mobile-back-button { width: 34px; height: 34px; flex: 0 0 auto; margin-top: 2px; border: 0; border-radius: 7px; display: grid; place-items: center; color: #2d5f8b; background: #edf5fb; font-size: 19px; }
+.mobile-app:has(.mobile-assets-page) { padding-bottom: 0; }
+.mobile-profile-page { display: grid; gap: 12px; padding-top: 14px; }
+.mobile-profile-card, .mobile-profile-link { border: 1px solid #e3eaf2; border-radius: 9px; padding: 14px; display: flex; align-items: center; gap: 11px; color: #243b55; background: #fff; text-align: left; }
+.mobile-profile-avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #257ec1; background: #eaf5ff; font-size: 21px; }
+.mobile-profile-card div { min-width: 0; display: grid; gap: 4px; }.mobile-profile-card strong { font-size: 15px; }.mobile-profile-card small { overflow: hidden; color: #8796a7; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.mobile-profile-link { justify-content: space-between; }.mobile-profile-link span { display: inline-flex; align-items: center; gap: 8px; }.mobile-profile-link .el-icon { color: #2584cf; font-size: 19px; }.mobile-profile-link strong { color: #2584cf; font-size: 18px; }
+@media (max-width: 360px) { .mobile-data-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }.mobile-asset-image { width: 86px; height: 86px; } }
 </style>
