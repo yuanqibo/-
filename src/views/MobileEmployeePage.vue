@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { Box, ChatLineRound, DocumentAdd, Download, Files, FullScreen, House, Memo, RefreshLeft, Search, Switch, TakeawayBox, Tickets, User } from '@element-plus/icons-vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Box, ChatLineRound, Download, Files, FullScreen, House, Memo, RefreshLeft, Search, Switch, TakeawayBox, Tickets, User } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { usePortalSession } from '../core/auth/portal-session'
 import { useAssets } from '../features/assets/composables/useAssets'
@@ -12,6 +12,17 @@ import { FeishuScanUnavailableError, scanWithFeishu } from '../features/assets/c
 
 type MobileTab = 'home' | 'workspace' | 'messages' | 'profile'
 type AssetStatusFilter = 'all' | 'repairing' | 'returning' | 'handover' | 'borrowReturning'
+type MobileHistoryState = {
+  mobileAssetPortal: true
+  activeTab: MobileTab
+  assetPageOpen: boolean
+  assetQuery: string
+  assetStatusFilter: AssetStatusFilter
+  detailId: string
+  requestOpen: boolean
+  requestType: string
+  requestAssetId: string
+}
 
 const { ready, user, errorMessage } = usePortalSession()
 const { state, assets, loadAssets } = useAssets()
@@ -25,6 +36,8 @@ const detail = ref<AssetRecord | null>(null)
 const requestOpen = ref(false)
 const requestType = ref('资产领用')
 const requestAssetId = ref('')
+const historyReady = ref(false)
+const restoringHistory = ref(false)
 const normalize = (value: unknown): string => String(value || '').trim().toLowerCase()
 const matchesCurrentSubject = (value: unknown): boolean => {
   const subject = normalize(user.value?.externalSubject)
@@ -73,6 +86,75 @@ const assetStatusTabs: Array<{ key: AssetStatusFilter; label: string }> = [
   { key: 'borrowReturning', label: '归还中' }
 ]
 
+const mobileHistoryState = (): MobileHistoryState => ({
+  mobileAssetPortal: true,
+  activeTab: activeTab.value,
+  assetPageOpen: assetPageOpen.value,
+  assetQuery: assetQuery.value,
+  assetStatusFilter: assetStatusFilter.value,
+  detailId: detail.value?.id || '',
+  requestOpen: requestOpen.value,
+  requestType: requestType.value,
+  requestAssetId: requestAssetId.value
+})
+const isMobileHistoryState = (value: unknown): value is MobileHistoryState => {
+  return Boolean(value && typeof value === 'object' && (value as { mobileAssetPortal?: unknown }).mobileAssetPortal === true)
+}
+const replaceMobileHistory = (): void => {
+  if (!historyReady.value || typeof window === 'undefined') return
+  window.history.replaceState(mobileHistoryState(), '')
+}
+const navigateMobile = (action: () => void): void => {
+  if (!historyReady.value || typeof window === 'undefined') {
+    action()
+    return
+  }
+  replaceMobileHistory()
+  action()
+  window.history.pushState(mobileHistoryState(), '')
+}
+const restoreMobileHistory = async (state: MobileHistoryState): Promise<void> => {
+  restoringHistory.value = true
+  activeTab.value = state.activeTab
+  assetPageOpen.value = state.assetPageOpen
+  assetQuery.value = state.assetQuery
+  assetStatusFilter.value = state.assetStatusFilter
+  detail.value = state.detailId ? assets.value.find((asset) => asset.id === state.detailId) || null : null
+  requestOpen.value = state.requestOpen
+  requestType.value = state.requestType
+  requestAssetId.value = state.requestAssetId
+  await nextTick()
+  restoringHistory.value = false
+}
+const handleMobilePopState = (event: PopStateEvent): void => {
+  if (isMobileHistoryState(event.state)) void restoreMobileHistory(event.state)
+}
+const openTab = (tab: MobileTab): void => {
+  if (activeTab.value === tab && !assetPageOpen.value) return
+  navigateMobile(() => {
+    activeTab.value = tab
+    assetPageOpen.value = false
+  })
+}
+const openDetail = (asset: AssetRecord): void => {
+  navigateMobile(() => { detail.value = asset })
+}
+const closeCurrentLayer = (): void => {
+  if (historyReady.value && typeof window !== 'undefined' && isMobileHistoryState(window.history.state)) {
+    window.history.back()
+    return
+  }
+  detail.value = null
+  requestOpen.value = false
+}
+const setRequestOpen = (value: boolean): void => {
+  if (value) {
+    requestOpen.value = true
+    return
+  }
+  if (requestOpen.value) closeCurrentLayer()
+}
+
 const loadMobileData = async (): Promise<void> => {
   await Promise.all([loadAssets(true), loadApprovals()])
 }
@@ -84,7 +166,7 @@ const openScanner = async (): Promise<void> => {
     if (value) {
       assetQuery.value = value
       const asset = myAssets.value.find((item) => matchesAsset(item, value))
-      if (asset) detail.value = asset
+      if (asset) openDetail(asset)
       else ElMessage.warning('未找到匹配的资产，请检查编码')
     } else {
       ElMessage.info('飞书没有返回扫码内容')
@@ -100,13 +182,17 @@ const openScanner = async (): Promise<void> => {
   }
 }
 const showAssets = (filter: AssetStatusFilter = 'all'): void => {
-  assetStatusFilter.value = filter
-  assetPageOpen.value = true
+  navigateMobile(() => {
+    assetStatusFilter.value = filter
+    assetPageOpen.value = true
+  })
 }
 const openRequest = (type: string, asset?: AssetRecord): void => {
-  requestType.value = type
-  requestAssetId.value = asset?.id || ''
-  requestOpen.value = true
+  navigateMobile(() => {
+    requestType.value = type
+    requestAssetId.value = asset?.id || ''
+    requestOpen.value = true
+  })
 }
 const statusClass = (status: string): string => {
   if (['空闲', '上架'].includes(status)) return 'is-idle'
@@ -115,6 +201,18 @@ const statusClass = (status: string): string => {
   return 'is-other'
 }
 watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true })
+watch([activeTab, assetPageOpen, assetQuery, assetStatusFilter, detail, requestOpen, requestType, requestAssetId], () => {
+  if (!restoringHistory.value) replaceMobileHistory()
+})
+onMounted(() => {
+  if (typeof window === 'undefined') return
+  historyReady.value = true
+  replaceMobileHistory()
+  window.addEventListener('popstate', handleMobilePopState)
+})
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') window.removeEventListener('popstate', handleMobilePopState)
+})
 </script>
 
 <template>
@@ -126,7 +224,7 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
   <main v-else class="mobile-app">
     <header v-if="!assetPageOpen && activeTab !== 'workspace'" class="mobile-header">
       <div>
-        <span class="mobile-eyebrow">资产管理</span>
+        <span v-if="activeTab !== 'messages'" class="mobile-eyebrow">资产管理</span>
         <h1>{{ activeTab === 'messages' ? '消息' : activeTab === 'profile' ? '我的' : `你好，${user?.name || '同事'}` }}</h1>
       </div>
     </header>
@@ -135,14 +233,14 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
       <div class="mobile-assets-toolbar"><label class="mobile-assets-search"><el-icon><Search /></el-icon><input v-model="assetQuery" type="text" inputmode="search" autocomplete="off" placeholder="请输入关键字搜索"></label><button type="button" class="mobile-assets-scan" aria-label="飞书扫码查资产" :disabled="scanBusy" @click="openScanner"><el-icon><FullScreen /></el-icon></button></div>
       <div class="mobile-status-tabs" role="tablist" aria-label="资产状态筛选"><button v-for="tab in assetStatusTabs" :key="tab.key" type="button" role="tab" :aria-selected="assetStatusFilter === tab.key" :class="{ active: assetStatusFilter === tab.key }" @click="assetStatusFilter = tab.key">{{ tab.label }}</button></div>
       <div class="mobile-assets-count">共 {{ visibleAssets.length }} 项资产</div>
-      <div v-if="visibleAssets.length" class="mobile-asset-list mobile-asset-list-wide"><button v-for="asset in visibleAssets" :key="asset.id" class="mobile-asset-card mobile-asset-card-detail" type="button" @click="detail = asset"><div class="mobile-asset-code-row"><span>资产编码：{{ displayAssetCode(asset) }}</span><em class="mobile-status" :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></div><div class="mobile-asset-detail-body"><span class="mobile-asset-image"><img v-if="asset.image" :src="asset.image" alt=""><el-icon v-else><Box /></el-icon></span><span class="mobile-asset-copy"><strong>{{ asset.name || '未命名资产' }}</strong><small>领用时间：{{ asset.receiveDate || asset.borrowDate || asset.purchaseDate || '-' }}</small><small>品牌-型号：{{ [asset.brand, asset.model].filter(Boolean).join(' ') || '-' }}</small><small>管理员：{{ asset.custodian || '-' }}</small></span></div></button></div>
+      <div v-if="visibleAssets.length" class="mobile-asset-list mobile-asset-list-wide"><button v-for="asset in visibleAssets" :key="asset.id" class="mobile-asset-card mobile-asset-card-detail" type="button" @click="openDetail(asset)"><div class="mobile-asset-code-row"><span>资产编码：{{ displayAssetCode(asset) }}</span><em class="mobile-status" :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></div><div class="mobile-asset-detail-body"><span class="mobile-asset-image"><img v-if="asset.image" :src="asset.image" alt=""><el-icon v-else><Box /></el-icon></span><span class="mobile-asset-copy"><strong>{{ asset.name || '未命名资产' }}</strong><small>领用时间：{{ asset.receiveDate || asset.borrowDate || asset.purchaseDate || '-' }}</small><small>品牌-型号：{{ [asset.brand, asset.model].filter(Boolean).join(' ') || '-' }}</small><small>管理员：{{ asset.custodian || '-' }}</small></span></div></button></div>
       <div v-else class="mobile-empty"><el-icon><Box /></el-icon><span>{{ assetQuery ? '未找到匹配资产' : '暂无资产' }}</span></div>
     </section>
 
     <section v-else-if="activeTab === 'home'" class="mobile-home">
       <section class="mobile-summary-grid" aria-label="工作摘要">
         <button type="button" @click="showAssets('all')"><span>我的资产</span><strong>{{ myAssets.length }}</strong><el-icon><Files /></el-icon></button>
-        <button type="button" @click="activeTab = 'messages'"><span>审批任务</span><strong>{{ pendingRequests.length }}</strong><el-icon><Memo /></el-icon></button>
+        <button type="button" @click="openTab('messages')"><span>审批任务</span><strong>{{ pendingRequests.length }}</strong><el-icon><Memo /></el-icon></button>
       </section>
 
       <section class="mobile-data-section"><h2>我的数据</h2><div class="mobile-data-grid">
@@ -168,31 +266,30 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
       <section class="mobile-workspace-section" aria-labelledby="mobile-workspace-tasks">
         <h2 id="mobile-workspace-tasks">我的任务</h2>
         <div class="mobile-workspace-grid">
-          <button type="button" class="mobile-workspace-action mobile-workspace-action--blue" @click="activeTab = 'messages'"><span><el-icon><Tickets /></el-icon></span><strong>我的申请</strong></button>
-          <button type="button" class="mobile-workspace-action mobile-workspace-action--amber" @click="activeTab = 'messages'"><span><el-icon><Memo /></el-icon></span><strong>审批中</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--blue" @click="openTab('messages')"><span><el-icon><Tickets /></el-icon></span><strong>我的申请</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--amber" @click="openTab('messages')"><span><el-icon><Memo /></el-icon></span><strong>审批中</strong></button>
           <button type="button" class="mobile-workspace-action mobile-workspace-action--teal" @click="showAssets('returning')"><span><el-icon><RefreshLeft /></el-icon></span><strong>退还中</strong></button>
           <button type="button" class="mobile-workspace-action mobile-workspace-action--coral" @click="showAssets('handover')"><span><el-icon><User /></el-icon></span><strong>交接中</strong></button>
         </div>
       </section>
     </section>
 
-    <section v-else-if="activeTab === 'messages'" class="mobile-tab-content">
-      <div v-if="myRequests.length" class="mobile-request-list"><article v-for="item in myRequests" :key="item.id" class="mobile-request-card"><div><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.date || '-' }} · {{ item.asset || '未关联资产' }}</small></div><span class="mobile-status is-pending">{{ item.status || '处理中' }}</span></article></div><div v-else class="mobile-empty"><el-icon><Tickets /></el-icon><span>暂无申请记录</span></div>
-      <button class="mobile-primary-button" type="button" @click="openRequest('资产领用')"><el-icon><DocumentAdd /></el-icon>发起新申请</button>
+    <section v-else-if="activeTab === 'messages'" class="mobile-message-page">
+      <article class="mobile-system-message"><span class="mobile-system-message__icon"><el-icon><Memo /></el-icon></span><div><strong>系统信息</strong><p>资产领用、借用、退还和交接申请可在工作台发起。</p></div></article>
     </section>
 
     <section v-else class="mobile-profile-page"><section class="mobile-profile-card"><span class="mobile-profile-avatar"><el-icon><User /></el-icon></span><div><strong>{{ user?.name || '同事' }}</strong><small>{{ user?.department || user?.company || 'ECP 统一账号' }}</small></div></section><button class="mobile-profile-link" type="button" @click="showAssets('all')"><span><el-icon><Files /></el-icon>我的资产</span><strong>{{ myAssets.length }}</strong></button></section>
 
     <nav v-if="!assetPageOpen" class="mobile-bottom-nav" aria-label="移动端导航">
-      <button type="button" :class="{ active: activeTab === 'home' }" @click="activeTab = 'home'"><el-icon><House /></el-icon><span>首页</span></button>
-      <button type="button" :class="{ active: activeTab === 'workspace' }" @click="activeTab = 'workspace'"><el-icon><Memo /></el-icon><span>工作台</span></button>
-      <button type="button" :class="{ active: activeTab === 'messages' }" @click="activeTab = 'messages'"><el-icon><ChatLineRound /></el-icon><span>消息</span><b v-if="pendingRequests.length">{{ pendingRequests.length > 9 ? '9+' : pendingRequests.length }}</b></button>
-      <button type="button" :class="{ active: activeTab === 'profile' }" @click="activeTab = 'profile'"><el-icon><User /></el-icon><span>我的</span></button>
+      <button type="button" :class="{ active: activeTab === 'home' }" @click="openTab('home')"><el-icon><House /></el-icon><span>首页</span></button>
+      <button type="button" :class="{ active: activeTab === 'workspace' }" @click="openTab('workspace')"><el-icon><Memo /></el-icon><span>工作台</span></button>
+      <button type="button" :class="{ active: activeTab === 'messages' }" @click="openTab('messages')"><el-icon><ChatLineRound /></el-icon><span>消息</span><b v-if="pendingRequests.length">{{ pendingRequests.length > 9 ? '9+' : pendingRequests.length }}</b></button>
+      <button type="button" :class="{ active: activeTab === 'profile' }" @click="openTab('profile')"><el-icon><User /></el-icon><span>我的</span></button>
     </nav>
 
-    <div v-if="detail" class="mobile-sheet-backdrop" @click.self="detail = null"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><div class="mobile-sheet-head"><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="detail = null">×</button></div><div class="mobile-detail-code">{{ displayAssetCode(detail) }}<span class="mobile-status" :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl class="mobile-detail-grid"><div><dt>分类</dt><dd>{{ detail.category || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>管理员</dt><dd>{{ detail.custodian || '-' }}</dd></div></dl><div v-if="isMine(detail)" class="mobile-detail-actions"><button type="button" @click="openRequest(['借用', '借用中'].includes(detail.status) ? '资产归还' : '资产退还', detail)">申请退还</button><button type="button" @click="openRequest('资产交接', detail)">发起交接</button></div></section></div>
+    <div v-if="detail" class="mobile-sheet-backdrop" @click.self="closeCurrentLayer"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><div class="mobile-sheet-head"><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></div><div class="mobile-detail-code">{{ displayAssetCode(detail) }}<span class="mobile-status" :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl class="mobile-detail-grid"><div><dt>分类</dt><dd>{{ detail.category || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>管理员</dt><dd>{{ detail.custodian || '-' }}</dd></div></dl><div v-if="isMine(detail)" class="mobile-detail-actions"><button type="button" @click="openRequest(['借用', '借用中'].includes(detail.status) ? '资产归还' : '资产退还', detail)">申请退还</button><button type="button" @click="openRequest('资产交接', detail)">发起交接</button></div></section></div>
 
-    <AssetRequestDialog v-model="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" @submitted="loadMobileData" />
+    <AssetRequestDialog :model-value="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" @update:model-value="setRequestOpen" @submitted="loadMobileData" />
     <div v-if="state.loading" class="mobile-loading" aria-live="polite">正在加载</div>
   </main>
 </template>
@@ -255,6 +352,10 @@ body:has(.mobile-app) .asset-request-dialog .el-dialog__footer { padding: 10px 1
 .mobile-workspace-action strong { width: 100%; overflow-wrap: anywhere; font-size: 12px; font-weight: 500; line-height: 1.3; }
 .mobile-workspace-action:disabled { opacity: .55; }
 .mobile-workspace-action--blue > span { background: #358ee6; }.mobile-workspace-action--cyan > span { background: #27afd5; }.mobile-workspace-action--amber > span { background: #f3a933; }.mobile-workspace-action--violet > span { background: #7864e7; }.mobile-workspace-action--teal > span { background: #23a69d; }.mobile-workspace-action--sky > span { background: #4a9bef; }.mobile-workspace-action--coral > span { background: #eb6a62; }
+.mobile-message-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }
+.mobile-system-message { min-height: 58px; padding: 4px 0; display: flex; align-items: center; gap: 12px; color: #243b55; }
+.mobile-system-message__icon { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 8px; display: grid; place-items: center; color: #2584cf; background: #eaf5ff; font-size: 21px; }
+.mobile-system-message div { min-width: 0; display: grid; gap: 4px; }.mobile-system-message strong { font-size: 14px; }.mobile-system-message p { margin: 0; color: #8190a1; font-size: 12px; line-height: 1.45; }
 .mobile-assets-page { min-height: 100dvh; margin: 0 -16px; padding-bottom: 18px; background: #f5f6f8; }
 .mobile-assets-toolbar { padding: 12px 16px; display: flex; gap: 8px; background: #2d8ce5; }
 .mobile-assets-search { height: 44px; min-width: 0; flex: 1; box-sizing: border-box; border-radius: 7px; padding: 0 12px; display: flex; align-items: center; gap: 8px; color: #8595a5; background: #fff; }

@@ -13,7 +13,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../../src/core/auth/portal-session', () => ({ usePortalSession: mocks.usePortalSession }))
 vi.mock('../../../src/features/assets/composables/useAssets', () => ({ useAssets: mocks.useAssets }))
 vi.mock('../../../src/features/approvals/composables/useApprovals', () => ({ useApprovals: mocks.useApprovals }))
-vi.mock('../../../src/features/approvals/components/AssetRequestDialog.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('../../../src/features/approvals/components/AssetRequestDialog.vue', () => ({
+  default: {
+    props: { modelValue: Boolean },
+    emits: ['update:modelValue'],
+    template: '<div v-if="modelValue" class="request-dialog-stub"><button type="button" @click="$emit(\'update:modelValue\', false)">关闭申请</button></div>'
+  }
+}))
 vi.mock('../../../src/features/assets/composables/assetScan', () => ({ extractScannedAssetCode: (value: unknown) => String(value || '').trim() }))
 vi.mock('../../../src/features/assets/composables/feishuScan', () => ({
   FeishuScanUnavailableError: class FeishuScanUnavailableError extends Error {},
@@ -25,7 +31,7 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 import MobilePage from '../../../src/views/MobilePage.vue'
 
 const mountPage = () => mount(MobilePage, {
-  global: { stubs: { 'el-icon': true, AssetRequestDialog: true } }
+  global: { stubs: { 'el-icon': true } }
 })
 
 describe('MobilePage ECP session gate', () => {
@@ -167,6 +173,71 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.text()).toContain('我的申请')
     expect(wrapper.findAll('.mobile-workspace-action')).toHaveLength(9)
     expect(wrapper.find('.mobile-workspace-page .mobile-request-list').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows one system information message and restores the prior mobile layer on browser back', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.find('nav[aria-label="移动端导航"] button:nth-child(2)').trigger('click')
+    await wrapper.find('nav[aria-label="移动端导航"] button:nth-child(3)').trigger('click')
+
+    expect(wrapper.find('.mobile-eyebrow').exists()).toBe(false)
+    expect(wrapper.findAll('.mobile-system-message')).toHaveLength(1)
+    expect(wrapper.find('.mobile-system-message').text()).toContain('系统信息')
+    expect(wrapper.find('.mobile-request-list').exists()).toBe(false)
+    expect(wrapper.find('.mobile-primary-button').exists()).toBe(false)
+
+    window.history.back()
+    await vi.waitFor(() => expect(wrapper.find('.mobile-workspace-page').exists()).toBe(true))
+    wrapper.unmount()
+  })
+
+  it('restores assets, details, and application dialogs one layer at a time', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([{
+        id: 'AST-OWNED', name: '当前用户资产', status: '领用', owner: '张三', ownerSubject: 'user-1',
+        category: '电脑', brand: '测试品牌', model: 'M-1', sn: 'SN-001', location: '工位', custodian: '资产管理员'
+      }]),
+      loadAssets
+    })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.findAll('button').find((button) => button.text().trim().startsWith('我的资产'))?.trigger('click')
+    await wrapper.find('.mobile-asset-card-detail').trigger('click')
+    expect(wrapper.find('.mobile-detail-sheet').exists()).toBe(true)
+
+    window.history.back()
+    await vi.waitFor(() => expect(wrapper.find('.mobile-detail-sheet').exists()).toBe(false))
+    expect(wrapper.find('.mobile-assets-page').exists()).toBe(true)
+
+    window.history.back()
+    await vi.waitFor(() => expect(wrapper.find('.mobile-home').exists()).toBe(true))
+
+    await wrapper.find('nav[aria-label="移动端导航"] button:nth-child(2)').trigger('click')
+    await wrapper.findAll('.mobile-workspace-action').find((button) => button.text().includes('资产领用'))?.trigger('click')
+    expect(wrapper.find('.request-dialog-stub').exists()).toBe(true)
+    await wrapper.find('.request-dialog-stub button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.request-dialog-stub').exists()).toBe(false))
+    expect(wrapper.find('.mobile-workspace-page').exists()).toBe(true)
     wrapper.unmount()
   })
 
