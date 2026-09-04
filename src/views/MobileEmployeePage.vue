@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Box, Camera, ChatLineRound, DocumentAdd, Files, FullScreen, House, Memo, Search, Tickets, User } from '@element-plus/icons-vue'
+import { Box, ChatLineRound, DocumentAdd, Download, Files, FullScreen, House, Memo, RefreshLeft, Search, Switch, TakeawayBox, Tickets, User } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { usePortalSession } from '../core/auth/portal-session'
 import { useAssets } from '../features/assets/composables/useAssets'
@@ -155,9 +155,27 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
     </section>
 
     <section v-else-if="activeTab === 'workspace'" class="mobile-workspace-page">
-      <section class="mobile-workspace-actions"><button type="button" class="mobile-action mobile-action-primary" :disabled="scanBusy" @click="openScanner"><span><el-icon><Camera /></el-icon></span><strong>飞书扫码查资产</strong><small>直接调用飞书扫码</small></button><button type="button" class="mobile-action" @click="openRequest('资产领用')"><span><el-icon><DocumentAdd /></el-icon></span><strong>申请领用</strong><small>提交领用申请</small></button><button type="button" class="mobile-action" @click="openRequest('资产借用')"><span><el-icon><Box /></el-icon></span><strong>申请借用</strong><small>填写归还日期</small></button></section>
-      <section class="mobile-section-head"><div><h2>待处理申请</h2><p>{{ pendingRequests.length ? `${pendingRequests.length} 条申请等待处理` : '暂无待处理申请' }}</p></div><button type="button" @click="activeTab = 'messages'">查看记录</button></section>
-      <div v-if="pendingRequests.length" class="mobile-request-list"><article v-for="item in pendingRequests.slice(0, 5)" :key="item.id" class="mobile-request-card"><div><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.date || '-' }} · {{ item.asset || '未关联资产' }}</small></div><span class="mobile-status is-pending">{{ item.status || '处理中' }}</span></article></div><div v-else class="mobile-empty"><el-icon><Memo /></el-icon><span>暂无待处理申请</span></div>
+      <section class="mobile-workspace-section" aria-labelledby="mobile-workspace-self-service">
+        <h2 id="mobile-workspace-self-service">资产自助</h2>
+        <div class="mobile-workspace-grid">
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--blue" @click="showAssets('all')"><span><el-icon><Files /></el-icon></span><strong>我的资产</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--cyan" :disabled="scanBusy" @click="openScanner"><span><el-icon><FullScreen /></el-icon></span><strong>扫码查资产</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--amber" @click="openRequest('资产领用')"><span><el-icon><TakeawayBox /></el-icon></span><strong>资产领用</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--violet" @click="openRequest('资产借用')"><span><el-icon><Switch /></el-icon></span><strong>资产借用</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--teal" @click="openRequest('资产退还')"><span><el-icon><RefreshLeft /></el-icon></span><strong>资产退还</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--sky" @click="openRequest('资产归还')"><span><el-icon><Download /></el-icon></span><strong>借用归还</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--coral" @click="openRequest('资产交接')"><span><el-icon><User /></el-icon></span><strong>资产交接</strong></button>
+        </div>
+      </section>
+      <section class="mobile-workspace-section" aria-labelledby="mobile-workspace-tasks">
+        <h2 id="mobile-workspace-tasks">我的任务</h2>
+        <div class="mobile-workspace-grid">
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--blue" @click="activeTab = 'messages'"><span><el-icon><Tickets /></el-icon></span><strong>我的申请</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--amber" @click="activeTab = 'messages'"><span><el-icon><Memo /></el-icon></span><strong>审批中</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--teal" @click="showAssets('returning')"><span><el-icon><RefreshLeft /></el-icon></span><strong>退还中</strong></button>
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--coral" @click="showAssets('handover')"><span><el-icon><User /></el-icon></span><strong>交接中</strong></button>
+        </div>
+      </section>
     </section>
 
     <section v-else-if="activeTab === 'messages'" class="mobile-tab-content">
@@ -187,18 +205,6 @@ watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true 
 .mobile-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .mobile-eyebrow { color: #64809a; font-size: 12px; }
 .mobile-header h1 { margin: 5px 0 0; font-size: 24px; line-height: 1.2; letter-spacing: 0; }
-.mobile-action { min-height: 112px; border: 1px solid #e3eaf2; border-radius: 12px; padding: 13px 9px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; color: #24344d; background: #fff; text-align: left; }
-.mobile-action > span { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: #1776b9; background: #eaf5fb; font-size: 17px; }
-.mobile-action strong { font-size: 13px; }
-.mobile-action small { color: #8391a3; font-size: 11px; }
-.mobile-action-primary { color: #fff; border-color: #1d83c6; background: #1d83c6; }
-.mobile-action-primary > span { color: #fff; background: rgba(255,255,255,.18); }
-.mobile-action-primary small { color: rgba(255,255,255,.78); }
-.mobile-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.mobile-section-head-spaced { margin-top: 28px; }
-.mobile-section-head h2 { margin: 0; font-size: 18px; }
-.mobile-section-head p { margin: 4px 0 0; color: #8291a4; font-size: 12px; }
-.mobile-section-head button { border: 0; padding: 8px 0; color: #1674b6; background: transparent; font-size: 13px; }
 .mobile-asset-list, .mobile-request-list { display: grid; gap: 8px; }
 .mobile-asset-card, .mobile-request-card { width: 100%; min-height: 68px; border: 1px solid #e3eaf2; border-radius: 11px; padding: 11px 12px; display: flex; align-items: center; gap: 10px; color: #24344d; background: #fff; text-align: left; }
 .mobile-asset-mark { width: 35px; height: 35px; flex: 0 0 auto; border-radius: 9px; display: grid; place-items: center; color: #1776b9; background: #edf6fb; }
@@ -241,12 +247,16 @@ body:has(.mobile-app) .asset-request-dialog .el-dialog__footer { padding: 10px 1
 .mobile-data-grid button.active { border-color: #c9e5fb; color: #4b91c5; background: #eef8ff; }
 .mobile-data-grid span { font-size: 12px; white-space: nowrap; }
 .mobile-data-grid strong { color: #182033; font-size: 22px; font-weight: 500; line-height: 1; }
-.mobile-workspace-page, .mobile-tab-content { display: grid; gap: 14px; padding-top: 14px; }
-.mobile-workspace-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.mobile-action { min-height: 106px; border-radius: 9px; padding: 12px 8px; }
-.mobile-action strong { font-size: 12px; }
-.mobile-action small { font-size: 10px; }
-.mobile-section-head { margin: 2px 0 0; }
+.mobile-workspace-page { margin: 0 -16px; display: grid; gap: 8px; padding-top: 8px; background: #f1f3f6; }
+.mobile-tab-content { display: grid; gap: 14px; padding-top: 14px; }
+.mobile-workspace-section { padding: 18px 16px 21px; background: #fff; }
+.mobile-workspace-section h2 { margin: 0 0 18px; color: #1b2b42; font-size: 20px; line-height: 1.2; }
+.mobile-workspace-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 8px; }
+.mobile-workspace-action { min-height: 93px; border: 0; padding: 0 2px; display: grid; grid-template-rows: 56px minmax(30px, auto); justify-items: center; align-content: start; gap: 8px; color: #182b46; background: transparent; text-align: center; }
+.mobile-workspace-action > span { width: 56px; height: 56px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 29px; }
+.mobile-workspace-action strong { width: 100%; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; line-height: 1.32; }
+.mobile-workspace-action:disabled { opacity: .55; }
+.mobile-workspace-action--blue > span { background: #358ee6; }.mobile-workspace-action--cyan > span { background: #27afd5; }.mobile-workspace-action--amber > span { background: #f3a933; }.mobile-workspace-action--violet > span { background: #7864e7; }.mobile-workspace-action--teal > span { background: #23a69d; }.mobile-workspace-action--sky > span { background: #4a9bef; }.mobile-workspace-action--coral > span { background: #eb6a62; }
 .mobile-assets-page { min-height: 100dvh; margin: 0 -16px; padding-bottom: 18px; background: #f5f6f8; }
 .mobile-assets-toolbar { padding: 12px 16px; display: flex; gap: 8px; background: #2d8ce5; }
 .mobile-assets-search { height: 44px; min-width: 0; flex: 1; box-sizing: border-box; border-radius: 7px; padding: 0 12px; display: flex; align-items: center; gap: 8px; color: #8595a5; background: #fff; }

@@ -139,6 +139,35 @@ describe('MobilePage ECP session gate', () => {
     wrapper.unmount()
   })
 
+  it('renders the employee workspace as asset self-service and task grids', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.find('nav[aria-label="移动端导航"] button:nth-child(2)').trigger('click')
+
+    expect(wrapper.findAll('.mobile-workspace-section')).toHaveLength(2)
+    expect(wrapper.find('.mobile-workspace-section').text()).toContain('资产自助')
+    expect(wrapper.text()).toContain('扫码查资产')
+    expect(wrapper.text()).toContain('资产领用')
+    expect(wrapper.text()).toContain('资产借用')
+    expect(wrapper.text()).toContain('资产退还')
+    expect(wrapper.text()).toContain('借用归还')
+    expect(wrapper.text()).toContain('资产交接')
+    expect(wrapper.text()).toContain('我的任务')
+    expect(wrapper.text()).toContain('我的申请')
+    expect(wrapper.find('.mobile-workspace-action').exists()).toBe(true)
+    expect(wrapper.find('.mobile-workspace-page .mobile-request-list').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows the ECP-authorized asset ledger and pending approvals to a manager, then uses the existing decision action', async () => {
     const loadAssets = vi.fn().mockResolvedValue(undefined)
     const loadApprovals = vi.fn().mockResolvedValue(undefined)
