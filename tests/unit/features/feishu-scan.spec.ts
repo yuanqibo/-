@@ -1,0 +1,31 @@
+import { describe, expect, it, vi } from 'vitest'
+import { FeishuScanUnavailableError, scanWithFeishu } from '../../../src/features/assets/composables/feishuScan'
+
+describe('Feishu native scan', () => {
+  it('uses the Feishu tt.scanCode API and returns its result', async () => {
+    const scanCode = vi.fn(({ success }: { success: (value: { result: string }) => void }) => success({ result: '资产编码:AST-001' }))
+    Object.defineProperty(window, 'tt', { configurable: true, value: { scanCode } })
+
+    await expect(scanWithFeishu()).resolves.toBe('资产编码:AST-001')
+    expect(scanCode).toHaveBeenCalledWith(expect.objectContaining({ scanType: ['qrCode', 'barCode'] }))
+  })
+
+  it('waits for h5sdk.ready when the Feishu bridge is loaded asynchronously', async () => {
+    let readyCallback: (() => void) | undefined
+    const scanCode = vi.fn(({ success }: { success: (value: { code: string }) => void }) => success({ code: 'AST-002' }))
+    Object.defineProperty(window, 'tt', { configurable: true, value: undefined })
+    Object.defineProperty(window, 'h5sdk', { configurable: true, value: { ready: (callback: () => void) => { readyCallback = callback } } })
+
+    const pending = scanWithFeishu()
+    Object.defineProperty(window, 'tt', { configurable: true, value: { scanCode } })
+    readyCallback?.()
+
+    await expect(pending).resolves.toBe('AST-002')
+  })
+
+  it('reports unsupported environments so the page can offer manual lookup', async () => {
+    Object.defineProperty(window, 'tt', { configurable: true, value: undefined })
+    Object.defineProperty(window, 'h5sdk', { configurable: true, value: undefined })
+    await expect(scanWithFeishu()).rejects.toBeInstanceOf(FeishuScanUnavailableError)
+  })
+})
