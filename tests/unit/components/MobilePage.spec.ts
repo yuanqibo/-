@@ -130,6 +130,12 @@ describe('MobilePage ECP session gate', () => {
     await confirmButton?.trigger('click')
 
     expect(decide).toHaveBeenCalledWith('REQ-MOBILE-001', 'approve', '同意发放', '资产管理员')
+    const employeeViewButton = wrapper.findAll('button').find((button) => button.text().includes('员工端'))
+    await employeeViewButton?.trigger('click')
+    expect(wrapper.find('.mobile-app').exists()).toBe(true)
+    const managerViewButton = wrapper.findAll('button').find((button) => button.text().includes('管理端'))
+    await managerViewButton?.trigger('click')
+    expect(wrapper.find('.manager-mobile-app').exists()).toBe(true)
     wrapper.unmount()
   })
 

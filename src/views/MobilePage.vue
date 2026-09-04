@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { User } from '@element-plus/icons-vue'
 import { usePortalSession } from '../core/auth/portal-session'
 import MobileEmployeePage from './MobileEmployeePage.vue'
@@ -7,6 +7,11 @@ import MobileManagerPage from './MobileManagerPage.vue'
 
 const { ready, user, errorMessage } = usePortalSession()
 const isManager = computed(() => Boolean(user.value?.managerRoleCode))
+const activeView = ref<'employee' | 'manager'>('employee')
+
+watch([ready, isManager], ([sessionReady, manager]) => {
+  if (sessionReady) activeView.value = manager ? 'manager' : 'employee'
+}, { immediate: true })
 </script>
 
 <template>
@@ -15,8 +20,8 @@ const isManager = computed(() => Boolean(user.value?.managerRoleCode))
     <strong>{{ errorMessage || '正在通过 ECP 统一认证' }}</strong>
     <span>{{ errorMessage ? '请返回桌面端重新登录' : '认证完成后将进入移动资产工作台' }}</span>
   </main>
-  <MobileManagerPage v-else-if="isManager" :user="user" />
-  <MobileEmployeePage v-else />
+  <MobileManagerPage v-else-if="isManager && activeView === 'manager'" :user="user" @switch-to-employee="activeView = 'employee'" />
+  <MobileEmployeePage v-else @switch-to-manager="activeView = 'manager'" />
 </template>
 
 <style>

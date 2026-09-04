@@ -12,6 +12,7 @@ import { extractScannedAssetCode } from '../features/assets/composables/assetSca
 type MobileTab = 'home' | 'assets' | 'requests'
 
 const { ready, user, errorMessage } = usePortalSession()
+const emit = defineEmits<{ switchToManager: [] }>()
 const { state, assets, loadAssets } = useAssets()
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
 const activeTab = ref<MobileTab>('home')
@@ -27,6 +28,7 @@ const detail = ref<AssetRecord | null>(null)
 const requestOpen = ref(false)
 const requestType = ref('资产领用')
 const requestAssetId = ref('')
+const canSwitchToManager = computed(() => Boolean(user.value?.managerRoleCode))
 
 const normalize = (value: unknown): string => String(value || '').trim().toLowerCase()
 const matchesCurrentSubject = (value: unknown): boolean => {
@@ -160,7 +162,7 @@ onBeforeUnmount(stopCamera)
         <span class="mobile-eyebrow">资产管理</span>
         <h1>{{ activeTab === 'assets' ? '我的资产' : activeTab === 'requests' ? '申请记录' : `你好，${user?.name || '同事'}` }}</h1>
       </div>
-      <button class="mobile-icon-button" type="button" aria-label="刷新数据" @click="loadMobileData"><el-icon><Refresh /></el-icon></button>
+      <div class="mobile-header-actions"><button v-if="canSwitchToManager" class="mobile-view-switch" type="button" @click="emit('switchToManager')">管理端</button><button class="mobile-icon-button" type="button" aria-label="刷新数据" @click="loadMobileData"><el-icon><Refresh /></el-icon></button></div>
     </header>
 
     <section v-if="activeTab === 'home'" class="mobile-home">
@@ -216,7 +218,7 @@ onBeforeUnmount(stopCamera)
 .mobile-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .mobile-eyebrow { color: #64809a; font-size: 12px; }
 .mobile-header h1 { margin: 5px 0 0; font-size: 24px; line-height: 1.2; letter-spacing: 0; }
-.mobile-icon-button { width: 40px; height: 40px; border: 1px solid #dbe4ee; border-radius: 10px; display: grid; place-items: center; color: #2167ad; background: #fff; font-size: 18px; }
+.mobile-header-actions { display: flex; gap: 7px; }.mobile-icon-button { width: 40px; height: 40px; border: 1px solid #dbe4ee; border-radius: 10px; display: grid; place-items: center; color: #2167ad; background: #fff; font-size: 18px; }.mobile-view-switch { height: 40px; border: 1px solid #dbe4ee; border-radius: 10px; padding: 0 10px; color: #2167ad; background: #fff; font-size: 13px; }
 .mobile-search { width: 100%; min-height: 48px; border: 1px solid #dce6ef; border-radius: 12px; padding: 0 14px; display: flex; align-items: center; gap: 9px; color: #8291a4; background: #fff; text-align: left; }
 .mobile-search span { flex: 1; font-size: 14px; }
 .mobile-quick-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 14px 0 26px; }
