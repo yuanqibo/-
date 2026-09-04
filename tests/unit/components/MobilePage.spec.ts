@@ -274,7 +274,10 @@ describe('MobilePage ECP session gate', () => {
       ready: ref(true),
       user: ref({
         name: '资产管理员', externalSubject: 'ecp:manager-1', managerRoleCode: 'admin',
-        permissionCodes: ['asset:request:review']
+        permissionCodes: [
+          'asset:item:view', 'asset:inbound:view', 'asset:receive_return:view', 'asset:borrow_return:view',
+          'asset:stocktake:view', 'asset:disposal:view', 'asset:request:view', 'asset:request:review'
+        ]
       }),
       errorMessage: ref('')
     })
@@ -299,7 +302,10 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.findAll('.manager-mobile-data-card')).toHaveLength(8)
     const workspaceButton = wrapper.findAll('button').find((button) => button.text().trim() === '工作台')
     await workspaceButton?.trigger('click')
-    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(2)
+    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(8)
+    for (const label of ['资产台账', '资产入库', '领用退库', '借用归还', '资产交接', '资产盘点', '资产处置', '审批处理']) {
+      expect(wrapper.text()).toContain(label)
+    }
     const ledgerButton = wrapper.findAll('button').find((button) => button.text().includes('资产台账'))
     await ledgerButton?.trigger('click')
     expect(wrapper.text()).toContain('其他同事的资产')
@@ -309,7 +315,7 @@ describe('MobilePage ECP session gate', () => {
     await vi.waitFor(() => expect(wrapper.find('[aria-label="资产详情"]').exists()).toBe(false))
     expect(wrapper.find('.manager-mobile-asset-list').exists()).toBe(true)
     window.history.back()
-    await vi.waitFor(() => expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(2))
+    await vi.waitFor(() => expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(8))
 
     await wrapper.findAll('button').find((button) => button.text().trim() === '工作台')?.trigger('click')
     const approvalsButton = wrapper.findAll('button').find((button) => button.text().includes('审批处理'))
@@ -335,7 +341,7 @@ describe('MobilePage ECP session gate', () => {
     const loadApprovals = vi.fn().mockResolvedValue(undefined)
     mocks.usePortalSession.mockReturnValue({
       ready: ref(true),
-      user: ref({ name: '只读管理员', externalSubject: 'ecp:manager-2', managerRoleCode: 'admin', permissionCodes: [] }),
+      user: ref({ name: '只读管理员', externalSubject: 'ecp:manager-2', managerRoleCode: 'admin', permissionCodes: ['asset:request:view'] }),
       errorMessage: ref('')
     })
     mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })

@@ -30,6 +30,9 @@ test.describe('移动资产工作台', () => {
     await page.getByRole('button', { name: '切换至管理端', exact: true }).click()
     await expect(page.locator('.manager-mobile-app')).toBeVisible()
     await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
+    for (const label of ['资产台账', '资产入库', '领用退库', '借用归还', '资产交接', '资产盘点', '资产处置', '审批处理']) {
+      await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible()
+    }
     await page.getByRole('button', { name: '资产台账', exact: true }).click()
     await expect(page.getByText('移动端测试笔记本', { exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: '管理端导航' })).toBeVisible()
