@@ -2,7 +2,7 @@
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { Download, Monitor, Refresh, RefreshLeft, Search, Switch as SwitchIcon, TakeawayBox, User } from '@element-plus/icons-vue'
+import { Download, Monitor, Refresh, RefreshLeft, Switch as SwitchIcon, TakeawayBox, User } from '@element-plus/icons-vue'
 import { useRoute } from 'vue-router'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useTerminalMode } from '../../../core/auth/terminal-mode'
@@ -252,10 +252,10 @@ watch(canReview, () => {
               刷新
             </button>
           </div>
-          <label class="approval-search">
+          <div class="approval-search">
             <input v-model="query" type="search" aria-label="搜索审批单据" placeholder="搜索申请编号、类型、申请人或资产">
-            <span class="approval-search-icon" aria-hidden="true"><el-icon><Search /></el-icon></span>
-          </label>
+            <button class="approval-search-submit" type="button" aria-label="搜索审批单据" @click="query = query.trim()"><span class="asset-search-icon" aria-hidden="true"></span></button>
+          </div>
         </div>
         <div v-loading="state.loading" class="table-wrap approval-table-wrap">
           <table v-resizable-columns="'approvals:manager'" class="approval-manager-table">

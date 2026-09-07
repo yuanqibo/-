@@ -509,7 +509,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <strong>{{ isAvailableSelfService ? '请选择资产' : isHandover ? '选择资产' : isSelfReturn ? '选择退还资产' : isSelfGiveBack ? '选择归还资产' : isSelfBorrow ? '选择借用资产' : '选择领用资产' }}</strong>
             <div class="self-receive-search">
               <el-input v-model="assetQuery" clearable :placeholder="isAvailableSelfService ? '模糊搜索' : '按编码、名称或序列号筛选'" :prefix-icon="Search" @keyup.enter="isAvailableSelfService ? selectAssetFromSearch() : undefined" />
-              <el-button v-if="isAvailableSelfService" class="self-receive-search-submit" :icon="Search" title="搜索资产" aria-label="搜索资产" @click="assetQuery = assetQuery.trim()" />
+              <button v-if="isAvailableSelfService" class="self-receive-search-submit" type="button" title="搜索资产" aria-label="搜索资产" @click="selectAssetFromSearch"><span class="asset-search-icon" aria-hidden="true"></span></button>
             </div>
           </div>
           <div class="handover-asset-list">
