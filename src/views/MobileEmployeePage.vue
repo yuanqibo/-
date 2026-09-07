@@ -20,6 +20,7 @@ type MobileHistoryState = {
   assetStatusFilter: AssetStatusFilter
   detailId: string
   requestOpen: boolean
+  requestAssetPickerOpen: boolean
   requestType: string
   requestAssetId: string
 }
@@ -35,6 +36,7 @@ const assetStatusFilter = ref<AssetStatusFilter>('all')
 const scanBusy = ref(false)
 const detail = ref<AssetRecord | null>(null)
 const requestOpen = ref(false)
+const requestAssetPickerOpen = ref(false)
 const requestType = ref('资产领用')
 const requestAssetId = ref('')
 const historyReady = ref(false)
@@ -96,6 +98,7 @@ const mobileHistoryState = (): MobileHistoryState => ({
   assetStatusFilter: assetStatusFilter.value,
   detailId: detail.value?.id || '',
   requestOpen: requestOpen.value,
+  requestAssetPickerOpen: requestAssetPickerOpen.value,
   requestType: requestType.value,
   requestAssetId: requestAssetId.value
 })
@@ -123,6 +126,7 @@ const restoreMobileHistory = async (state: MobileHistoryState): Promise<void> =>
   assetStatusFilter.value = state.assetStatusFilter
   detail.value = state.detailId ? assets.value.find((asset) => asset.id === state.detailId) || null : null
   requestOpen.value = state.requestOpen
+  requestAssetPickerOpen.value = Boolean(state.requestAssetPickerOpen)
   requestType.value = state.requestType
   requestAssetId.value = state.requestAssetId
   await nextTick()
@@ -147,6 +151,7 @@ const closeCurrentLayer = (): void => {
     return
   }
   detail.value = null
+  requestAssetPickerOpen.value = false
   requestOpen.value = false
 }
 const setRequestOpen = (value: boolean): void => {
@@ -155,6 +160,13 @@ const setRequestOpen = (value: boolean): void => {
     return
   }
   if (requestOpen.value) closeCurrentLayer()
+}
+const setRequestAssetPickerOpen = (value: boolean): void => {
+  if (value) {
+    navigateMobile(() => { requestAssetPickerOpen.value = true })
+    return
+  }
+  if (requestAssetPickerOpen.value) closeCurrentLayer()
 }
 
 const loadMobileData = async (): Promise<void> => {
@@ -193,6 +205,7 @@ const openRequest = (type: string, asset?: AssetRecord): void => {
   navigateMobile(() => {
     requestType.value = type
     requestAssetId.value = asset?.id || ''
+    requestAssetPickerOpen.value = false
     requestOpen.value = true
   })
 }
@@ -203,7 +216,7 @@ const statusClass = (status: string): string => {
   return 'is-other'
 }
 watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true })
-watch([activeTab, assetPageOpen, assetQuery, assetStatusFilter, detail, requestOpen, requestType, requestAssetId], () => {
+watch([activeTab, assetPageOpen, assetQuery, assetStatusFilter, detail, requestOpen, requestAssetPickerOpen, requestType, requestAssetId], () => {
   if (!restoringHistory.value) replaceMobileHistory()
 })
 onMounted(() => {
@@ -291,7 +304,7 @@ onBeforeUnmount(() => {
 
     <div v-if="detail" class="mobile-sheet-backdrop" @click.self="closeCurrentLayer"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><div class="mobile-sheet-head"><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></div><div class="mobile-detail-code">{{ displayAssetCode(detail) }}<span class="mobile-status" :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl class="mobile-detail-grid"><div><dt>分类</dt><dd>{{ detail.category || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>管理员</dt><dd>{{ detail.custodian || '-' }}</dd></div></dl><div v-if="isMine(detail)" class="mobile-detail-actions"><button type="button" @click="openRequest(['借用', '借用中'].includes(detail.status) ? '资产归还' : '资产退还', detail)">申请退还</button><button type="button" @click="openRequest('资产交接', detail)">发起交接</button></div></section></div>
 
-    <AssetRequestDialog :model-value="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" @update:model-value="setRequestOpen" @submitted="loadMobileData" />
+    <AssetRequestDialog :model-value="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" mobile :asset-picker-open="requestAssetPickerOpen" @update:model-value="setRequestOpen" @update:asset-picker-open="setRequestAssetPickerOpen" @submitted="loadMobileData" />
     <div v-if="state.loading" class="mobile-loading" aria-live="polite">正在加载</div>
   </main>
 </template>

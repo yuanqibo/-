@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { Close, Delete, Plus, Search } from '@element-plus/icons-vue'
+import { ArrowLeft, Close, Delete, FullScreen, MoreFilled, Plus, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import SignaturePad from '../../../shared/components/SignaturePad.vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
@@ -12,6 +12,7 @@ import { displayAssetCode, type AssetRecord, type CatalogNode, type DirectoryPer
 import { fetchRequestOperators, type RequestOperator } from '../api/approvals.api'
 import { useApprovals } from '../composables/useApprovals'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
+import { FeishuScanUnavailableError, scanWithFeishu } from '../../assets/composables/feishuScan'
 
 type ReceiverSuggestion = DirectoryPerson & { value: string }
 type DeviceRequestItem = { name: string; specification: string; quantity: number }
@@ -26,9 +27,12 @@ const props = withDefaults(defineProps<{
   modelValue: boolean
   type?: string
   preselectedAssetId?: string
-}>(), { type: '资产领用', preselectedAssetId: '' })
+  mobile?: boolean
+  assetPickerOpen?: boolean
+}>(), { type: '资产领用', preselectedAssetId: '', mobile: false, assetPickerOpen: false })
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
+  'update:asset-picker-open': [value: boolean]
   submitted: [item: ApprovalRecord]
 }>()
 
@@ -40,6 +44,7 @@ const assetQuery = ref('')
 const selectedCategory = ref('')
 const receiverQuery = ref('')
 const requestSignatureOpen = ref(false)
+const mobileScanBusy = ref(false)
 const requestSignatureImage = ref('')
 const requestOperators = ref<RequestOperator[]>([])
 const requestOperatorsLoading = ref(false)
@@ -198,6 +203,13 @@ const filteredRequestAssets = computed(() => {
     return categoryMatch && keywordMatch
   })
 })
+const mobilePickerAssets = computed(() => {
+  const query = assetQuery.value.trim()
+  return requestAssets.value.filter((item) => !query
+    || matchesPinyinSearch([displayAssetCode(item), item.id, item.name, item.brand, item.model, item.sn, item.assetTag], query)
+    || [displayAssetCode(item), item.id, item.sn, item.assetTag].some((value) => String(value || '').trim().toLowerCase() === extractScannedAssetCode(query).toLowerCase()))
+})
+const mobileRequestTitle = computed(() => props.assetPickerOpen ? '选择资产' : (isSelfBorrow.value ? '自助资产借用' : '自助资产领用'))
 const selectedAssets = computed(() => form.assetIds
   .map((id) => assets.value.find((item) => item.id === id))
   .filter((item): item is AssetRecord => Boolean(item)))
@@ -309,6 +321,24 @@ const selectAssetFromSearch = (): void => {
   setAssetSelected(item.id, true)
   assetQuery.value = ''
   ElMessage.success(`已选择资产 ${displayAssetCode(item)}`)
+}
+const scanMobileAsset = async (): Promise<void> => {
+  if (mobileScanBusy.value) return
+  mobileScanBusy.value = true
+  try {
+    const value = await scanWithFeishu()
+    if (!value) {
+      ElMessage.info('飞书没有返回扫码内容')
+      return
+    }
+    assetQuery.value = value
+    selectAssetFromSearch()
+  } catch (error) {
+    if (error instanceof FeishuScanUnavailableError) ElMessage.warning('请在飞书客户端中使用扫一扫')
+    else ElMessage.info('扫码已取消')
+  } finally {
+    mobileScanBusy.value = false
+  }
 }
 const assetModel = (item: AssetRecord): string => [item.brand, item.model].filter(Boolean).join(' ') || '-'
 const assetMeta = (item: AssetRecord): string => isSelfGiveBack.value
@@ -422,14 +452,40 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="form.type"
+    :title="mobile ? mobileRequestTitle : form.type"
     :width="usesAssetPicker ? 'min(1080px, 96vw)' : 'min(820px, 94vw)'"
     append-to-body
-    class="asset-request-dialog"
+    :show-close="!mobile"
+    :class="['asset-request-dialog', { 'mobile-asset-request-dialog': mobile }]"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <template v-if="usesAssetPicker">
-      <el-form label-position="top" class="handover-request-form">
+    <template v-if="mobile" #header>
+      <div class="mobile-request-dialog-head">
+        <button type="button" aria-label="返回" @click="props.assetPickerOpen ? emit('update:asset-picker-open', false) : close()"><el-icon><ArrowLeft /></el-icon></button>
+        <strong>{{ mobileRequestTitle }}</strong>
+        <button type="button" aria-label="关闭" @click="close"><el-icon><Close /></el-icon></button>
+        <el-icon class="mobile-request-more" aria-hidden="true"><MoreFilled /></el-icon>
+      </div>
+    </template>
+    <template v-if="mobile && isAvailableSelfService && props.assetPickerOpen">
+      <section class="mobile-request-asset-page" aria-label="选择资产">
+        <div class="mobile-request-asset-toolbar">
+          <label class="mobile-request-asset-search"><el-icon><Search /></el-icon><input v-model="assetQuery" type="search" inputmode="search" autocomplete="off" placeholder="请输入关键词搜索" @keyup.enter="selectAssetFromSearch"></label>
+          <button type="button" class="mobile-request-asset-scan" aria-label="飞书扫码选择资产" :disabled="mobileScanBusy" @click="scanMobileAsset"><el-icon><FullScreen /></el-icon></button>
+        </div>
+        <div class="mobile-request-asset-count">资产数量：<strong>{{ mobilePickerAssets.length }}</strong></div>
+        <div v-if="!selfServiceAssetsLoaded" class="mobile-request-asset-empty">正在加载可用资产</div>
+        <div v-else-if="mobilePickerAssets.length" class="mobile-request-asset-list">
+          <label v-for="item in mobilePickerAssets" :key="item.id" class="mobile-request-asset-card" :class="{ selected: form.assetIds.includes(item.id) }">
+            <span class="mobile-request-asset-copy"><strong>资产编码：{{ displayAssetCode(item) }}</strong><span>资产名称：{{ item.name || '-' }}</span><span>资产分类：{{ item.category || '-' }}</span><span>设备序列号：{{ item.sn || '-' }}</span><span>品牌-型号：{{ assetModel(item) }}</span><span>所在位置：{{ item.location || '-' }}</span></span>
+            <el-checkbox :model-value="form.assetIds.includes(item.id)" :aria-label="`选择资产 ${displayAssetCode(item)}`" @change="setAssetSelected(item.id, Boolean($event))" />
+          </label>
+        </div>
+        <div v-else class="mobile-request-asset-empty">{{ selfServiceAssetsError || (assetQuery ? '未找到匹配资产' : '当前没有可领用的空闲资产') }}</div>
+      </section>
+    </template>
+    <template v-else-if="usesAssetPicker">
+      <el-form label-position="top" class="handover-request-form" :class="{ 'mobile-request-form': mobile && isAvailableSelfService }">
         <div class="handover-request-fields">
           <template v-if="isHandover">
             <el-form-item label="接收人" required>
@@ -472,25 +528,33 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <el-form-item label="借用人"><el-input :model-value="user?.name || ''" readonly /></el-form-item>
             <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" readonly /></el-form-item>
             <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" readonly /></el-form-item>
-            <el-form-item label="借用后位置" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" placeholder="选择借用后位置" /></el-form-item>
+            <el-form-item :label="mobile ? '所在位置' : '借用后位置'" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" :placeholder="mobile ? '请选择' : '选择借用后位置'" /></el-form-item>
             <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
             <el-form-item label="借用日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
             <el-form-item label="预计归还日期" required><el-date-picker v-model="form.expectedReturnDate" :disabled-date="(date: Date) => date.getTime() < new Date(`${form.date}T00:00:00`).getTime()" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
           </template>
           <template v-else>
             <el-form-item label="领用人"><el-input :model-value="user?.name || ''" readonly /></el-form-item>
-            <el-form-item label="领用类型"><el-input model-value="个人领用" readonly /></el-form-item>
+            <el-form-item v-if="!mobile" label="领用类型"><el-input model-value="个人领用" readonly /></el-form-item>
             <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" readonly /></el-form-item>
             <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" readonly /></el-form-item>
-            <el-form-item label="领用后位置" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" placeholder="选择领用后位置" /></el-form-item>
+            <el-form-item :label="mobile ? '所在位置' : '领用后位置'" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" :placeholder="mobile ? '请选择' : '选择领用后位置'" /></el-form-item>
             <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
             <el-form-item label="领用日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
           </template>
         </div>
-        <el-form-item :label="isHandover ? '交接备注' : isSelfReturn ? '退库备注' : isSelfGiveBack ? '归还备注' : isSelfBorrow ? '借用备注' : '领用备注'" :required="remarkRequired"><el-input v-model="form.reason" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="remarkPlaceholder" /></el-form-item>
+        <el-form-item :label="mobile && isAvailableSelfService ? '操作备注' : isHandover ? '交接备注' : isSelfReturn ? '退库备注' : isSelfGiveBack ? '归还备注' : isSelfBorrow ? '借用备注' : '领用备注'" :required="remarkRequired"><el-input v-model="form.reason" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="remarkPlaceholder" /></el-form-item>
       </el-form>
 
-      <section class="handover-asset-picker" :class="{ 'self-receive-asset-picker': isAvailableSelfService }" :aria-label="isHandover ? '交接资产' : isSelfReturn ? '退还资产' : isSelfGiveBack ? '归还资产' : isSelfBorrow ? '借用资产' : '领用资产'">
+      <section v-if="mobile && isAvailableSelfService" class="mobile-request-selected-assets" aria-label="资产列表">
+        <div class="mobile-request-selected-assets-head"><strong>资产列表</strong><button type="button" aria-label="添加资产" @click="emit('update:asset-picker-open', true)"><el-icon><Plus /></el-icon></button></div>
+        <div v-if="selectedAssets.length" class="mobile-request-selected-list">
+          <article v-for="item in selectedAssets" :key="item.id" class="mobile-request-selected-card"><div><strong>{{ displayAssetCode(item) }}</strong><span>{{ item.name || '-' }}</span></div><button type="button" :aria-label="`移除资产 ${displayAssetCode(item)}`" @click="setAssetSelected(item.id, false)"><el-icon><Close /></el-icon></button></article>
+        </div>
+        <div v-else class="mobile-request-selected-empty">点击右侧加号选择资产</div>
+      </section>
+
+      <section v-else class="handover-asset-picker" :class="{ 'self-receive-asset-picker': isAvailableSelfService }" :aria-label="isHandover ? '交接资产' : isSelfReturn ? '退还资产' : isSelfGiveBack ? '归还资产' : isSelfBorrow ? '借用资产' : '领用资产'">
         <aside v-if="isAvailableSelfService" class="self-receive-categories" :aria-label="isSelfBorrow ? '可借用资产分类' : '可领用资产分类'">
           <div class="self-receive-category-head"><strong>资产分类</strong><span>{{ availableCategories.length }}</span></div>
           <div class="self-receive-category-list">
@@ -559,7 +623,13 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
       <el-form-item v-if="form.type === '资产借用'" label="预计归还日期" required><el-date-picker v-model="form.expectedReturnDate" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
       <el-form-item label="申请原因" class="standard-form-span"><el-input v-model="form.reason" type="textarea" :rows="3" /></el-form-item>
     </el-form>
-    <template #footer><el-button @click="close">取消</el-button><el-button type="primary" :loading="submitting" @click="submit">{{ isAvailableSelfService ? '确认提交' : usesAssetPicker ? '确认' : '提交申请' }}</el-button></template>
+    <template #footer>
+      <template v-if="mobile && isAvailableSelfService">
+        <el-button v-if="props.assetPickerOpen" type="primary" @click="emit('update:asset-picker-open', false)">确定</el-button>
+        <template v-else><el-button class="mobile-request-delete" @click="close">删除</el-button><el-button type="primary" :loading="submitting" @click="submit">确定</el-button></template>
+      </template>
+      <template v-else><el-button @click="close">取消</el-button><el-button type="primary" :loading="submitting" @click="submit">{{ isAvailableSelfService ? '确认提交' : usesAssetPicker ? '确认' : '提交申请' }}</el-button></template>
+    </template>
   </el-dialog>
   <el-dialog v-model="requestSignatureOpen" :title="requestConfirmationTitle" width="min(760px, 94vw)" append-to-body destroy-on-close>
     <p v-if="requestSignatureNotice" class="signature-notice">{{ requestSignatureNotice }}</p>
