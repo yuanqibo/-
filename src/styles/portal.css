@@ -17270,21 +17270,36 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 
 .mobile-asset-request-dialog .el-dialog__header {
   box-sizing: border-box;
-  height: 58px;
+  height: auto;
   margin: 0;
+  padding: 0;
+  border-bottom: 1px solid #edf0f3;
+}
+
+.mobile-request-header-stack {
+  background: #ffffff;
+}
+
+.mobile-request-platform-head,
+.mobile-request-dialog-head {
+  position: relative;
+  height: 58px;
+  box-sizing: border-box;
   padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border-bottom: 1px solid #edf0f3;
 }
 
 .mobile-request-dialog-head {
-  position: relative;
-  height: 58px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  border-bottom: 0;
 }
 
+.mobile-request-platform-head > button,
 .mobile-request-dialog-head > button {
+  position: absolute;
+  top: 12px;
   width: 34px;
   height: 34px;
   border: 0;
@@ -17296,19 +17311,35 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   font-size: 21px;
 }
 
+.mobile-request-platform-head > button:first-child,
+.mobile-request-dialog-head > button:first-child {
+  left: 16px;
+}
+
+.mobile-request-platform-head > button:nth-of-type(2),
+.mobile-request-dialog-head > button:nth-of-type(2) {
+  right: 16px;
+}
+
+.mobile-request-platform-head > strong,
 .mobile-request-dialog-head > strong {
   position: absolute;
   left: 50%;
   color: #111827;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 600;
   transform: translateX(-50%);
   white-space: nowrap;
 }
 
+.mobile-request-dialog-head > strong {
+  font-size: 18px;
+}
+
+.mobile-request-platform-head .mobile-request-more,
 .mobile-request-dialog-head .mobile-request-more {
   position: absolute;
-  right: 38px;
+  right: 57px;
   color: #111827;
   font-size: 20px;
   pointer-events: none;
@@ -17432,8 +17463,8 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 }
 
 .mobile-request-selected-assets {
-  margin-top: 8px;
-  border-top: 8px solid #f5f6f8;
+  margin-top: 0;
+  border-top: 1px solid #edf0f3;
   background: #ffffff;
 }
 
@@ -17632,7 +17663,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 
 .mobile-request-asset-card > .el-checkbox {
   flex: 0 0 auto;
-  margin-top: 2px;
+  margin-top: 30px;
 }
 
 .mobile-request-asset-empty {

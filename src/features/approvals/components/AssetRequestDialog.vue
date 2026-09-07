@@ -462,11 +462,19 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
     @update:model-value="emit('update:modelValue', $event)"
   >
     <template v-if="mobile" #header>
-      <div class="mobile-request-dialog-head">
-        <button type="button" aria-label="返回" @click="props.assetPickerOpen ? emit('update:asset-picker-open', false) : close()"><el-icon><ArrowLeft /></el-icon></button>
-        <strong>{{ mobileRequestTitle }}</strong>
-        <button type="button" aria-label="关闭" @click="close"><el-icon><Close /></el-icon></button>
-        <el-icon class="mobile-request-more" aria-hidden="true"><MoreFilled /></el-icon>
+      <div class="mobile-request-header-stack">
+        <div class="mobile-request-platform-head">
+          <button type="button" aria-label="返回应用" @click="close"><el-icon><ArrowLeft /></el-icon></button>
+          <strong>资产管理平台</strong>
+          <button type="button" aria-label="关闭申请" @click="close"><el-icon><Close /></el-icon></button>
+          <el-icon class="mobile-request-more" aria-hidden="true"><MoreFilled /></el-icon>
+        </div>
+        <div class="mobile-request-dialog-head">
+          <button type="button" aria-label="返回上一级" @click="props.assetPickerOpen ? emit('update:asset-picker-open', false) : close()"><el-icon><ArrowLeft /></el-icon></button>
+          <strong>{{ mobileRequestTitle }}</strong>
+          <button type="button" aria-label="关闭当前页面" @click="close"><el-icon><Close /></el-icon></button>
+          <el-icon class="mobile-request-more" aria-hidden="true"><MoreFilled /></el-icon>
+        </div>
       </div>
     </template>
     <template v-if="mobile && isAvailableSelfService && props.assetPickerOpen">
@@ -545,7 +553,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <el-form-item label="领用日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
           </template>
         </div>
-        <el-form-item :label="mobile && isAvailableSelfService ? '操作备注' : isHandover ? '交接备注' : isSelfReturn ? '退库备注' : isSelfGiveBack ? '归还备注' : isSelfBorrow ? '借用备注' : '领用备注'" :required="remarkRequired"><el-input v-model="form.reason" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="remarkPlaceholder" /></el-form-item>
+        <el-form-item v-if="!mobile || remarkRequired" :label="mobile && isAvailableSelfService ? '操作备注' : isHandover ? '交接备注' : isSelfReturn ? '退库备注' : isSelfGiveBack ? '归还备注' : isSelfBorrow ? '借用备注' : '领用备注'" :required="remarkRequired"><el-input v-model="form.reason" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="remarkPlaceholder" /></el-form-item>
       </el-form>
 
       <section v-if="mobile && isAvailableSelfService" class="mobile-request-selected-assets" aria-label="资产列表">
@@ -553,7 +561,6 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
         <div v-if="selectedAssets.length" class="mobile-request-selected-list">
           <article v-for="item in selectedAssets" :key="item.id" class="mobile-request-selected-card"><div><strong>{{ displayAssetCode(item) }}</strong><span>{{ item.name || '-' }}</span></div><button type="button" :aria-label="`移除资产 ${displayAssetCode(item)}`" @click="setAssetSelected(item.id, false)"><el-icon><Close /></el-icon></button></article>
         </div>
-        <div v-else class="mobile-request-selected-empty">点击右侧加号选择资产</div>
       </section>
 
       <section v-else class="handover-asset-picker" :class="{ 'self-receive-asset-picker': isAvailableSelfService }" :aria-label="isHandover ? '交接资产' : isSelfReturn ? '退还资产' : isSelfGiveBack ? '归还资产' : isSelfBorrow ? '借用资产' : '领用资产'">
