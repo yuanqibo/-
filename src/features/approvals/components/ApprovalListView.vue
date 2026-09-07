@@ -254,7 +254,7 @@ watch(canReview, () => {
           </div>
           <div class="approval-search">
             <input v-model="query" type="search" aria-label="搜索审批单据" placeholder="搜索申请编号、类型、申请人或资产">
-            <button class="approval-search-submit" type="button" aria-label="搜索审批单据" @click="query = query.trim()"><span class="asset-search-icon" aria-hidden="true"></span></button>
+            <button class="portal-search-submit" type="button" aria-label="搜索审批单据" @click="query = query.trim()"><span class="asset-search-icon" aria-hidden="true"></span></button>
           </div>
         </div>
         <div v-loading="state.loading" class="table-wrap approval-table-wrap">

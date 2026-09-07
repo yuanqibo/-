@@ -9167,9 +9167,10 @@ button.self-service-category-chip.more:hover {
   box-shadow: inset 0 0 0 1px #38a9e5;
 }
 
-.approval-search-submit {
+.portal-search-submit {
   display: grid;
   width: 44px;
+  height: 32px;
   flex: 0 0 44px;
   place-items: center;
   border: 1px solid #0ea5e9;
@@ -9181,8 +9182,8 @@ button.self-service-category-chip.more:hover {
   transition: background-color 0.18s ease;
 }
 
-.approval-search-submit:hover,
-.approval-search-submit:focus-visible {
+.portal-search-submit:hover,
+.portal-search-submit:focus-visible {
   border-color: #0284c7;
   outline: none;
   background: #0284c7;
@@ -12532,27 +12533,6 @@ body.is-resizing-column * {
 .self-receive-search .el-input .el-input__wrapper {
   min-height: 32px;
   border-radius: 4px 0 0 4px;
-}
-
-.self-receive-search .self-receive-search-submit {
-  flex: 0 0 34px;
-  width: 34px;
-  height: 32px;
-  margin-left: 0;
-  border-radius: 0 4px 4px 0;
-}
-
-.self-receive-search .self-receive-search-submit {
-  color: #ffffff;
-  background: #2698df;
-  border-color: #2698df;
-}
-
-.self-receive-search .self-receive-search-submit:hover,
-.self-receive-search .self-receive-search-submit:focus-visible {
-  color: #ffffff;
-  background: #1686ca;
-  border-color: #1686ca;
 }
 
 .handover-asset-column-head .self-receive-search .el-input {
