@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { displayAssetOwner, isOffboardedAssetOwner } from '../../../src/features/assets/types/assets'
+import { displayAssetCode, displayAssetOwner, isOffboardedAssetOwner } from '../../../src/features/assets/types/assets'
 
 describe('legacy asset owner offboarding', () => {
+  it('uses the source asset code instead of the stable internal id', () => {
+    expect(displayAssetCode({ id: 'legacy-asset-45', assetCode: '010100391', legacyAssetCode: '010100391' })).toBe('010100391')
+    expect(displayAssetCode({ id: 'legacy-asset-46', legacyAssetCode: '010100392' })).toBe('010100392')
+    expect(displayAssetCode({ id: 'AST-LOCAL-1' })).toBe('AST-LOCAL-1')
+  })
+
   it('uses legacy jobStatus=2 as the authoritative offboarding marker', () => {
     expect(isOffboardedAssetOwner({ legacyOwnerJobStatus: 2 })).toBe(true)
     expect(isOffboardedAssetOwner({ legacyOwnerJobStatus: 1 })).toBe(false)
