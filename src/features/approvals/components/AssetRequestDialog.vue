@@ -205,13 +205,14 @@ const filteredRequestAssets = computed(() => {
 })
 const mobilePickerAssets = computed(() => {
   const query = assetQuery.value.trim()
-  return requestAssets.value.filter((item) => !query
+  const configuredAssets = selfServiceAssets.value.filter((item) => item.status === '空闲')
+  return configuredAssets.filter((item) => !query
     || matchesPinyinSearch([displayAssetCode(item), item.id, item.name, item.brand, item.model, item.sn, item.assetTag], query)
     || [displayAssetCode(item), item.id, item.sn, item.assetTag].some((value) => String(value || '').trim().toLowerCase() === extractScannedAssetCode(query).toLowerCase()))
 })
 const mobileRequestTitle = computed(() => props.assetPickerOpen ? '选择资产' : (isSelfBorrow.value ? '自助资产借用' : '自助资产领用'))
 const selectedAssets = computed(() => form.assetIds
-  .map((id) => assets.value.find((item) => item.id === id))
+  .map((id) => assets.value.find((item) => item.id === id) || selfServiceAssets.value.find((item) => item.id === id))
   .filter((item): item is AssetRecord => Boolean(item)))
 
 const close = (): void => emit('update:modelValue', false)
@@ -314,7 +315,8 @@ const setAssetSelected = (id: string, selected: boolean): void => {
 const selectAssetFromSearch = (): void => {
   const code = extractScannedAssetCode(assetQuery.value).toLowerCase()
   if (!code) return
-  const item = requestAssets.value.find((asset) => [displayAssetCode(asset), asset.id, asset.sn, asset.assetTag]
+  const source = props.mobile && isAvailableSelfService.value ? mobilePickerAssets.value : requestAssets.value
+  const item = source.find((asset) => [displayAssetCode(asset), asset.id, asset.sn, asset.assetTag]
     .some((value) => String(value || '').trim().toLowerCase() === code))
   if (!item) return
   selectedCategory.value = item.category
