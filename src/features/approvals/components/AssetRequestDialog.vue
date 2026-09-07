@@ -462,19 +462,11 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
     @update:model-value="emit('update:modelValue', $event)"
   >
     <template v-if="mobile" #header>
-      <div class="mobile-request-header-stack">
-        <div class="mobile-request-platform-head">
-          <button type="button" aria-label="返回应用" @click="close"><el-icon><ArrowLeft /></el-icon></button>
-          <strong>资产管理平台</strong>
-          <button type="button" aria-label="关闭申请" @click="close"><el-icon><Close /></el-icon></button>
-          <el-icon class="mobile-request-more" aria-hidden="true"><MoreFilled /></el-icon>
-        </div>
-        <div class="mobile-request-dialog-head">
-          <button type="button" aria-label="返回上一级" @click="props.assetPickerOpen ? emit('update:asset-picker-open', false) : close()"><el-icon><ArrowLeft /></el-icon></button>
-          <strong>{{ mobileRequestTitle }}</strong>
-          <button type="button" aria-label="关闭当前页面" @click="close"><el-icon><Close /></el-icon></button>
-          <el-icon class="mobile-request-more" aria-hidden="true"><MoreFilled /></el-icon>
-        </div>
+      <div class="mobile-request-dialog-head">
+        <button type="button" aria-label="返回上一级" @click="props.assetPickerOpen ? emit('update:asset-picker-open', false) : close()"><el-icon><ArrowLeft /></el-icon></button>
+        <strong>{{ mobileRequestTitle }}</strong>
+        <button type="button" aria-label="关闭当前页面" @click="close"><el-icon><Close /></el-icon></button>
+        <el-icon class="mobile-request-more" aria-hidden="true"><MoreFilled /></el-icon>
       </div>
     </template>
     <template v-if="mobile && isAvailableSelfService && props.assetPickerOpen">

@@ -17270,33 +17270,20 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 
 .mobile-asset-request-dialog .el-dialog__header {
   box-sizing: border-box;
-  height: auto;
+  height: 58px;
   margin: 0;
-  padding: 0;
+  padding: 0 16px;
   border-bottom: 1px solid #edf0f3;
 }
 
-.mobile-request-header-stack {
-  background: #ffffff;
-}
-
-.mobile-request-platform-head,
 .mobile-request-dialog-head {
   position: relative;
   height: 58px;
-  box-sizing: border-box;
-  padding: 0 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-bottom: 1px solid #edf0f3;
 }
 
-.mobile-request-dialog-head {
-  border-bottom: 0;
-}
-
-.mobile-request-platform-head > button,
 .mobile-request-dialog-head > button {
   position: absolute;
   top: 12px;
@@ -17311,17 +17298,14 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   font-size: 21px;
 }
 
-.mobile-request-platform-head > button:first-child,
 .mobile-request-dialog-head > button:first-child {
   left: 16px;
 }
 
-.mobile-request-platform-head > button:nth-of-type(2),
 .mobile-request-dialog-head > button:nth-of-type(2) {
   right: 16px;
 }
 
-.mobile-request-platform-head > strong,
 .mobile-request-dialog-head > strong {
   position: absolute;
   left: 50%;
@@ -17336,7 +17320,6 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   font-size: 18px;
 }
 
-.mobile-request-platform-head .mobile-request-more,
 .mobile-request-dialog-head .mobile-request-more {
   position: absolute;
   right: 57px;
