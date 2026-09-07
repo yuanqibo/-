@@ -35,11 +35,17 @@ const isMobileViewport = (): boolean => {
   return window.matchMedia?.('(max-width: 760px)').matches ?? window.innerWidth <= 760
 }
 
+/** ECP processes the Feishu result on the callback route before returning to /m. */
+export const isEcpLoginPath = (path: string): boolean => {
+  const pathname = String(path || '').split(/[?#]/)[0] || '/'
+  return pathname === '/login' || pathname.startsWith('/login/')
+}
+
 // Mobile users enter through the same application URL as desktop users. Keep
 // the ECP login endpoints untouched, but send portal pages to the mobile shell
 // before a desktop workspace can consume the narrow viewport.
 router.beforeEach((to) => {
-  if (!isMobileViewport() || [MOBILE_WORKSPACE_PATH, '/login', '/no-permission'].includes(to.path)) return true
+  if (!isMobileViewport() || to.path === MOBILE_WORKSPACE_PATH || isEcpLoginPath(to.path) || to.path === '/no-permission') return true
   return { name: 'mobile-workspace', replace: true }
 })
 
