@@ -17639,6 +17639,8 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 }
 
 .mobile-self-service-value {
+  grid-column: 1;
+  grid-row: 2;
   min-width: 0;
   overflow: hidden;
   color: #141922;
@@ -17659,7 +17661,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   grid-row: 1 / span 2;
   align-self: center;
   color: #111827;
-  font-size: 24px;
+  font-size: 18px;
   font-weight: 300;
   line-height: 1;
   text-align: right;
@@ -17696,7 +17698,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 }
 
 .mobile-self-service-form .mobile-request-selected-assets {
-  min-height: 112px;
+  min-height: 0;
   margin-top: 4px;
   border-top: 4px solid #f5f6f8;
 }
@@ -17719,6 +17721,108 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 
 .mobile-self-service-form .mobile-request-selected-list {
   padding: 10px 40px 18px;
+}
+
+/* This is a page layer, not an Element Plus dialog. */
+body:has(.mobile-self-service-page) {
+  overflow: hidden;
+}
+
+.mobile-self-service-page {
+  position: fixed;
+  z-index: 120;
+  inset: 0;
+  height: 100dvh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #141922;
+  background: #ffffff;
+}
+
+.mobile-self-service-page .mobile-self-service-form,
+.mobile-self-service-page .mobile-request-asset-page {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mobile-self-service-page .mobile-self-service-form {
+  flex: 0 1 auto;
+}
+
+.mobile-self-service-page .mobile-request-asset-page {
+  flex: 1 1 auto;
+}
+
+.mobile-self-service-page .mobile-self-service-row {
+  min-height: 64px;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  padding-right: 20px;
+  padding-left: 20px;
+}
+
+.mobile-self-service-page .mobile-self-service-note {
+  min-height: 76px;
+  padding-right: 20px;
+  padding-left: 20px;
+}
+
+.mobile-self-service-page .mobile-self-service-form .mobile-request-selected-assets-head,
+.mobile-self-service-page .mobile-self-service-form .mobile-request-selected-list {
+  padding-right: 20px;
+  padding-left: 20px;
+}
+
+.mobile-self-service-footer {
+  margin-top: auto;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  min-height: 58px;
+  padding: 8px 20px calc(8px + env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  border-top: 1px solid #edf0f3;
+  background: #ffffff;
+}
+
+.mobile-self-service-picker-footer {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mobile-self-service-footer button {
+  min-height: 40px;
+  border-radius: 5px;
+  font-size: 15px;
+}
+
+.mobile-self-service-delete {
+  border: 1px solid #e8a7a7;
+  color: #e36b6b;
+  background: #ffffff;
+}
+
+.mobile-self-service-confirm {
+  border: 1px solid #409eff;
+  color: #ffffff;
+  background: #409eff;
+}
+
+.mobile-self-service-confirm:disabled {
+  opacity: .6;
+}
+
+@media (min-width: 561px) {
+  .mobile-self-service-page {
+    right: auto;
+    left: 50%;
+    width: 560px;
+    transform: translateX(-50%);
+    border-right: 1px solid #e1e8ef;
+    border-left: 1px solid #e1e8ef;
+  }
 }
 
 .mobile-field-picker-backdrop {

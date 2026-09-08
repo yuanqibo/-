@@ -40,9 +40,25 @@ const browserQaApi = (): Plugin => {
           items: [{ id: 'int-1', code: 'ECP', name: 'ECP平台', provider: 'ECP', baseUrl: 'https://ecp.example.com', enabled: true, config: {}, secretConfigured: true, version: 1, updatedAt: '2026-07-19T10:00:00Z' }]
         })
         if (path === '/api/assets' && request.method === 'GET') return json(response, { items: assets, disposedCount: 1 })
+        if (path === '/api/assets/self-service/available' && request.method === 'GET') return json(response, { items: assets.filter((asset) => asset.status === '空闲') })
         if (path === '/api/asset-operations') return json(response, { items: [], total: 0 })
         if (path === '/api/business-data') return json(response, { values: { requests: [], stocktakes: [] }, versions: {} })
-        if (path === '/api/store') return json(response, { values: { assetCategoryTree: [], assetLocationTree: [] } })
+        if (path === '/api/store') return json(response, { values: {
+          assetCategoryTree: [{ id: 'cat-it', code: '01', name: 'IT设备', enabled: true, children: [] }],
+          assetLocationTree: [{ id: 'loc-hz', code: 'HZ', name: '杭州仓库', enabled: true, children: [] }],
+          assetPortalSelfServiceSettingsV9: {
+            receiveAsset: { enabled: true, approvalRequired: true, remarkRequired: false, remarkPrompt: '', categories: ['IT设备'] },
+            borrowAsset: { enabled: true, approvalRequired: true, remarkRequired: false, remarkPrompt: '', categories: ['IT设备'] },
+            returnAsset: { enabled: true, remarkRequired: false, remarkPrompt: '' },
+            giveBackAsset: { enabled: true, remarkRequired: false, remarkPrompt: '' },
+            handoverAsset: { enabled: true, approvalRequired: true, remarkRequired: false, remarkPrompt: '' },
+            deviceRequest: { enabled: false, remarkRequired: false, remarkPrompt: '', allowEmployeeAddDevice: true },
+            signSettings: {}
+          }
+        } })
+        if (path === '/api/ecp/request-operators' && request.method === 'GET') return json(response, {
+          items: [{ subject: 'qa-admin', name: '测试资产管理员', company: '示例公司', department: '信息部' }]
+        })
         if (path === '/api/asset-disposals' && request.method === 'GET') return json(response, { items: disposals })
         if (path === '/api/asset-disposals' && request.method === 'POST') {
           const draft = await body(request)

@@ -126,7 +126,11 @@ const flattenLocations = (nodes: CatalogNode[], parent: string[] = []): string[]
   const path = [...parent, node.name]
   return [path.join(' / '), ...flattenLocations(node.children || [], path)]
 })
-const locationOptions = computed(() => flattenLocations(store.value.assetLocationTree || []))
+const locationOptions = computed(() => Array.from(new Set([
+  ...flattenLocations(store.value.assetLocationTree || []),
+  ...assets.value.map((item) => item.location),
+  ...selfServiceAssets.value.map((item) => item.location)
+].map((item) => String(item || '').trim()).filter(Boolean))))
 type LocationTreeOption = { value: string; label: string; children?: LocationTreeOption[] }
 const buildLocationTree = (nodes: CatalogNode[], parent: string[] = []): LocationTreeOption[] => nodes
   .filter((node) => node.enabled !== false)
@@ -265,6 +269,10 @@ const confirmMobileFieldPicker = (): void => {
   if (field === 'date') form.date = mobilePickerValue.value
   if (field === 'expectedDate') form.expectedReturnDate = mobilePickerValue.value
   closeMobileFieldPicker()
+}
+const selectMobileFieldPickerOption = (value: string): void => {
+  mobilePickerValue.value = value
+  confirmMobileFieldPicker()
 }
 const clearReceiver = (): void => {
   form.receiverSubject = ''
@@ -502,7 +510,79 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
 </script>
 
 <template>
+  <template v-if="mobile && isAvailableSelfService">
+    <section v-if="modelValue" class="mobile-self-service-page" :class="{ 'mobile-self-service-page--picker': props.assetPickerOpen }" :aria-label="mobileRequestTitle">
+      <template v-if="props.assetPickerOpen">
+        <section class="mobile-request-asset-page" aria-label="选择资产">
+          <div class="mobile-request-asset-toolbar">
+            <label class="mobile-request-asset-search"><el-icon><Search /></el-icon><input v-model="assetQuery" type="search" inputmode="search" autocomplete="off" placeholder="请输入关键词搜索" @keyup.enter="selectAssetFromSearch"></label>
+            <button type="button" class="mobile-request-asset-scan" aria-label="飞书扫码选择资产" :disabled="mobileScanBusy" @click="scanMobileAsset"><el-icon><FullScreen /></el-icon></button>
+          </div>
+          <div class="mobile-request-asset-count">资产数量：<strong>{{ mobilePickerAssets.length }}</strong></div>
+          <div v-if="!selfServiceAssetsLoaded" class="mobile-request-asset-empty">正在加载可用资产</div>
+          <div v-else-if="mobilePickerAssets.length" class="mobile-request-asset-list">
+            <label v-for="item in mobilePickerAssets" :key="item.id" class="mobile-request-asset-card" :class="{ selected: form.assetIds.includes(item.id) }">
+              <span class="mobile-request-asset-copy"><strong>资产编码：{{ displayAssetCode(item) }}</strong><span>资产名称：{{ item.name || '-' }}</span><span>资产分类：{{ item.category || '-' }}</span><span>设备序列号：{{ item.sn || '-' }}</span><span>品牌-型号：{{ assetModel(item) }}</span><span>所在位置：{{ item.location || '-' }}</span></span>
+              <el-checkbox :model-value="form.assetIds.includes(item.id)" :aria-label="`选择资产 ${displayAssetCode(item)}`" @change="setAssetSelected(item.id, Boolean($event))" />
+            </label>
+          </div>
+          <div v-else class="mobile-request-asset-empty">{{ selfServiceAssetsError || (assetQuery ? '未找到匹配资产' : '当前没有可领用的空闲资产') }}</div>
+        </section>
+        <footer class="mobile-self-service-footer mobile-self-service-picker-footer"><button type="button" class="mobile-self-service-confirm" @click="emit('update:asset-picker-open', false)">确定</button></footer>
+      </template>
+      <template v-else>
+        <section class="mobile-self-service-form">
+          <div class="mobile-self-service-row mobile-self-service-row-static">
+            <span class="mobile-self-service-label">{{ isSelfBorrow ? '借用人' : '领用人' }}</span>
+            <strong class="mobile-self-service-value">{{ user?.name || '-' }}</strong>
+          </div>
+          <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('company')">
+            <span class="mobile-self-service-label">所属公司<em>*</em></span>
+            <strong class="mobile-self-service-value">{{ user?.company || '请选择' }}</strong>
+            <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
+          </button>
+          <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('department')">
+            <span class="mobile-self-service-label">所在部门</span>
+            <strong class="mobile-self-service-value">{{ user?.department || '请选择' }}</strong>
+            <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
+          </button>
+          <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('location')">
+            <span class="mobile-self-service-label">所在位置<em>*</em></span>
+            <strong class="mobile-self-service-value" :class="{ placeholder: !form.location }">{{ form.location || '请选择' }}</strong>
+            <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
+          </button>
+          <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('operator')">
+            <span class="mobile-self-service-label">经办人<em>*</em></span>
+            <strong class="mobile-self-service-value" :class="{ placeholder: !mobileOperatorName }">{{ mobileOperatorName || (requestOperatorsLoading ? '正在加载经办人' : '请选择') }}</strong>
+            <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
+          </button>
+          <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('date')">
+            <span class="mobile-self-service-label">{{ isSelfBorrow ? '借用日期' : '领用日期' }}<em>*</em></span>
+            <strong class="mobile-self-service-value">{{ form.date }}</strong>
+            <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
+          </button>
+          <button v-if="isSelfBorrow" type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('expectedDate')">
+            <span class="mobile-self-service-label">预计归还日期<em>*</em></span>
+            <strong class="mobile-self-service-value" :class="{ placeholder: !form.expectedReturnDate }">{{ form.expectedReturnDate || '请选择' }}</strong>
+            <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
+          </button>
+          <label class="mobile-self-service-note">
+            <span class="mobile-self-service-label">操作备注</span>
+            <textarea v-model="form.reason" rows="2" maxlength="500" placeholder="请输入"></textarea>
+          </label>
+          <section class="mobile-request-selected-assets" aria-label="资产列表">
+            <div class="mobile-request-selected-assets-head"><strong>资产列表</strong><button type="button" aria-label="添加资产" @click="emit('update:asset-picker-open', true)"><el-icon><Plus /></el-icon></button></div>
+            <div v-if="selectedAssets.length" class="mobile-request-selected-list">
+              <article v-for="item in selectedAssets" :key="item.id" class="mobile-request-selected-card"><div><strong>{{ displayAssetCode(item) }}</strong><span>{{ item.name || '-' }}</span></div><button type="button" :aria-label="`移除资产 ${displayAssetCode(item)}`" @click="setAssetSelected(item.id, false)"><el-icon><Close /></el-icon></button></article>
+            </div>
+          </section>
+        </section>
+        <footer class="mobile-self-service-footer"><button type="button" class="mobile-self-service-delete" @click="close">删除</button><button type="button" class="mobile-self-service-confirm" :disabled="submitting" @click="submit">{{ submitting ? '提交中' : '确定' }}</button></footer>
+      </template>
+    </section>
+  </template>
   <el-dialog
+    v-else
     :model-value="modelValue"
     :title="mobile ? '' : form.type"
     :width="usesAssetPicker ? 'min(1080px, 96vw)' : 'min(820px, 94vw)'"
@@ -511,72 +591,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
     :class="['asset-request-dialog', { 'mobile-asset-request-dialog': mobile }]"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <template v-if="mobile && isAvailableSelfService && props.assetPickerOpen">
-      <section class="mobile-request-asset-page" aria-label="选择资产">
-        <div class="mobile-request-asset-toolbar">
-          <label class="mobile-request-asset-search"><el-icon><Search /></el-icon><input v-model="assetQuery" type="search" inputmode="search" autocomplete="off" placeholder="请输入关键词搜索" @keyup.enter="selectAssetFromSearch"></label>
-          <button type="button" class="mobile-request-asset-scan" aria-label="飞书扫码选择资产" :disabled="mobileScanBusy" @click="scanMobileAsset"><el-icon><FullScreen /></el-icon></button>
-        </div>
-        <div class="mobile-request-asset-count">资产数量：<strong>{{ mobilePickerAssets.length }}</strong></div>
-        <div v-if="!selfServiceAssetsLoaded" class="mobile-request-asset-empty">正在加载可用资产</div>
-        <div v-else-if="mobilePickerAssets.length" class="mobile-request-asset-list">
-          <label v-for="item in mobilePickerAssets" :key="item.id" class="mobile-request-asset-card" :class="{ selected: form.assetIds.includes(item.id) }">
-            <span class="mobile-request-asset-copy"><strong>资产编码：{{ displayAssetCode(item) }}</strong><span>资产名称：{{ item.name || '-' }}</span><span>资产分类：{{ item.category || '-' }}</span><span>设备序列号：{{ item.sn || '-' }}</span><span>品牌-型号：{{ assetModel(item) }}</span><span>所在位置：{{ item.location || '-' }}</span></span>
-            <el-checkbox :model-value="form.assetIds.includes(item.id)" :aria-label="`选择资产 ${displayAssetCode(item)}`" @change="setAssetSelected(item.id, Boolean($event))" />
-          </label>
-        </div>
-        <div v-else class="mobile-request-asset-empty">{{ selfServiceAssetsError || (assetQuery ? '未找到匹配资产' : '当前没有可领用的空闲资产') }}</div>
-      </section>
-    </template>
-    <template v-else-if="mobile && isAvailableSelfService">
-      <section class="mobile-self-service-form" :aria-label="mobileRequestTitle">
-        <div class="mobile-self-service-row mobile-self-service-row-static">
-          <span class="mobile-self-service-label">{{ isSelfBorrow ? '借用人' : '领用人' }}</span>
-          <strong class="mobile-self-service-value">{{ user?.name || '-' }}</strong>
-        </div>
-        <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('company')">
-          <span class="mobile-self-service-label">所属公司<em>*</em></span>
-          <strong class="mobile-self-service-value">{{ user?.company || '请选择' }}</strong>
-          <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
-        </button>
-        <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('department')">
-          <span class="mobile-self-service-label">所在部门</span>
-          <strong class="mobile-self-service-value">{{ user?.department || '请选择' }}</strong>
-          <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
-        </button>
-        <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('location')">
-          <span class="mobile-self-service-label">所在位置<em>*</em></span>
-          <strong class="mobile-self-service-value" :class="{ placeholder: !form.location }">{{ form.location || '请选择' }}</strong>
-          <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
-        </button>
-        <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('operator')">
-          <span class="mobile-self-service-label">经办人<em>*</em></span>
-          <strong class="mobile-self-service-value" :class="{ placeholder: !mobileOperatorName }">{{ mobileOperatorName || (requestOperatorsLoading ? '正在加载经办人' : '请选择') }}</strong>
-          <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
-        </button>
-        <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('date')">
-          <span class="mobile-self-service-label">{{ isSelfBorrow ? '借用日期' : '领用日期' }}<em>*</em></span>
-          <strong class="mobile-self-service-value">{{ form.date }}</strong>
-          <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
-        </button>
-        <button v-if="isSelfBorrow" type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('expectedDate')">
-          <span class="mobile-self-service-label">预计归还日期<em>*</em></span>
-          <strong class="mobile-self-service-value" :class="{ placeholder: !form.expectedReturnDate }">{{ form.expectedReturnDate || '请选择' }}</strong>
-          <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
-        </button>
-        <label class="mobile-self-service-note">
-          <span class="mobile-self-service-label">操作备注</span>
-          <textarea v-model="form.reason" rows="2" maxlength="500" placeholder="请输入"></textarea>
-        </label>
-        <section class="mobile-request-selected-assets" aria-label="资产列表">
-          <div class="mobile-request-selected-assets-head"><strong>资产列表</strong><button type="button" aria-label="添加资产" @click="emit('update:asset-picker-open', true)"><el-icon><Plus /></el-icon></button></div>
-          <div v-if="selectedAssets.length" class="mobile-request-selected-list">
-            <article v-for="item in selectedAssets" :key="item.id" class="mobile-request-selected-card"><div><strong>{{ displayAssetCode(item) }}</strong><span>{{ item.name || '-' }}</span></div><button type="button" :aria-label="`移除资产 ${displayAssetCode(item)}`" @click="setAssetSelected(item.id, false)"><el-icon><Close /></el-icon></button></article>
-          </div>
-        </section>
-      </section>
-    </template>
-    <template v-else-if="usesAssetPicker">
+    <template v-if="usesAssetPicker">
       <el-form label-position="top" class="handover-request-form" :class="{ 'mobile-request-form': mobile && isAvailableSelfService }">
         <div class="handover-request-fields">
           <template v-if="isHandover">
@@ -638,14 +653,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
         <el-form-item v-if="!mobile || remarkRequired" :label="mobile && isAvailableSelfService ? '操作备注' : isHandover ? '交接备注' : isSelfReturn ? '退库备注' : isSelfGiveBack ? '归还备注' : isSelfBorrow ? '借用备注' : '领用备注'" :required="remarkRequired"><el-input v-model="form.reason" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="remarkPlaceholder" /></el-form-item>
       </el-form>
 
-      <section v-if="mobile && isAvailableSelfService" class="mobile-request-selected-assets" aria-label="资产列表">
-        <div class="mobile-request-selected-assets-head"><strong>资产列表</strong><button type="button" aria-label="添加资产" @click="emit('update:asset-picker-open', true)"><el-icon><Plus /></el-icon></button></div>
-        <div v-if="selectedAssets.length" class="mobile-request-selected-list">
-          <article v-for="item in selectedAssets" :key="item.id" class="mobile-request-selected-card"><div><strong>{{ displayAssetCode(item) }}</strong><span>{{ item.name || '-' }}</span></div><button type="button" :aria-label="`移除资产 ${displayAssetCode(item)}`" @click="setAssetSelected(item.id, false)"><el-icon><Close /></el-icon></button></article>
-        </div>
-      </section>
-
-      <section v-else class="handover-asset-picker" :class="{ 'self-receive-asset-picker': isAvailableSelfService }" :aria-label="isHandover ? '交接资产' : isSelfReturn ? '退还资产' : isSelfGiveBack ? '归还资产' : isSelfBorrow ? '借用资产' : '领用资产'">
+      <section class="handover-asset-picker" :class="{ 'self-receive-asset-picker': isAvailableSelfService }" :aria-label="isHandover ? '交接资产' : isSelfReturn ? '退还资产' : isSelfGiveBack ? '归还资产' : isSelfBorrow ? '借用资产' : '领用资产'">
         <aside v-if="isAvailableSelfService" class="self-receive-categories" :aria-label="isSelfBorrow ? '可借用资产分类' : '可领用资产分类'">
           <div class="self-receive-category-head"><strong>资产分类</strong><span>{{ availableCategories.length }}</span></div>
           <div class="self-receive-category-list">
@@ -715,11 +723,8 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
       <el-form-item label="申请原因" class="standard-form-span"><el-input v-model="form.reason" type="textarea" :rows="3" /></el-form-item>
     </el-form>
     <template #footer>
-      <template v-if="mobile && isAvailableSelfService">
-        <el-button v-if="props.assetPickerOpen" type="primary" @click="emit('update:asset-picker-open', false)">确定</el-button>
-        <template v-else><el-button class="mobile-request-delete" @click="close">删除</el-button><el-button type="primary" :loading="submitting" @click="submit">确定</el-button></template>
-      </template>
-      <template v-else><el-button @click="close">取消</el-button><el-button type="primary" :loading="submitting" @click="submit">{{ isAvailableSelfService ? '确认提交' : usesAssetPicker ? '确认' : '提交申请' }}</el-button></template>
+      <el-button @click="close">取消</el-button>
+      <el-button type="primary" :loading="submitting" @click="submit">{{ isAvailableSelfService ? '确认提交' : usesAssetPicker ? '确认' : '提交申请' }}</el-button>
     </template>
   </el-dialog>
   <div v-if="mobile && mobileFieldPicker" class="mobile-field-picker-backdrop" @click.self="closeMobileFieldPicker">
@@ -727,7 +732,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
       <header class="mobile-field-picker-head"><strong>{{ mobilePickerTitle }}</strong><button type="button" aria-label="关闭选择" @click="closeMobileFieldPicker"><el-icon><Close /></el-icon></button></header>
       <div v-if="mobileFieldPicker === 'date' || mobileFieldPicker === 'expectedDate'" class="mobile-field-picker-date"><input v-model="mobilePickerValue" type="date" :aria-label="mobilePickerTitle"></div>
       <div v-else class="mobile-field-picker-options">
-        <button v-for="option in mobilePickerOptions" :key="option" type="button" :class="{ selected: mobilePickerValue === option }" @click="mobilePickerValue = option"><span>{{ mobilePickerOptionLabel(option) }}</span><span v-if="mobilePickerValue === option" aria-hidden="true">✓</span></button>
+        <button v-for="option in mobilePickerOptions" :key="option" type="button" :class="{ selected: mobilePickerValue === option }" @click="selectMobileFieldPickerOption(option)"><span>{{ mobilePickerOptionLabel(option) }}</span><span v-if="mobilePickerValue === option" aria-hidden="true">✓</span></button>
         <p v-if="!mobilePickerOptions.length" class="mobile-field-picker-empty">暂无可选项</p>
       </div>
       <button type="button" class="mobile-field-picker-confirm" :disabled="!mobilePickerValue" @click="confirmMobileFieldPicker">确定</button>

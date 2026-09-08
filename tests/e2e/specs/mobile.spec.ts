@@ -2,6 +2,42 @@ import { expect, test } from '@playwright/test'
 import { installApiMocks } from '../fixtures/api'
 
 test.describe('移动资产工作台', () => {
+  test('员工自助领用使用页面层并加载可领用资产', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await installApiMocks(page, {
+      assets: [{
+        id: 'MOB-AVAILABLE-001', name: '移动端可领用笔记本', status: '空闲', category: 'IT设备', type: '设备',
+        owner: '', ownerSubject: '', department: '', company: '示例公司', location: '杭州仓库', custodian: '管理员',
+        model: 'M-1', brand: '测试品牌', sn: 'MOB-SN-AVAILABLE', assetTag: '', supplier: '测试供应商',
+        price: 5000, purchaseDate: '2026-07-01', warrantyDate: '', note: '', lifecycle: []
+      }]
+    })
+
+    await page.goto('/')
+    await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '我的', exact: true }).click()
+    await page.getByRole('button', { name: '切换至员工端', exact: true }).click()
+    await page.getByRole('navigation', { name: '移动端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
+    await page.getByRole('button', { name: '资产领用', exact: true }).click()
+
+    const requestPage = page.locator('.mobile-self-service-page')
+    await expect(requestPage).toBeVisible()
+    await expect(requestPage.locator('.el-dialog')).toHaveCount(0)
+    await expect(page.locator('.el-overlay:visible')).toHaveCount(0)
+    await expect(requestPage.locator('.mobile-self-service-row')).toHaveCount(6)
+    await expect(requestPage.getByText('资产列表', { exact: true })).toBeVisible()
+    await expect(requestPage.getByRole('button', { name: '添加资产', exact: true })).toBeVisible()
+
+    await requestPage.getByRole('button', { name: /所在位置/ }).click()
+    await page.getByRole('dialog', { name: '选择所在位置' }).getByRole('button', { name: '杭州仓库', exact: true }).click()
+    await expect(requestPage.getByRole('button', { name: /所在位置/ })).toContainText('杭州仓库')
+
+    await requestPage.getByRole('button', { name: '添加资产', exact: true }).click()
+    await expect(requestPage.locator('.mobile-request-asset-page')).toBeVisible()
+    await expect(requestPage.getByText('资产编码：MOB-AVAILABLE-001', { exact: true })).toBeVisible()
+    await requestPage.getByRole('button', { name: '确定', exact: true }).click()
+    await expect(requestPage.locator('.mobile-self-service-form')).toBeVisible()
+  })
+
   test('手机入口进入已认证的管理工作台并保持内容可见', async ({ page, isMobile }) => {
     test.skip(!isMobile, '仅在移动端项目执行')
     await installApiMocks(page, {
