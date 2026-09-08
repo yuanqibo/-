@@ -17756,6 +17756,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 }
 
 .mobile-self-service-form .mobile-request-selected-assets {
+  min-height: 190px;
   margin-top: 8px;
   border-top: 8px solid #f5f6f8;
 }
