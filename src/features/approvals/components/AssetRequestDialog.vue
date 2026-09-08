@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { ArrowLeft, Close, Delete, FullScreen, MoreFilled, Plus, Search } from '@element-plus/icons-vue'
+import { Close, Delete, FullScreen, Plus, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import SignaturePad from '../../../shared/components/SignaturePad.vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
@@ -504,21 +504,13 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="mobile ? mobileRequestTitle : form.type"
+    :title="mobile ? '' : form.type"
     :width="usesAssetPicker ? 'min(1080px, 96vw)' : 'min(820px, 94vw)'"
     append-to-body
     :show-close="!mobile"
     :class="['asset-request-dialog', { 'mobile-asset-request-dialog': mobile }]"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <template v-if="mobile" #header>
-      <div class="mobile-request-dialog-head">
-        <button type="button" aria-label="返回上一级" @click="props.assetPickerOpen ? emit('update:asset-picker-open', false) : close()"><el-icon><ArrowLeft /></el-icon></button>
-        <strong>{{ mobileRequestTitle }}</strong>
-        <button type="button" aria-label="关闭当前页面" @click="close"><el-icon><Close /></el-icon></button>
-        <el-icon class="mobile-request-more" aria-hidden="true"><MoreFilled /></el-icon>
-      </div>
-    </template>
     <template v-if="mobile && isAvailableSelfService && props.assetPickerOpen">
       <section class="mobile-request-asset-page" aria-label="选择资产">
         <div class="mobile-request-asset-toolbar">

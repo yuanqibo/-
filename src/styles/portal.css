@@ -17268,66 +17268,6 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   border-radius: 0;
 }
 
-.mobile-asset-request-dialog .el-dialog__header {
-  box-sizing: border-box;
-  height: 58px;
-  margin: 0;
-  padding: 0 16px;
-  border-bottom: 1px solid #edf0f3;
-}
-
-.mobile-request-dialog-head {
-  position: relative;
-  height: 58px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.mobile-request-dialog-head > button {
-  position: absolute;
-  top: 12px;
-  width: 34px;
-  height: 34px;
-  border: 0;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  color: #1f2937;
-  background: transparent;
-  font-size: 21px;
-}
-
-.mobile-request-dialog-head > button:first-child {
-  left: 16px;
-}
-
-.mobile-request-dialog-head > button:nth-of-type(2) {
-  right: 16px;
-}
-
-.mobile-request-dialog-head > strong {
-  position: absolute;
-  left: 50%;
-  color: #111827;
-  font-size: 19px;
-  font-weight: 600;
-  transform: translateX(-50%);
-  white-space: nowrap;
-}
-
-.mobile-request-dialog-head > strong {
-  font-size: 18px;
-}
-
-.mobile-request-dialog-head .mobile-request-more {
-  position: absolute;
-  right: 57px;
-  color: #111827;
-  font-size: 20px;
-  pointer-events: none;
-}
-
 .mobile-asset-request-dialog .el-dialog__body {
   box-sizing: border-box;
   flex: 1 1 auto;
@@ -17340,17 +17280,17 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   box-sizing: border-box;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  gap: 16px;
+  padding: 8px 40px calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid #edf0f3;
 }
 
 .mobile-asset-request-dialog .el-dialog__footer > .el-button {
   width: 100%;
-  min-height: 48px;
+  min-height: 42px;
   margin: 0;
   border-radius: 5px;
-  font-size: 16px;
+  font-size: 15px;
 }
 
 .mobile-asset-request-dialog .el-dialog__footer > .el-button:only-child {
@@ -17667,11 +17607,11 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 .mobile-self-service-row {
   position: relative;
   width: 100%;
-  min-height: 84px;
+  min-height: 66px;
   box-sizing: border-box;
   border: 0;
   border-bottom: 1px solid #edf0f3;
-  padding: 15px 48px 13px 40px;
+  padding: 9px 40px 8px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 24px;
   grid-template-rows: auto auto;
@@ -17687,7 +17627,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 .mobile-self-service-label {
   min-width: 0;
   color: #70747b;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 400;
   line-height: 1.4;
 }
@@ -17702,7 +17642,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   min-width: 0;
   overflow: hidden;
   color: #141922;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.45;
   text-overflow: ellipsis;
@@ -17719,16 +17659,16 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   grid-row: 1 / span 2;
   align-self: center;
   color: #111827;
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 300;
   line-height: 1;
   text-align: right;
 }
 
 .mobile-self-service-note {
-  min-height: 116px;
+  min-height: 88px;
   box-sizing: border-box;
-  padding: 15px 40px 18px;
+  padding: 10px 40px 12px;
   display: block;
   border-bottom: 0;
   background: #ffffff;
@@ -17737,16 +17677,16 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 .mobile-self-service-note textarea {
   display: block;
   width: 100%;
-  min-height: 48px;
+  min-height: 36px;
   box-sizing: border-box;
-  margin-top: 8px;
+  margin-top: 5px;
   border: 0;
   outline: 0;
   padding: 0;
   color: #141922;
   background: transparent;
   font: inherit;
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.45;
   resize: none;
 }
@@ -17756,35 +17696,29 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 }
 
 .mobile-self-service-form .mobile-request-selected-assets {
-  min-height: 190px;
-  margin-top: 8px;
-  border-top: 8px solid #f5f6f8;
+  min-height: 112px;
+  margin-top: 4px;
+  border-top: 4px solid #f5f6f8;
 }
 
 .mobile-self-service-form .mobile-request-selected-assets-head {
-  min-height: 58px;
+  min-height: 50px;
   padding: 0 40px;
-  font-size: 17px;
+  font-size: 16px;
 }
 
 .mobile-self-service-form .mobile-request-selected-assets-head button {
-  width: 34px;
-  height: 34px;
-  border: 2px solid #111827;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #111827;
   border-radius: 50%;
   padding: 0;
   color: #111827;
-  font-size: 22px;
+  font-size: 18px;
 }
 
 .mobile-self-service-form .mobile-request-selected-list {
   padding: 10px 40px 18px;
-}
-
-.mobile-asset-request-dialog .el-dialog__footer {
-  padding-right: 40px;
-  padding-left: 40px;
-  gap: 20px;
 }
 
 .mobile-field-picker-backdrop {
