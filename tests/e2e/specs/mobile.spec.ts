@@ -26,6 +26,12 @@ test.describe('移动资产工作台', () => {
     await expect(requestPage.locator('.mobile-self-service-row')).toHaveCount(6)
     await expect(requestPage.getByText('资产列表', { exact: true })).toBeVisible()
     await expect(requestPage.getByRole('button', { name: '添加资产', exact: true })).toBeVisible()
+    const localToday = await page.evaluate(() => {
+      const now = new Date()
+      return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+    })
+    await expect(requestPage.getByText(localToday, { exact: true })).toBeVisible()
+    await expect(requestPage.getByRole('button', { name: /领用日期/ })).toHaveCount(0)
 
     await requestPage.getByRole('button', { name: /所在位置/ }).click()
     await page.getByRole('dialog', { name: '选择所在位置' }).getByRole('button', { name: '杭州仓库', exact: true }).click()

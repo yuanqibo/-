@@ -24,6 +24,12 @@ type EmployeeCategoryTreeNode = {
 }
 type MobileFieldPicker = 'company' | 'department' | 'location' | 'operator' | 'date' | 'expectedDate'
 
+const currentLocalDate = (): string => {
+  const now = new Date()
+  const localTime = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+  return localTime.toISOString().slice(0, 10)
+}
+
 const props = withDefaults(defineProps<{
   modelValue: boolean
   type?: string
@@ -60,7 +66,7 @@ const form = reactive({
   assetIds: [] as string[],
   operatorSubject: '',
   location: '',
-  date: new Date().toISOString().slice(0, 10),
+  date: currentLocalDate(),
   expectedReturnDate: '',
   receiverSubject: '',
   receiverName: '',
@@ -302,7 +308,7 @@ const prepare = async (): Promise<void> => {
     assetIds: props.preselectedAssetId ? [props.preselectedAssetId] : [],
     operatorSubject: '',
     location: '',
-    date: new Date().toISOString().slice(0, 10),
+    date: currentLocalDate(),
     expectedReturnDate: '',
     receiverSubject: '',
     receiverName: '',
@@ -414,6 +420,8 @@ const removeDeviceItem = (index: number): void => {
 }
 
 const submit = async (): Promise<void> => {
+  // The mobile receiving date is set from the current local date, not user input.
+  if (props.mobile && isSelfReceive.value) form.date = currentLocalDate()
   if (!requestEnabled.value) { ElMessage.warning('该员工自助功能已关闭'); close(); return }
   if (requestOperatorsLoading.value) { ElMessage.warning('经办人正在加载，请稍候'); return }
   if (!requestOperators.value.length) { ElMessage.warning('未获取到已授权的资产管理员，请联系系统管理员'); return }
@@ -556,8 +564,12 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <strong class="mobile-self-service-value" :class="{ placeholder: !mobileOperatorName }">{{ mobileOperatorName || (requestOperatorsLoading ? '正在加载经办人' : '请选择') }}</strong>
             <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
           </button>
-          <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('date')">
-            <span class="mobile-self-service-label">{{ isSelfBorrow ? '借用日期' : '领用日期' }}<em>*</em></span>
+          <div v-if="isSelfReceive" class="mobile-self-service-row mobile-self-service-row-static">
+            <span class="mobile-self-service-label">领用日期<em>*</em></span>
+            <strong class="mobile-self-service-value">{{ form.date }}</strong>
+          </div>
+          <button v-else type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('date')">
+            <span class="mobile-self-service-label">借用日期<em>*</em></span>
             <strong class="mobile-self-service-value">{{ form.date }}</strong>
             <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
           </button>
