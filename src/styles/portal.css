@@ -17763,6 +17763,14 @@ body:has(.mobile-self-service-page) {
   padding-left: 20px;
 }
 
+.mobile-self-service-page .mobile-self-service-value {
+  font-size: 15px;
+}
+
+.mobile-self-service-page .mobile-self-service-arrow {
+  font-size: 13px;
+}
+
 .mobile-self-service-page .mobile-self-service-note {
   min-height: 76px;
   padding-right: 20px;
