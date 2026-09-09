@@ -32,6 +32,11 @@ test.describe('移动资产工作台', () => {
     })
     await expect(requestPage.getByText(localToday, { exact: true })).toBeVisible()
     await expect(requestPage.getByRole('button', { name: /领用日期/ })).toHaveCount(0)
+    await expect(requestPage.getByRole('button', { name: /所属公司|所在部门/ })).toHaveCount(0)
+    await expect(requestPage.locator('.mobile-self-service-row-static').filter({ hasText: '所属公司' })).toContainText('示例公司')
+    const departmentRow = requestPage.locator('.mobile-self-service-row-static').filter({ hasText: '所在部门' })
+    await expect(departmentRow).toContainText('研发部')
+    await expect(departmentRow).not.toContainText('示例公司')
 
     await requestPage.getByRole('button', { name: /所在位置/ }).click()
     await page.getByRole('dialog', { name: '选择所在位置' }).getByRole('button', { name: '杭州仓库', exact: true }).click()

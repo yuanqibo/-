@@ -89,7 +89,7 @@ const buildPortalUser = (session: AuthzSessionContext): PortalUser => {
       : roleCode === 'auditor'
         ? '审计员'
         : '普通员工'
-  const department = session.user.departments?.[0]?.name || session.user.companyName || 'ECP组织'
+  const department = session.user.departments?.[0]?.name || ''
   return {
     name: session.user.name || session.user.accountId,
     account: session.user.accountId,

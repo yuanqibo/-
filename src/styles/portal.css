@@ -17710,13 +17710,13 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 }
 
 .mobile-self-service-form .mobile-request-selected-assets-head button {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border: 1px solid #111827;
   border-radius: 50%;
   padding: 0;
   color: #111827;
-  font-size: 18px;
+  font-size: 14px;
 }
 
 .mobile-self-service-form .mobile-request-selected-list {

@@ -22,7 +22,7 @@ type EmployeeCategoryTreeNode = {
   categoryValues: string[]
   children?: EmployeeCategoryTreeNode[]
 }
-type MobileFieldPicker = 'company' | 'department' | 'location' | 'operator' | 'date' | 'expectedDate'
+type MobileFieldPicker = 'location' | 'operator' | 'date' | 'expectedDate'
 
 const currentLocalDate = (): string => {
   const now = new Date()
@@ -225,16 +225,12 @@ const mobilePickerAssets = computed(() => {
 })
 const mobileRequestTitle = computed(() => props.assetPickerOpen ? '选择资产' : (isSelfBorrow.value ? '自助资产借用' : '自助资产领用'))
 const mobilePickerTitle = computed(() => ({
-  company: '选择所属公司',
-  department: '选择所在部门',
   location: '选择所在位置',
   operator: '选择经办人',
   date: '选择领用日期',
   expectedDate: '选择预计归还日期'
 }[mobileFieldPicker.value as MobileFieldPicker] || '选择'))
 const mobilePickerOptions = computed(() => {
-  if (mobileFieldPicker.value === 'company') return user.value?.company ? [user.value.company] : []
-  if (mobileFieldPicker.value === 'department') return user.value?.department ? [user.value.department] : []
   if (mobileFieldPicker.value === 'location') return locationOptions.value
   if (mobileFieldPicker.value === 'operator') return requestOperators.value.map((item) => item.subject)
   return []
@@ -247,17 +243,13 @@ const selectedAssets = computed(() => form.assetIds
 const close = (): void => emit('update:modelValue', false)
 const openMobileFieldPicker = (field: MobileFieldPicker): void => {
   mobileFieldPicker.value = field
-  mobilePickerValue.value = field === 'company'
-    ? user.value?.company || ''
-    : field === 'department'
-      ? user.value?.department || ''
-      : field === 'location'
-        ? form.location
-        : field === 'operator'
-          ? form.operatorSubject
-          : field === 'expectedDate'
-            ? form.expectedReturnDate
-            : form.date
+  mobilePickerValue.value = field === 'location'
+    ? form.location
+    : field === 'operator'
+      ? form.operatorSubject
+      : field === 'expectedDate'
+        ? form.expectedReturnDate
+        : form.date
 }
 const closeMobileFieldPicker = (): void => {
   mobileFieldPicker.value = null
@@ -544,16 +536,14 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <span class="mobile-self-service-label">{{ isSelfBorrow ? '借用人' : '领用人' }}</span>
             <strong class="mobile-self-service-value">{{ user?.name || '-' }}</strong>
           </div>
-          <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('company')">
+          <div class="mobile-self-service-row mobile-self-service-row-static">
             <span class="mobile-self-service-label">所属公司<em>*</em></span>
-            <strong class="mobile-self-service-value">{{ user?.company || '请选择' }}</strong>
-            <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
-          </button>
-          <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('department')">
+            <strong class="mobile-self-service-value">{{ user?.company || '-' }}</strong>
+          </div>
+          <div class="mobile-self-service-row mobile-self-service-row-static">
             <span class="mobile-self-service-label">所在部门</span>
-            <strong class="mobile-self-service-value">{{ user?.department || '请选择' }}</strong>
-            <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
-          </button>
+            <strong class="mobile-self-service-value" :class="{ placeholder: !user?.department }">{{ user?.department || '未获取到部门' }}</strong>
+          </div>
           <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('location')">
             <span class="mobile-self-service-label">所在位置<em>*</em></span>
             <strong class="mobile-self-service-value" :class="{ placeholder: !form.location }">{{ form.location || '请选择' }}</strong>
