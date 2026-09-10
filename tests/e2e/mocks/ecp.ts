@@ -86,7 +86,7 @@ const session = (): AuthzSessionContext => ({
   sessionToken: 'e2e-session-token',
   roles: [{ code: 'APP_ADMIN', name: '应用管理员' }],
   permissionCodes: currentPermissions(),
-  user: { accountId: 'E2E001', name: '测试管理员', email: 'e2e@example.com', phone: '13800000000', companyName: '示例公司', accountSetName: '飞书', avatar: '', departments: [{ name: '研发部' }] }
+  user: { accountId: 'E2E001', name: '测试管理员', email: 'e2e@example.com', phone: '13800000000', companyName: '示例公司', accountSetName: '飞书', avatar: '', departments: [] }
 } as unknown as AuthzSessionContext)
 
 export const ecp = {

@@ -34,6 +34,19 @@ describe('trusted portal identity', () => {
     expect(applyTrustedPortalIdentity(session, { roleCode: 'employee' })).toBe(session)
   })
 
+  it('uses the trusted ECP department for an ordinary employee without changing access', () => {
+    const result = applyTrustedPortalIdentity(session, {
+      roleCode: 'employee',
+      department: '销售部',
+      departmentUnionIds: ['department-1']
+    })
+
+    expect(result.user.departments).toEqual([{ id: 'department-1', name: '销售部' }])
+    expect(result.roles).toEqual(session.roles)
+    expect(result.permissionCodes).toEqual(session.permissionCodes)
+    expect(result.featureCodes).toEqual(session.featureCodes)
+  })
+
   it('keeps non-super administrator permissions scoped to the trusted response', () => {
     const result = applyTrustedPortalIdentity(session, {
       roleCode: 'admin',

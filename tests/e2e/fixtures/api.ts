@@ -131,7 +131,7 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
     const fulfill = (value: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) })
 
     if (url.pathname === '/api/auth/ecp/me' && method === 'GET') {
-      return fulfill({ user: { roleCode: 'super_admin', permissionCodes: [], featureCodes: [] } })
+      return fulfill({ user: { roleCode: 'super_admin', department: '研发部', departmentUnionIds: ['dep-rd'], permissionCodes: [], featureCodes: [] } })
     }
     if (url.pathname === '/api/assets' && method === 'GET') return options.failAssets
       ? fulfill({ error: '资产服务暂不可用' }, 503)

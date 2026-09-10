@@ -2,6 +2,8 @@ import type { AuthzSessionContext } from '@acg/ecp-sdk'
 import { apiRequest } from '../../shared/api/http'
 
 export type TrustedPortalIdentity = {
+  department?: string
+  departmentUnionIds?: string[]
   roleCode?: string
   permissionCodes?: string[]
   featureCodes?: string[]
@@ -32,12 +34,31 @@ export const applyTrustedPortalIdentity = (
 ): AuthzSessionContext => {
   const roleCode = String(identity?.roleCode || '').trim().toLowerCase()
   const role = trustedRole(roleCode)
-  if (!role) return session
+  const department = String(identity?.department || '').trim()
+  const trustedUser = department
+    ? {
+        ...session.user,
+        departments: [
+          {
+            ...session.user.departments[0],
+            id: String(identity?.departmentUnionIds?.[0] || session.user.departments[0]?.id || '').trim(),
+            name: department
+          },
+          ...session.user.departments.slice(1)
+        ]
+      }
+    : session.user
+  if (!role && trustedUser === session.user) return session
 
   return {
     ...session,
-    roles: [...session.roles.filter((item) => item.code !== role.code), role],
-    permissionCodes: merge(session.permissionCodes, identity?.permissionCodes),
-    featureCodes: merge(session.featureCodes, identity?.featureCodes)
+    user: trustedUser,
+    ...(role
+      ? {
+          roles: [...session.roles.filter((item) => item.code !== role.code), role],
+          permissionCodes: merge(session.permissionCodes, identity?.permissionCodes),
+          featureCodes: merge(session.featureCodes, identity?.featureCodes)
+        }
+      : {})
   }
 }
