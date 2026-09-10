@@ -102,13 +102,23 @@ export type AssetOperationRecord = {
   assetModel?: string
   assetSn?: string
   assetPrice?: number
+  assetCode?: string
   status?: string
+  initialStatus?: string
+  assetStatusBefore?: string
+  assetStatusAfter?: string
+  lastEventPreviousStatus?: string
+  lastEventStatus?: string
+  lastEventAt?: string
   date?: string
   operator?: string
   party?: string
   partySubject?: string
   company?: string
   department?: string
+  employeeCode?: string
+  phone?: string
+  email?: string
   location?: string
   note?: string
   sourceType?: string
@@ -123,6 +133,7 @@ export type AssetOperationRecord = {
   handoverType?: string
   previousParty?: string
   previousPartySubject?: string
+  previousEmail?: string
   previousCompany?: string
   previousDepartment?: string
   previousLocation?: string

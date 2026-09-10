@@ -1265,7 +1265,7 @@ const operationTypeForLifecycle = (action: string): AssetOperationRecord['type']
   if (action.includes('借用归还')) return 'BORROW_RETURN'
   if (action.includes('借用')) return 'BORROW'
   if (action.includes('交接')) return 'HANDOVER'
-  if (action.includes('领用') || action.includes('签收')) return 'RECEIVE'
+  if (action.includes('领用') || action.includes('签收') || action.includes('签字')) return 'RECEIVE'
   return ''
 }
 const operationTimestampForLifecycle = (record: AssetOperationRecord, action: string): string => {
@@ -1302,47 +1302,143 @@ const detailValue = (value: unknown): string => {
   const text = String(value ?? '').trim()
   return text && text !== '-' ? text : ''
 }
+const operationOrderLabel = (action: string, record?: AssetOperationRecord): string => {
+  if (record?.type === 'BORROW_RETURN' || action.includes('借用归还') || action.includes('归还')) return '归还单号'
+  if (record?.type === 'RETURN' || action.includes('退库')) return '退库单号'
+  if (record?.type === 'HANDOVER' || action.includes('交接')) return '交接单号'
+  if (record?.type === 'BORROW' || action.includes('借用')) return '借用单号'
+  if (record?.type === 'RECEIVE' || action.includes('领用') || action.includes('签收')) return '领用单号'
+  return '操作单号'
+}
+const isOperationFollowUp = (action: string): boolean => /签收|签字|打回|取消|终止|延期/.test(action)
 const operationContent = (item: AssetRecord, record: AssetOperationRecord | undefined,
                           action: string, description: unknown): string => {
   const base = detailValue(description)
-  if (base) return base
   const name = detailValue(record?.assetName || item.name) || '该资产'
   const operator = detailValue(record?.operator || item.custodian) || '系统'
   const party = detailValue(record?.party || item.owner)
-  if (action.includes('退库')) return `${operator} 办理 ${name} 退库`
-  if (action.includes('归还')) return `${operator} 办理 ${name} 归还`
-  if (action.includes('借用')) return `${party || operator} 借用 ${name}`
-  if (action.includes('交接')) return `${name} 交接至 ${party || '接收人'}`
-  if (action.includes('领用')) return `${party || operator} 领用 ${name}`
-  if (action.includes('入库')) return `通过资产系统录入 ${name}`
-  return `${action}：${name}`
+  const previousParty = detailValue(record?.previousParty)
+  const company = detailValue(record?.company || item.company)
+  const department = detailValue(record?.department || item.department)
+  const email = detailValue(record?.email || item.email)
+  const previousEmail = detailValue(record?.previousEmail)
+  const parts: string[] = []
+  const add = (label: string, value: unknown): void => {
+    const text = detailValue(value)
+    if (text) parts.push(`【${label}】${text}`)
+  }
+  const isReturn = action.includes('退库') || action.includes('归还')
+  const isBorrowReturn = record?.type === 'BORROW_RETURN' || action.includes('借用归还')
+  const isBorrow = record?.type === 'BORROW' || action.includes('借用') && !isBorrowReturn
+  const isHandover = record?.type === 'HANDOVER' || action.includes('交接')
+  const isReceive = record?.type === 'RECEIVE' || action.includes('领用') || action.includes('签收') && !isBorrow && !isHandover
+  const beforeStatus = detailValue(isOperationFollowUp(action)
+    ? record?.lastEventPreviousStatus || record?.assetStatusBefore
+    : record?.assetStatusBefore || record?.lastEventPreviousStatus)
+  const afterStatus = detailValue(isOperationFollowUp(action)
+    ? record?.lastEventStatus || record?.assetStatusAfter
+    : record?.assetStatusAfter || record?.lastEventStatus)
+
+  if (record?.id) add(operationOrderLabel(action, record), record.id)
+  add('资产编号', record?.assetCode || item.assetCode || item.legacyAssetCode || item.id)
+  add('资产名称', name)
+  if (record?.assetCategory || item.category) add('资产分类', record?.assetCategory || item.category)
+  if (isHandover) {
+    add('原使用人姓名', previousParty)
+    add('原使用人部门', record?.previousDepartment)
+    add('原使用人公司', record?.previousCompany)
+    add('原使用人邮箱', previousEmail)
+    add('接收人姓名', party)
+    add('接收人部门', department)
+    add('接收人公司', company)
+    add('接收人邮箱', email)
+    add('交接类型', record?.handoverType)
+  } else if (isReturn) {
+    add('原使用人姓名', previousParty || party)
+    add('原使用人部门', record?.previousDepartment || department)
+    add('原使用人公司', record?.previousCompany || company)
+    add('原使用人邮箱', previousEmail || email)
+  } else if (isBorrow) {
+    add('借用人姓名', party)
+    add('借用人部门', department)
+    add('借用人公司', company)
+    add('借用人邮箱', email)
+  } else if (isReceive) {
+    add('领用人姓名', party)
+    add('领用人部门', department)
+    add('领用人公司', company)
+    add('领用人邮箱', email)
+  }
+  add('操作人', operator)
+  add('业务日期', record?.date)
+  if (isReceive && !isBorrow) add('最后领用时间', record?.date || item.receiveDate)
+  if (isBorrow) add('借用时间', record?.date || item.borrowDate)
+  if (isReturn) add(isBorrowReturn ? '归还时间' : '退库时间', record?.date)
+  if (isHandover) add('交接时间', record?.date)
+  add('所在位置', record?.location || item.location)
+  if (detailValue(record?.previousLocation) && detailValue(record?.previousLocation) !== detailValue(record?.location)) {
+    add('原所在位置', record?.previousLocation)
+    add('位置变化', `${detailValue(record?.previousLocation)} -> ${detailValue(record?.location)}`)
+  }
+  if (beforeStatus && afterStatus && beforeStatus !== afterStatus) add('资产状态', `${beforeStatus} -> ${afterStatus}`)
+  else add('资产状态', afterStatus || beforeStatus)
+  add('单据状态', isOperationFollowUp(action) ? record?.status : record?.initialStatus || record?.status)
+  add('预计归还时间', record?.expectedReturnDate)
+  add('签字人', record?.signer || record?.cancelledBy || record?.rejectedBy)
+  add('签字时间', record?.signedAt)
+  add('打回原因', record?.rejectionReason)
+  add('备注', record?.note)
+
+  const fallback = base || (action.includes('退库') ? `${operator} 办理 ${name} 退库`
+    : action.includes('归还') ? `${operator} 办理 ${name} 归还`
+      : action.includes('借用') ? `${party || operator} 借用 ${name}`
+        : action.includes('交接') ? `${name} 交接至 ${party || '接收人'}`
+          : action.includes('领用') ? `${party || operator} 领用 ${name}`
+            : action.includes('入库') ? `通过资产系统录入 ${name}` : `${action}：${name}`)
+  if (fallback && !parts.includes(fallback)) parts.push(fallback)
+  return parts.join('；') || fallback
 }
 const detailOperationRows = (item: AssetRecord): DetailOperationRow[] => {
-  const history = item.lifecycle?.length
-    ? item.lifecycle
+  const lifecycle = Array.isArray(item.lifecycle) ? item.lifecycle.filter((entry): entry is [string, string, string] => Array.isArray(entry)) : []
+  const history: Array<[string, string, string]> = lifecycle.length
+    ? lifecycle.map((entry) => [String(entry[0] || ''), String(entry[1] || ''), String(entry[2] || '')])
     : [[item.purchaseDate || '', '资产入库', '资产进入资产台账']]
   const candidates = operations.value
     .filter((record) => record.assetId === item.id)
     .sort((left, right) => String(left.createdAt || left.date).localeCompare(String(right.createdAt || right.date)))
+  const hasUsageHistory = history.some(([, action]) => /领用|借用|交接/.test(action))
+    || candidates.some((record) => ['RECEIVE', 'BORROW', 'HANDOVER'].includes(record.type))
+  if (!hasUsageHistory && detailValue(item.owner) && detailValue(item.owner) !== '未分配') {
+    const inferredAction = ['借用', '借用中'].includes(item.status) ? '资产借用' : '资产领用'
+    const inferredDate = item.receiveDate || item.borrowDate || item.purchaseDate || ''
+    history.push([inferredDate, inferredAction, `${item.owner} ${inferredAction.replace('资产', '')} ${item.name}`])
+  }
   const used = new Set<string>()
   const rows: DetailOperationRow[] = history.map(([time, action, description], index) => {
-    const legacyDate = /^\d{4}-\d{2}-\d{2}$/.test(String(time || '').trim())
-    if (/^\d{4}-\d{2}-\d{2}$/.test(String(time || '').trim())) {
+    const lifecycleTime = String(time || '').trim()
+    const lifecycleDay = /^\d{4}-\d{2}-\d{2}/.test(lifecycleTime) ? lifecycleTime.slice(0, 10) : ''
+    const legacyDate = /^\d{4}-\d{2}-\d{2}$/.test(lifecycleTime)
+    if (lifecycleDay) {
       const type = operationTypeForLifecycle(action)
       const candidate = type
-        ? candidates.find((record) => !used.has(record.id) && record.type === type && (!record.date || record.date === time))
+        ? candidates.find((record) => !used.has(record.id) && record.type === type && (!record.date || record.date === lifecycleDay))
           || candidates.find((record) => !used.has(record.id) && record.type === type)
         : undefined
-      if (candidate) {
-        used.add(candidate.id)
+      const followUpCandidate = isOperationFollowUp(action)
+        ? candidates.slice().reverse().find((record) => !type || record.type === type)
+          || candidates.slice().reverse().find((record) => ['RECEIVE', 'BORROW', 'HANDOVER'].includes(record.type))
+        : undefined
+      const matchedCandidate = candidate || followUpCandidate
+      if (matchedCandidate) {
+        if (!isOperationFollowUp(action)) used.add(matchedCandidate.id)
         return {
-          time: operationTimestampForLifecycle(candidate, action),
-          operator: detailValue(candidate.operator) || detailValue(item.custodian) || '-',
-          channel: detailValue(candidate.sourceType) || '网页',
+          time: operationTimestampForLifecycle(matchedCandidate, action),
+          operator: detailValue(matchedCandidate.operator) || detailValue(item.custodian) || '-',
+          channel: detailValue(matchedCandidate.sourceType) || '网页',
           action,
-          content: operationContent(item, candidate, action, description),
-          precise: isReliableOperationTime(candidate.createdAt) || isReliableOperationTime(candidate.signedAt)
-            || isReliableOperationTime(candidate.cancelledAt) || isReliableOperationTime(candidate.rejectedAt),
+          content: operationContent(item, matchedCandidate, action, description),
+          precise: isReliableOperationTime(matchedCandidate.createdAt) || isReliableOperationTime(matchedCandidate.signedAt)
+            || isReliableOperationTime(matchedCandidate.cancelledAt) || isReliableOperationTime(matchedCandidate.rejectedAt),
           order: index
         }
       }
@@ -1693,7 +1789,7 @@ onMounted(() => {
             <label v-for="field in ([['供应商', detail.supplier], ['联系人', detail.supplierContact || detail.contact], ['联系方式', detail.supplierPhone || detail.contactPhone || detail.phone || detail.email], ['维保到期时间', detail.warrantyDate === '未设置' ? '' : detail.warrantyDate]] as Array<[string, unknown]>)" :key="field[0]" class="asset-detail-form-item"><span>{{ field[0] }}：</span><div class="asset-detail-readonly"><strong>{{ detailText(field[1]) }}</strong></div></label>
             <label class="asset-detail-form-item wide"><span>维保说明：</span><div class="asset-detail-readonly tall"><strong>{{ detailText(detail.maintenanceNote || detail.repairNote) }}</strong></div></label>
           </div></section>
-          <section class="asset-detail-section asset-detail-operations"><h3>操作记录</h3><div class="asset-detail-table-wrap"><table v-resizable-columns="'assets:detail:operations'" class="asset-detail-operation-table"><thead><tr><th>操作时间</th><th>操作人</th><th>渠道</th><th>操作类型</th><th>操作内容</th></tr></thead><tbody><tr v-for="(row, index) in detailOperationRows(detail)" :key="index"><td>{{ row.time }}</td><td>{{ row.operator }}</td><td>{{ row.channel }}</td><td>{{ row.action }}</td><td>{{ row.content }}</td></tr></tbody></table></div><div class="asset-detail-operation-footer"><span>共 {{ detailOperationRows(detail).length }} 条</span><button class="page-btn" type="button" disabled>‹</button><button class="page-btn active" type="button">1</button><button class="page-btn" type="button" disabled>›</button><el-select model-value="20" class="asset-page-size-select" aria-label="每页条数" disabled><el-option label="20 条/页" value="20" /></el-select></div></section>
+          <section class="asset-detail-section asset-detail-operations"><h3>操作记录</h3><div class="asset-detail-table-wrap"><table v-resizable-columns="'assets:detail:operations'" class="asset-detail-operation-table"><thead><tr><th>操作时间</th><th>操作人</th><th>渠道</th><th>操作类型</th><th>操作内容</th></tr></thead><tbody><tr v-for="(row, index) in detailOperationRows(detail)" :key="index"><td>{{ row.time }}</td><td>{{ row.operator }}</td><td>{{ row.channel }}</td><td>{{ row.action }}</td><td :title="row.content">{{ row.content }}</td></tr></tbody></table></div><div class="asset-detail-operation-footer"><span>共 {{ detailOperationRows(detail).length }} 条</span><button class="page-btn" type="button" disabled>‹</button><button class="page-btn active" type="button">1</button><button class="page-btn" type="button" disabled>›</button><el-select model-value="20" class="asset-page-size-select" aria-label="每页条数" disabled><el-option label="20 条/页" value="20" /></el-select></div></section>
         </div>
         <div class="asset-detail-footer-actions">
           <button v-if="detail.status === '空闲' && can('asset:item:receive')" class="table-action primary" type="button" @click="openAction(detail, 'receive')">领用</button>

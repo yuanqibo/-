@@ -788,13 +788,20 @@ public class AssetService {
                     assetId, "HANDOVER", Set.of("待签字"), operation -> {
                         operation.put("status", "已完成");
                         operation.put("signedAt", operationTimestamp());
+                        operation.put("signer", commandFields.path("operator").asText());
                         operation.put("signerSubject", commandFields.path("operatorSubject").asText());
+                        operation.put("lastEventPreviousStatus", previous.path("status").asText());
+                        operation.put("lastEventStatus", asset.path("status").asText());
+                        operation.put("lastEventAt", operationTimestamp());
                     });
                 case "handover-cancel" -> updatePendingHandoverOperation(
                     assetId, commandFields, operation -> {
                         operation.put("status", "已取消");
                         operation.put("cancelledAt", operationTimestamp());
                         operation.put("cancelledBy", commandFields.path("operator").asText());
+                        operation.put("lastEventPreviousStatus", previous.path("status").asText());
+                        operation.put("lastEventStatus", asset.path("status").asText());
+                        operation.put("lastEventAt", operationTimestamp());
                     });
                 case "handover-reject" -> updatePendingHandoverOperation(
                     assetId, commandFields, operation -> {
@@ -802,6 +809,9 @@ public class AssetService {
                         operation.put("rejectedAt", operationTimestamp());
                         operation.put("rejectedBy", commandFields.path("operator").asText());
                         operation.put("rejectionReason", commandFields.path("reason").asText());
+                        operation.put("lastEventPreviousStatus", previous.path("status").asText());
+                        operation.put("lastEventStatus", asset.path("status").asText());
+                        operation.put("lastEventAt", operationTimestamp());
                     });
                 case "receipt-sign" -> updateReceiptOperation(assetId, previous.path("status").asText(), Set.of("待签字"), operation -> {
                     operation.put("status", "BORROW".equals(operation.path("type").asText()) ? "待归还" : "已签字");
@@ -809,17 +819,26 @@ public class AssetService {
                     operation.put("signer", commandFields.path("operator").asText());
                     operation.put("signerSubject", commandFields.path("operatorSubject").asText());
                     operation.put("signatureImage", commandFields.path("signatureImage").asText());
+                    operation.put("lastEventPreviousStatus", previous.path("status").asText());
+                    operation.put("lastEventStatus", asset.path("status").asText());
+                    operation.put("lastEventAt", operationTimestamp());
                 });
                 case "receipt-reject" -> updateReceiptOperation(assetId, previous.path("status").asText(), Set.of("待签字"), operation -> {
                     operation.put("status", "已打回");
                     operation.put("rejectedAt", java.time.Instant.now().toString());
                     operation.put("rejectedBy", commandFields.path("operator").asText());
                     operation.put("rejectionReason", commandFields.path("reason").asText());
+                    operation.put("lastEventPreviousStatus", previous.path("status").asText());
+                    operation.put("lastEventStatus", asset.path("status").asText());
+                    operation.put("lastEventAt", operationTimestamp());
                 });
                 case "receipt-cancel" -> updateReceiptOperation(assetId, previous.path("status").asText(), Set.of("待签字"), operation -> {
                     operation.put("status", "已终止");
                     operation.put("cancelledAt", java.time.Instant.now().toString());
                     operation.put("cancelledBy", commandFields.path("operator").asText());
+                    operation.put("lastEventPreviousStatus", previous.path("status").asText());
+                    operation.put("lastEventStatus", asset.path("status").asText());
+                    operation.put("lastEventAt", operationTimestamp());
                 });
                 case "borrow-delay" -> operationRepository.updateLatest(
                     assetId, "BORROW", Set.of("待归还"), operation -> {
@@ -850,13 +869,19 @@ public class AssetService {
         operation.put("assetId", asset.path("id").asText());
         operation.put("type", type);
         operation.put("status", status);
+        operation.put("initialStatus", status);
         operation.put("date", operationDate);
+        operation.put("assetStatusBefore", previous == null ? "" : previous.path("status").asText());
+        operation.put("assetStatusAfter", asset.path("status").asText());
         operation.put("operator", fields.path("operator").asText(asset.path("custodian").asText("系统")));
         operation.put("operatorSubject", fields.path("operatorSubject").asText(""));
         operation.put("party", operationParty(type, asset, previous));
         operation.put("partySubject", operationPartySubject(type, asset, previous));
         operation.put("previousParty", previous == null ? "" : previous.path("owner").asText(""));
         operation.put("previousPartySubject", previous == null ? "" : previous.path("ownerSubject").asText(""));
+        operation.put("previousEmail", previous == null ? "" : previous.path("email").asText(""));
+        operation.put("previousCompany", previous == null ? "" : previous.path("company").asText(""));
+        operation.put("previousDepartment", previous == null ? "" : previous.path("department").asText(""));
         if ("HANDOVER".equals(type)) {
             operation.put("handoverType", fields.path("handoverType").asText(asset.path("handoverType").asText("")));
             operation.put("previousCompany", previous == null ? "" : previous.path("company").asText(""));
@@ -868,7 +893,12 @@ public class AssetService {
             ? previous : asset;
         operation.put("company", usageSource.path("company").asText(""));
         operation.put("department", usageSource.path("department").asText(""));
+        operation.put("employeeCode", usageSource.path("employeeCode").asText(""));
+        operation.put("phone", usageSource.path("phone").asText(""));
+        operation.put("email", usageSource.path("email").asText(""));
         operation.put("location", asset.path("location").asText(""));
+        operation.put("previousLocation", previous == null ? "" : previous.path("location").asText(""));
+        operation.put("assetCode", asset.path("assetCode").asText(asset.path("legacyAssetCode").asText("")));
         operation.put("note", fields.path("note").asText(asset.path("note").asText("")));
         operation.put("expectedReturnDate", asset.path("expectedReturnDate").asText(""));
         operation.put("assetName", asset.path("name").asText(""));
