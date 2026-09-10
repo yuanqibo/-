@@ -140,8 +140,17 @@ public class SelfServiceRequestPolicy {
     private void enforceAvailableAssetSelection(JsonNode details, JsonNode policy,
                                                 RequestIdentityService.Identity identity, String settingKey) {
         List<String> assetIds = readAssetIds(details);
-        List<JsonNode> assets = assetService.findAccessibleByIds(identity, assetIds);
+        List<JsonNode> assets = assetService.findByIds(assetIds);
         if (assets.size() != assetIds.size()) {
+            throw forbidden("One or more requested assets are not accessible");
+        }
+        List<JsonNode> visible = assetService.findAccessibleByIds(identity, assetIds);
+        Set<String> visibleIds = visible.stream().map(asset -> asset.path("id").asText()).collect(Collectors.toSet());
+        boolean assignedOutsideVisibility = assets.stream()
+            .filter(asset -> !visibleIds.contains(asset.path("id").asText()))
+            .anyMatch(asset -> !asset.path("ownerSubject").asText("").isBlank()
+                || !asset.path("owner").asText("未分配").equals("未分配"));
+        if (assignedOutsideVisibility) {
             throw forbidden("One or more requested assets are not accessible");
         }
         boolean invalidStatus = assets.stream().anyMatch(asset ->
@@ -150,7 +159,7 @@ public class SelfServiceRequestPolicy {
             throw new IllegalArgumentException("Requested assets must be available for self-service");
         }
 
-        if (assetScope != null) {
+        if (assetScope != null && assetScope.hasEnabledRules(policy)) {
             List<JsonNode> scoped = assets.stream()
                 .filter(asset -> assetScope.allows(asset, identity, policy, settingKey)).toList();
             if (scoped.size() != assets.size()) {
@@ -182,7 +191,7 @@ public class SelfServiceRequestPolicy {
     private void enforceOwnedAssetSelection(JsonNode details, RequestIdentityService.Identity identity,
                                             Set<String> allowedStatuses) {
         List<String> assetIds = readAssetIds(details);
-        List<JsonNode> assets = assetService.findAccessibleByIds(identity, assetIds);
+        List<JsonNode> assets = assetService.findByIds(assetIds);
         if (assets.size() != assetIds.size()) {
             throw forbidden("One or more requested assets are not accessible");
         }

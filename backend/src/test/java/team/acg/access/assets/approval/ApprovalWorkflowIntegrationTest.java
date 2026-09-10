@@ -10,6 +10,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import team.acg.access.assets.auth.RequestIdentityService;
+
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.never;
@@ -88,6 +91,26 @@ class ApprovalWorkflowIntegrationTest {
         assertThat(claimed).hasSize(1);
         callbacks.processed(claimed.get(0).eventId());
         assertThat(callbacks.claimBatch(10)).isEmpty();
+    }
+
+    @Test
+    void restoresOnlyTheLoggedInApplicantsMissingEmailForALegacyOpenRequest() {
+        ObjectNode legacy = mapper.createObjectNode();
+        legacy.put("id", "REQ-LEGACY");
+        legacy.put("bizNo", "REQ-LEGACY");
+        legacy.put("approvalNo", "APPROVAL-LEGACY");
+        legacy.put("type", "资产领用");
+        legacy.put("status", "待审批");
+        legacy.put("applicantSubject", "account-1");
+        legacy.put("applicantDirectorySubject", "user-1");
+        approvalRequests.create(legacy);
+
+        int restored = state.captureApplicantEmail(new RequestIdentityService.Identity(
+            "李雷", "lilei", "account-1", "user-1", "tenant-1", "销售部", "示例公司", Set.of("dept-1"),
+            "employee", Set.of("asset:request:view"), "lilei@example.com"));
+
+        assertThat(restored).isEqualTo(1);
+        assertThat(request("REQ-LEGACY").text("applicantEmail")).isEqualTo("lilei@example.com");
     }
 
     private void createRequest(String id, String approvalNo, String type) {

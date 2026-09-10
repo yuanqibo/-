@@ -9,6 +9,7 @@ import team.acg.access.assets.asset.AssetService;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -59,26 +60,30 @@ public class ApprovedAssetRequestExecutor {
             case "receive" -> {
                 fields.put("receiver", item.path("applicant").asText());
                 fields.put("receiverSubject", requiredField(item, "applicantDirectorySubject"));
+                copyIfPresent(item, fields, "applicantEmployeeCode", "receiverEmployeeCode");
+                copyIfPresent(item, fields, "applicantEmail", "receiverEmail");
                 fields.put("location", requiredField(item, "receiveLocation"));
                 fields.put("date", requestDate(item, "receiveDate"));
             }
             case "borrow" -> {
                 fields.put("borrower", item.path("applicant").asText());
                 fields.put("borrowerSubject", requiredField(item, "applicantDirectorySubject"));
+                copyIfPresent(item, fields, "applicantEmployeeCode", "borrowerEmployeeCode");
+                copyIfPresent(item, fields, "applicantEmail", "borrowerEmail");
                 fields.put("location", requiredField(item, "borrowLocation"));
                 fields.put("date", requestDate(item, "borrowDate"));
                 fields.put("expectedReturnDate", requiredField(item, "expectedReturnDate"));
             }
             case "borrow-return", "return" -> {
                 assetService.requireOwnedForApprovedRequest(assetIds,
-                    requiredField(item, "applicantDirectorySubject"),
+                    applicantSubjects(item),
                     "borrow-return".equals(action) ? Set.of("借用", "借用中") : Set.of("领用"));
                 fields.put("location", requiredField(item, "returnLocation"));
                 fields.put("date", requestDate(item, "returnDate"));
             }
             case "handover" -> {
                 assetService.requireOwnedForApprovedRequest(assetIds,
-                    requiredField(item, "applicantDirectorySubject"), Set.of("领用", "借用", "借用中"));
+                    applicantSubjects(item), Set.of("领用", "借用", "借用中"));
                 String handoverType = item.path("handoverType").asText("员工交接");
                 if (!"公共交接".equals(handoverType)) {
                     fields.put("receiverSubject", requiredField(item, "receiverSubject"));
@@ -122,6 +127,21 @@ public class ApprovedAssetRequestExecutor {
         String value = item.path(field).asText("").trim();
         if (value.isEmpty()) throw new IllegalArgumentException("Executable request field is required: " + field);
         return value;
+    }
+
+    private Set<String> applicantSubjects(JsonNode item) {
+        Set<String> subjects = new LinkedHashSet<>();
+        for (String field : List.of("applicantSubject", "applicantDirectorySubject")) {
+            String value = item.path(field).asText("").trim();
+            if (!value.isEmpty()) subjects.add(value);
+        }
+        if (subjects.isEmpty()) throw new IllegalArgumentException("Approved request has no stable applicant subject");
+        return Set.copyOf(subjects);
+    }
+
+    private void copyIfPresent(JsonNode source, ObjectNode target, String sourceField, String targetField) {
+        String value = source.path(sourceField).asText("").trim();
+        if (!value.isEmpty()) target.put(targetField, value);
     }
 
     public record Operator(String name, String account, String subject, String identitySubject) {

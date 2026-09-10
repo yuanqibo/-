@@ -108,7 +108,14 @@ public class RequestIdentityService {
     }
 
     public record Identity(String name, String account, String subject, String directorySubject, String tenantId, String department, String company,
-                           Set<String> departmentIds, String roleCode, Set<String> permissions) {
+                           Set<String> departmentIds, String roleCode, Set<String> permissions, String email) {
+        public Identity(String name, String account, String subject, String directorySubject, String tenantId,
+                        String department, String company, Set<String> departmentIds, String roleCode,
+                        Set<String> permissions) {
+            this(name, account, subject, directorySubject, tenantId, department, company, departmentIds, roleCode,
+                permissions, "");
+        }
+
         static Identity from(Map<String, Object> user) {
             String name = text(user.get("name"));
             String account = text(user.get("account"));
@@ -120,7 +127,8 @@ public class RequestIdentityService {
             Set<String> departmentIds = user.get("departmentUnionIds") instanceof Collection<?> values
                 ? values.stream().map(Object::toString).collect(Collectors.toUnmodifiableSet()) : Set.of();
             return new Identity(name, account, text(user.get("subject")), text(user.get("directorySubject")), text(user.get("tenantId")),
-                text(user.get("department")), text(user.get("company")), departmentIds, text(user.get("roleCode")), permissions);
+                text(user.get("department")), text(user.get("company")), departmentIds, text(user.get("roleCode")), permissions,
+                text(user.get("email")));
         }
 
         public boolean manager() {

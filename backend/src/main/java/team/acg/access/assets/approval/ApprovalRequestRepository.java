@@ -102,6 +102,30 @@ public class ApprovalRequestRepository {
         return queryOne(sql.toString(), arguments.toArray());
     }
 
+    public List<RequestRecord> findOpenByApplicantIdentityForUpdate(String applicantSubject,
+                                                                      String applicantDirectorySubject) {
+        List<String> conditions = new ArrayList<>();
+        List<Object> arguments = new ArrayList<>();
+        if (applicantSubject != null && !applicantSubject.isBlank()) {
+            conditions.add("applicant_subject = ?");
+            arguments.add(applicantSubject.trim());
+        }
+        if (applicantDirectorySubject != null && !applicantDirectorySubject.isBlank()) {
+            conditions.add("applicant_directory_subject = ?");
+            arguments.add(applicantDirectorySubject.trim());
+        }
+        if (conditions.isEmpty()) return List.of();
+
+        List<String> statuses = OPEN_STATUSES.stream().sorted().toList();
+        String placeholders = String.join(",", java.util.Collections.nCopies(statuses.size(), "?"));
+        List<Object> queryArguments = new ArrayList<>(statuses);
+        queryArguments.addAll(arguments);
+        return jdbc.query("SELECT document, version, created_at, updated_at FROM approval_request_record "
+                + "WHERE request_status IN (" + placeholders + ") AND (" + String.join(" OR ", conditions) + ") "
+                + "FOR UPDATE", (rs, row) -> new RequestRecord(read(rs.getString(1)), rs.getLong(2),
+                rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), queryArguments.toArray());
+    }
+
     public RequestRecord update(RequestRecord current, ObjectNode request) {
         Instant now = Instant.now();
         int changed = jdbc.update("UPDATE approval_request_record SET request_type = ?, request_status = ?, "

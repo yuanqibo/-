@@ -418,7 +418,9 @@ class SelfServiceRequestPolicyWebTest {
 
     @Test
     void keepsSelfServiceReturnPendingUntilAnAdministratorApprovesIt() throws Exception {
-        insertAsset("A-RETURN", "笔记本电脑", "领用", "user-1", "李雷");
+        // Legacy-synchronized assets can retain the authenticated account subject
+        // rather than the directory subject. Both identify the same requester.
+        insertAsset("A-RETURN", "笔记本电脑", "领用", "account-1", "李雷");
 
         String response = mvc.perform(post("/api/business-data/requests").contentType(MediaType.APPLICATION_JSON)
                 .content(returnRequest("A-RETURN")))
@@ -434,7 +436,7 @@ class SelfServiceRequestPolicyWebTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.values.requests[0].status").value("待审批"));
         org.assertj.core.api.Assertions.assertThat(asset("A-RETURN").path("ownerSubject").asText())
-            .isEqualTo("user-1");
+            .isEqualTo("account-1");
 
         String requestId = mapper.readTree(response).path("item").path("id").asText();
         useIdentity(manager());

@@ -135,6 +135,15 @@ public class AssetService {
             .toList();
     }
 
+    /** Returns the synchronized asset read model without applying user visibility rules. */
+    public List<JsonNode> findByIds(Collection<String> assetIds) {
+        if (assetIds == null || assetIds.isEmpty()) return List.of();
+        Set<String> requested = Set.copyOf(assetIds);
+        return list().stream()
+            .filter(asset -> requested.contains(asset.path("id").asText()))
+            .toList();
+    }
+
     public List<JsonNode> listAvailableFor(RequestIdentityService.Identity identity, String type) {
         List<JsonNode> active = list();
         if (selfServiceAssetScope == null) return active.stream().filter(this::isAvailable).toList();
@@ -158,9 +167,14 @@ public class AssetService {
     }
 
     @Transactional
-    public void requireOwnedForApprovedRequest(Collection<String> assetIds, String ownerSubject,
+    public void requireOwnedForApprovedRequest(Collection<String> assetIds, Collection<String> ownerSubjects,
                                                Set<String> allowedStatuses) {
-        if (ownerSubject == null || ownerSubject.isBlank()) {
+        Set<String> stableOwnerSubjects = ownerSubjects == null ? Set.of() : ownerSubjects.stream()
+            .filter(java.util.Objects::nonNull)
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .collect(Collectors.toUnmodifiableSet());
+        if (stableOwnerSubjects.isEmpty()) {
             throw new IllegalArgumentException("Approved request has no stable applicant subject");
         }
         repository.lockForWrite();
@@ -169,7 +183,7 @@ public class AssetService {
         for (String assetId : assetIds) {
             JsonNode asset = assets.get(assetId);
             if (asset == null) throw new IllegalArgumentException("Requested asset was not found: " + assetId);
-            if (!ownerSubject.equals(asset.path("ownerSubject").asText())) {
+            if (!stableOwnerSubjects.contains(asset.path("ownerSubject").asText())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Requested asset owner changed before approval: " + assetId);
             }

@@ -99,6 +99,7 @@ public class BusinessDataController {
         Map<String, JsonNode> values = new LinkedHashMap<>();
         Map<String, Long> versions = new LinkedHashMap<>();
         var identity = identityService.current(request);
+        identity.ifPresent(approvalState::captureApplicantEmail);
         Set<String> visibleTypes = identity
             .map(value -> VIEW_PERMISSIONS.entrySet().stream()
                 .filter(entry -> value.hasPermission(entry.getValue()))
@@ -207,6 +208,7 @@ public class BusinessDataController {
         item.put("bizNo", item.path("id").asText());
         if (immediateSelfService) {
             RequestIdentityService.Identity initiator = identity.orElseThrow();
+            putApplicantEmail(item, initiator.email());
             requestExecutor.execute(item, new ApprovedAssetRequestExecutor.Operator(
                 initiator.name(), initiator.account(), initiator.directorySubject(), initiator.subject()));
             item.put("status", "已同意");
@@ -228,6 +230,7 @@ public class BusinessDataController {
             item.put("currentNode", started.currentNodeName().isBlank() ? item.path("status").asText("审批中") : started.currentNodeName());
             item.put("approvalCreatedAt", started.createdAt());
         }
+        identity.ifPresent(value -> putApplicantEmail(item, value.email()));
 
         if (approvalRequests.count() >= MAX_BUSINESS_ITEMS) {
             throw new IllegalStateException("Business request storage has reached its item limit");
@@ -235,6 +238,10 @@ public class BusinessDataController {
         validateSnapshot("requests", mapper.createArrayNode().add(item));
         ApprovalRequestRepository.RequestRecord created = approvalRequests.create(item);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("item", item, "version", created.version()));
+    }
+
+    private void putApplicantEmail(ObjectNode item, String email) {
+        if (email != null && !email.isBlank()) item.put("applicantEmail", email.trim());
     }
 
     @PostMapping("/requests/{id}/decision")

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import team.acg.access.assets.auth.RequestIdentityService;
 
 import java.time.Instant;
 import java.util.List;
@@ -122,6 +123,25 @@ public class ApprovalRequestStateService {
 
     public List<String> pendingApprovalNos(int limit) {
         return repository.pendingApprovalNos(limit);
+    }
+
+    /**
+     * Legacy requests were created before applicant email was retained. A requester
+     * can restore only their own missing identifier from the trusted ECP session.
+     */
+    @Transactional
+    public int captureApplicantEmail(RequestIdentityService.Identity identity) {
+        if (identity == null || text(identity.email()).isEmpty()) return 0;
+        int updated = 0;
+        for (ApprovalRequestRepository.RequestRecord record : repository.findOpenByApplicantIdentityForUpdate(
+            identity.subject(), identity.directorySubject())) {
+            ObjectNode target = record.document().deepCopy();
+            if (!text(target.path("applicantEmail").asText()).isEmpty()) continue;
+            target.put("applicantEmail", text(identity.email()));
+            repository.update(record, target);
+            updated++;
+        }
+        return updated;
     }
 
     private ApprovalRequestRepository.RequestRecord lockedRequest(String requestId) {

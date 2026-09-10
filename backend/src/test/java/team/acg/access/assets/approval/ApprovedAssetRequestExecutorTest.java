@@ -37,6 +37,8 @@ class ApprovedAssetRequestExecutorTest {
         verifyNoInteractions(parties);
         assertThat(fields.getValue().path("receiver").asText()).isEqualTo("李雷");
         assertThat(fields.getValue().path("receiverSubject").asText()).isEqualTo("user-1");
+        assertThat(fields.getValue().path("receiverEmployeeCode").asText()).isEqualTo("E001");
+        assertThat(fields.getValue().path("receiverEmail").asText()).isEqualTo("lilei@example.com");
         assertThat(fields.getValue().path("department").asText()).isEqualTo("销售部");
     }
 
@@ -58,6 +60,8 @@ class ApprovedAssetRequestExecutorTest {
         verifyNoInteractions(parties);
         assertThat(fields.getValue().path("borrower").asText()).isEqualTo("李雷");
         assertThat(fields.getValue().path("borrowerSubject").asText()).isEqualTo("user-1");
+        assertThat(fields.getValue().path("borrowerEmployeeCode").asText()).isEqualTo("E001");
+        assertThat(fields.getValue().path("borrowerEmail").asText()).isEqualTo("lilei@example.com");
         assertThat(fields.getValue().path("expectedReturnDate").asText()).isEqualTo("2026-08-22");
     }
 
@@ -75,16 +79,36 @@ class ApprovedAssetRequestExecutorTest {
 
         executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
 
-        verify(assets).requireOwnedForApprovedRequest(List.of("A-1"), "user-1", Set.of("领用", "借用", "借用中"));
+        verify(assets).requireOwnedForApprovedRequest(List.of("A-1"), Set.of("account-1", "user-1"),
+            Set.of("领用", "借用", "借用中"));
         verify(parties).normalizeCommand(eq("handover"), any(ObjectNode.class));
         verify(assets).execute(eq("handover"), eq(List.of("A-1")), any(ObjectNode.class));
+    }
+
+    @Test
+    void acceptsEitherTrustedApplicantIdentifierWhenApprovingAReturn() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产退还", "A-1");
+        request.put("applicantSubject", "account-1");
+        request.put("returnLocation", "一楼");
+        request.put("returnDate", "2026-07-21");
+
+        executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
+
+        verify(assets).requireOwnedForApprovedRequest(List.of("A-1"), Set.of("account-1", "user-1"), Set.of("领用"));
+        verify(assets).execute(eq("return"), eq(List.of("A-1")), any(ObjectNode.class));
     }
 
     private ObjectNode baseRequest(String type, String assetId) {
         ObjectNode request = mapper.createObjectNode();
         request.put("type", type);
         request.put("applicant", "李雷");
+        request.put("applicantSubject", "account-1");
         request.put("applicantDirectorySubject", "user-1");
+        request.put("applicantEmployeeCode", "E001");
+        request.put("applicantEmail", "lilei@example.com");
         request.put("department", "销售部");
         request.put("reason", "测试");
         request.putArray("assetIds").add(assetId);
