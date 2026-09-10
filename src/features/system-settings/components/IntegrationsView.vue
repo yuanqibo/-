@@ -228,7 +228,10 @@ watch(historyOpen, (open) => {
               <td><code>LEGACY_AMS_ASSET_SYNC</code></td>
               <td>
                 <span class="legacy-sync-name">AMS资产同步</span>
-                <span class="legacy-sync-schedule">{{ scheduleLabel }} · {{ sync.status.timeZone }}</span>
+                <span class="legacy-sync-schedule">
+                  {{ scheduleLabel }} · {{ sync.status.timeZone }} ·
+                  {{ sync.status.operationProxyEnabled ? '生命周期代理已开启' : '仅同步，生命周期代理未开启' }}
+                </span>
               </td>
               <td>Bear Rental AMS</td>
               <td>{{ sync.status.baseUrl || 'https://ams.bearrental.com' }}</td>

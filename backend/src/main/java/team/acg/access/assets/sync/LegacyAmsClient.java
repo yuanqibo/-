@@ -91,6 +91,26 @@ public class LegacyAmsClient {
         return pageAssets(page, size, true, 2);
     }
 
+    JsonNode useAssets(ObjectNode param) {
+        return post("/openApi/asset/useAsset", param);
+    }
+
+    JsonNode borrowAssets(ObjectNode param) {
+        return post("/openApi/asset/borrowAsset", param);
+    }
+
+    JsonNode returnUsedAssets(ObjectNode param) {
+        return post("/openApi/asset/useReturnAsset", param);
+    }
+
+    JsonNode returnBorrowedAssets(ObjectNode param) {
+        return post("/openApi/asset/borrowReturnAsset", param);
+    }
+
+    JsonNode changeAssetUser(ObjectNode param) {
+        return post("/openApi/asset/changeUserAsset", param);
+    }
+
     private JsonNode post(String path, ObjectNode param) {
         String accessToken = accessToken();
         try {
@@ -216,7 +236,7 @@ public class LegacyAmsClient {
 
     private record Token(String value, Instant expiresAt) {}
 
-    static final class LegacyAmsException extends RuntimeException {
+    public static final class LegacyAmsException extends RuntimeException {
         private final String code;
 
         LegacyAmsException(String message) { this(message, null, null); }

@@ -37,6 +37,7 @@ public class LegacyAssetSyncController {
         status.put("sourceOfTruth", "legacy-ams");
         status.put("baseUrl", properties.getBaseUrl());
         status.put("readOnly", properties.isReadOnly());
+        status.put("operationProxyEnabled", properties.isOperationProxyEnabled());
         status.put("schedule", properties.getCron());
         status.put("timeZone", properties.getZone());
         return status;

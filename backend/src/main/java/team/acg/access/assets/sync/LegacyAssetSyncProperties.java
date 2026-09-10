@@ -9,6 +9,11 @@ import java.time.Instant;
 public class LegacyAssetSyncProperties {
     private boolean enabled;
     private boolean readOnly = true;
+    /**
+     * When enabled, supported asset lifecycle commands are executed by AMS and
+     * the local asset table remains a synchronized read model.
+     */
+    private boolean operationProxyEnabled;
     private String baseUrl = "https://ams.bearrental.com";
     private String appId = "";
     private String appSecret = "";
@@ -33,6 +38,8 @@ public class LegacyAssetSyncProperties {
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public boolean isReadOnly() { return readOnly; }
     public void setReadOnly(boolean readOnly) { this.readOnly = readOnly; }
+    public boolean isOperationProxyEnabled() { return operationProxyEnabled; }
+    public void setOperationProxyEnabled(boolean operationProxyEnabled) { this.operationProxyEnabled = operationProxyEnabled; }
     public String getBaseUrl() { return baseUrl; }
     public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
     public String getAppId() { return appId; }

@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -28,6 +29,7 @@ import java.util.stream.Collectors;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.store.PortalReferenceCatalog;
 import team.acg.access.assets.business.SelfServiceAssetScopeService;
+import team.acg.access.assets.sync.LegacyAssetOperationGateway;
 
 @Service
 public class AssetService {
@@ -63,12 +65,14 @@ public class AssetService {
     private boolean legacySyncEnabled;
     @Value("${asset-portal.legacy-asset-sync.read-only:true}")
     private boolean legacySyncReadOnly;
+    private final LegacyAssetOperationGateway legacyOperationGateway;
     public static final Actor SYSTEM = Actor.SYSTEM;
 
     @Autowired
     public AssetService(AssetRepository repository, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog,
                         AssetCodeGenerator codeGenerator, AssetWorkflowPolicy workflowPolicy,
-                        AssetOperationRepository operationRepository, SelfServiceAssetScopeService selfServiceAssetScope) {
+                        AssetOperationRepository operationRepository, SelfServiceAssetScopeService selfServiceAssetScope,
+                        ObjectProvider<LegacyAssetOperationGateway> legacyOperationGateway) {
         this.repository = repository;
         this.mapper = mapper;
         this.referenceCatalog = referenceCatalog;
@@ -76,12 +80,20 @@ public class AssetService {
         this.workflowPolicy = workflowPolicy;
         this.operationRepository = operationRepository;
         this.selfServiceAssetScope = selfServiceAssetScope;
+        this.legacyOperationGateway = legacyOperationGateway == null ? null : legacyOperationGateway.getIfAvailable();
+    }
+
+    public AssetService(AssetRepository repository, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog,
+                        AssetCodeGenerator codeGenerator, AssetWorkflowPolicy workflowPolicy,
+                        AssetOperationRepository operationRepository, SelfServiceAssetScopeService selfServiceAssetScope) {
+        this(repository, mapper, referenceCatalog, codeGenerator, workflowPolicy, operationRepository,
+            selfServiceAssetScope, null);
     }
 
     public AssetService(AssetRepository repository, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog,
                         AssetCodeGenerator codeGenerator, AssetWorkflowPolicy workflowPolicy,
                         AssetOperationRepository operationRepository) {
-        this(repository, mapper, referenceCatalog, codeGenerator, workflowPolicy, operationRepository, null);
+        this(repository, mapper, referenceCatalog, codeGenerator, workflowPolicy, operationRepository, null, null);
     }
 
     public List<JsonNode> list() {
@@ -348,8 +360,9 @@ public class AssetService {
 
     @Transactional
     public List<JsonNode> execute(String action, List<String> assetIds, JsonNode fields) {
-        assertWritable();
         if (action == null || action.isBlank()) throw new IllegalArgumentException("Asset action is required");
+        boolean delegated = legacyOperationGateway != null && legacyOperationGateway.supports(action);
+        if (!delegated) assertWritable();
         int maximum = isImportAction(action) ? MAX_ASSETS : 500;
         if (assetIds == null || assetIds.isEmpty() || assetIds.size() > maximum) {
             throw new IllegalArgumentException("Asset command requires between 1 and " + maximum + " asset ids");
@@ -368,6 +381,21 @@ public class AssetService {
         if (selected.size() != requestedIds.size()) throw new IllegalArgumentException("One or more assets were not found");
         Map<String, ObjectNode> before = new LinkedHashMap<>();
         selected.forEach((id, asset) -> before.put(id, asset.deepCopy()));
+        ObjectNode commandFields = fields != null && fields.isObject()
+            ? (ObjectNode) fields.deepCopy() : mapper.createObjectNode();
+        if (delegated) {
+            List<JsonNode> refreshed = legacyOperationGateway.execute(action, requestedIds, commandFields);
+            Map<String, ObjectNode> after = refreshed.stream()
+                .filter(JsonNode::isObject)
+                .map(value -> (ObjectNode) value)
+                .collect(Collectors.toMap(value -> value.path("id").asText(), value -> value,
+                    (left, right) -> left, LinkedHashMap::new));
+            if (after.size() != requestedIds.size()) {
+                throw new IllegalStateException("AMS operation did not return every requested asset");
+            }
+            recordCommandOperations(action, after, before, commandFields, Map.of());
+            return refreshed;
+        }
         if ("delete".equals(action)) {
             selected.values().forEach(asset -> requireStatus(asset, UNASSIGNED));
             List<JsonNode> retained = assets.stream().filter(asset -> !selected.containsKey(asset.path("id").asText())).toList();
@@ -378,7 +406,7 @@ public class AssetService {
             String itemAction = "update-import".equals(action) ? "edit" : "receive";
             selected.forEach((assetId, asset) -> applyCommand(itemAction, asset, importOperations.get(assetId)));
         } else {
-            selected.values().forEach(asset -> applyCommand(action, asset, fields == null ? mapper.createObjectNode() : fields));
+            selected.values().forEach(asset -> applyCommand(action, asset, commandFields));
         }
         List<JsonNode> updated = assets.stream()
             .filter(asset -> !"cancel-inbound".equals(action) || !selected.containsKey(asset.path("id").asText()))

@@ -61,6 +61,7 @@ asset-portal:
   legacy-asset-sync:
     enabled: ${LEGACY_ASSET_SYNC_ENABLED:false}
     read-only: ${LEGACY_ASSET_SYNC_READ_ONLY:true}
+    operation-proxy-enabled: ${LEGACY_ASSET_OPERATION_PROXY_ENABLED:false}
     base-url: ${LEGACY_ASSET_SYNC_BASE_URL:https://ams.bearrental.com}
     app-id: ${LEGACY_ASSET_SYNC_APP_ID:}
     app-secret: ${LEGACY_ASSET_SYNC_APP_SECRET:}

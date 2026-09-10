@@ -4,6 +4,7 @@ import com.idanchuang.ecp.sdk.client.exception.EcpAuthenticationException;
 import com.idanchuang.ecp.sdk.client.exception.EcpPermissionDeniedException;
 import com.idanchuang.ecp.sdk.client.exception.EcpRemoteException;
 import team.acg.access.assets.asset.AssetVersionConflictException;
+import team.acg.access.assets.sync.LegacyAmsClient;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,6 +41,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<?> status(ResponseStatusException error) {
         return ResponseEntity.status(error.getStatusCode()).body(Map.of("error", error.getReason() == null ? "Request failed" : error.getReason()));
+    }
+
+    @ExceptionHandler(LegacyAmsClient.LegacyAmsException.class)
+    ResponseEntity<?> legacyAms(LegacyAmsClient.LegacyAmsException error) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+            .body(Map.of("error", "Legacy AMS request failed", "detail", error.getMessage()));
     }
 
     @ExceptionHandler(EcpAuthenticationException.class)

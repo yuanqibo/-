@@ -16,6 +16,7 @@ export type LegacyAssetSyncStatus = {
   sourceOfTruth: string
   baseUrl?: string
   readOnly: boolean
+  operationProxyEnabled?: boolean
   schedule: string
   timeZone: string
   cursorTime?: string
