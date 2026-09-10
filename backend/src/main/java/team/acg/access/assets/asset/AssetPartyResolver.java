@@ -169,6 +169,183 @@ public class AssetPartyResolver {
         }
     }
 
+    /** Enrich legacy asset rows with identity fields from the ECP directory. */
+    public List<JsonNode> enrichOwnerEmails(List<JsonNode> assets, String authorization) {
+        if (assets == null || assets.isEmpty()) return assets;
+        boolean hasBearer = authorization != null && authorization.trim().startsWith("Bearer ");
+
+        Map<String, EcpUserProfile> bySubject = new LinkedHashMap<>();
+        Map<String, List<EcpUserProfile>> byEmail = new LinkedHashMap<>();
+        Map<String, List<EcpUserProfile>> byEmployeeCode = new LinkedHashMap<>();
+        Map<String, List<EcpUserProfile>> byName = new LinkedHashMap<>();
+        EcpSelectableDirectoryService directory = selectableDirectory.getIfAvailable();
+        if (hasBearer && directory != null) {
+            try {
+                directory.snapshot(authorization).users().forEach(profile -> indexProfile(
+                    profile, bySubject, byEmail, byEmployeeCode, byName));
+            } catch (RuntimeException ignored) {
+                // The application directory below is a best-effort fallback.
+            }
+        }
+
+        List<OwnerIdentity> identities = assets.stream().map(this::ownerIdentity).toList();
+        Set<String> unresolvedNames = identities.stream()
+            .filter(identity -> !identity.name().isEmpty() && !"未分配".equals(identity.name()))
+            .filter(identity -> identity.email().isEmpty())
+            .filter(identity -> findProfile(identity, bySubject, byEmail, byEmployeeCode, byName) == null)
+            .map(OwnerIdentity::name)
+            .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        Set<String> unresolvedEmails = identities.stream()
+            .filter(identity -> !identity.email().isEmpty())
+            .filter(identity -> findProfile(identity, bySubject, byEmail, byEmployeeCode, byName) == null)
+            .map(identity -> normalizedEmail(identity.email()))
+            .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+
+        Map<String, EcpDirectoryUserService.DirectoryParty> byApplicationName = Map.of();
+        Map<String, EcpDirectoryUserService.DirectoryParty> byApplicationEmail = Map.of();
+        EcpDirectoryUserService applicationDirectory = directoryUsers.getIfAvailable();
+        if (hasBearer && applicationDirectory != null) {
+            try {
+                if (!unresolvedNames.isEmpty()) byApplicationName = applicationDirectory.requireByNames(unresolvedNames);
+            } catch (RuntimeException ignored) {
+                // Ambiguous names must remain unresolved rather than being guessed.
+            }
+            try {
+                if (!unresolvedEmails.isEmpty()) byApplicationEmail = applicationDirectory.requireByEmails(unresolvedEmails);
+            } catch (RuntimeException ignored) {
+                // An unavailable directory must not hide the asset list.
+            }
+        }
+
+        Map<String, EcpDirectoryUserService.DirectoryParty> applicationNames = byApplicationName;
+        Map<String, EcpDirectoryUserService.DirectoryParty> applicationEmails = byApplicationEmail;
+        return assets.stream().map(asset -> enrichOwnerFields(asset, bySubject, byEmail, byEmployeeCode, byName,
+            applicationNames, applicationEmails)).toList();
+    }
+
+    private void indexProfile(EcpUserProfile profile, Map<String, EcpUserProfile> bySubject,
+                              Map<String, List<EcpUserProfile>> byEmail,
+                              Map<String, List<EcpUserProfile>> byEmployeeCode,
+                              Map<String, List<EcpUserProfile>> byName) {
+        if (profile == null) return;
+        String subject = text(profile.unionId());
+        String email = normalizedEmail(profile.email());
+        String employeeCode = normalizedKey(profile.employeeNo());
+        String name = text(profile.name());
+        if (!subject.isEmpty()) bySubject.putIfAbsent(subject, profile);
+        if (!email.isEmpty()) byEmail.computeIfAbsent(email, ignored -> new ArrayList<>()).add(profile);
+        if (!employeeCode.isEmpty()) byEmployeeCode.computeIfAbsent(employeeCode, ignored -> new ArrayList<>()).add(profile);
+        if (!name.isEmpty()) byName.computeIfAbsent(name, ignored -> new ArrayList<>()).add(profile);
+    }
+
+    private JsonNode enrichOwnerFields(JsonNode asset, Map<String, EcpUserProfile> bySubject,
+                                       Map<String, List<EcpUserProfile>> byEmail,
+                                       Map<String, List<EcpUserProfile>> byEmployeeCode,
+                                       Map<String, List<EcpUserProfile>> byName,
+                                       Map<String, EcpDirectoryUserService.DirectoryParty> byApplicationName,
+                                       Map<String, EcpDirectoryUserService.DirectoryParty> byApplicationEmail) {
+        if (asset == null || !asset.isObject()) return asset;
+        OwnerIdentity identity = ownerIdentity(asset);
+        if (identity.name().isEmpty() || "未分配".equals(identity.name())) return asset;
+        EcpUserProfile profile = findProfile(identity, bySubject, byEmail, byEmployeeCode, byName);
+        EcpDirectoryUserService.DirectoryParty party = profile == null
+            ? byApplicationEmail.get(normalizedEmail(identity.email()))
+            : null;
+        if (party == null && profile == null) party = byApplicationName.get(identity.name());
+
+        ObjectNode enriched = (ObjectNode) asset.deepCopy();
+        copyLegacyValue(enriched, "email", "email");
+        copyLegacyValue(enriched, "employeeCode", "employeeCode", "employeeNo");
+        copyLegacyValue(enriched, "department", "departmentName", "department");
+        copyLegacyValue(enriched, "departmentUnionId", "departmentUnionId", "departmentId");
+        if (profile != null) applyProfile(enriched, profile);
+        else if (party != null) applyPartyFields(enriched, party);
+        return enriched.equals(asset) ? asset : enriched;
+    }
+
+    private EcpUserProfile findProfile(OwnerIdentity identity, Map<String, EcpUserProfile> bySubject,
+                                       Map<String, List<EcpUserProfile>> byEmail,
+                                       Map<String, List<EcpUserProfile>> byEmployeeCode,
+                                       Map<String, List<EcpUserProfile>> byName) {
+        EcpUserProfile profile = bySubject.get(identity.subject());
+        if (profile != null) return profile;
+        profile = unique(byEmail.get(normalizedEmail(identity.email())));
+        if (profile != null) return profile;
+        profile = unique(byEmployeeCode.get(normalizedKey(identity.employeeCode())));
+        if (profile != null) return profile;
+        return unique(byName.get(identity.name()));
+    }
+
+    private EcpUserProfile unique(List<EcpUserProfile> profiles) {
+        return profiles == null || profiles.size() != 1 ? null : profiles.get(0);
+    }
+
+    private OwnerIdentity ownerIdentity(JsonNode asset) {
+        JsonNode source = asset != null && asset.path("legacySourcePayload").isObject()
+            ? asset.path("legacySourcePayload") : null;
+        String name = firstText(asset, source, "owner");
+        if (name.isEmpty() || "未分配".equals(name)) {
+            String legacyName = sourceText(source, "employeeName", "owner");
+            if (!legacyName.isEmpty()) name = legacyName;
+        }
+        return new OwnerIdentity(
+            name,
+            firstText(asset, source, "ownerSubject"),
+            firstText(asset, source, "email"),
+            firstText(asset, source, "employeeCode", "employeeNo"));
+    }
+
+    private String firstText(JsonNode asset, JsonNode source, String... fields) {
+        for (String field : fields) {
+            String value = text(asset == null ? "" : asset.path(field).asText(""));
+            if (!value.isEmpty()) return value;
+            if (source != null) {
+                value = text(source.path(field).asText(""));
+                if (!value.isEmpty()) return value;
+            }
+        }
+        return "";
+    }
+
+    private void copyLegacyValue(ObjectNode target, String targetField, String... sourceFields) {
+        if (!text(target.path(targetField).asText("")).isEmpty()) return;
+        JsonNode source = target.path("legacySourcePayload");
+        if (!source.isObject()) return;
+        String value = sourceText(source, sourceFields);
+        if (!value.isEmpty()) target.put(targetField, value);
+    }
+
+    private String sourceText(JsonNode source, String... fields) {
+        if (source == null) return "";
+        for (String field : fields) {
+            String value = text(source.path(field).asText(""));
+            if (!value.isEmpty()) return value;
+        }
+        return "";
+    }
+
+    private void applyProfile(ObjectNode target, EcpUserProfile profile) {
+        if (!text(profile.unionId()).isEmpty()) target.put("ownerSubject", profile.unionId());
+        if (!text(profile.email()).isEmpty()) target.put("email", profile.email());
+        if (!text(profile.employeeNo()).isEmpty()) target.put("employeeCode", profile.employeeNo());
+        String department = profile.departments() == null || profile.departments().isEmpty()
+            ? text(profile.orgNodeName()) : text(profile.departments().get(0).name());
+        String departmentId = profile.departments() == null || profile.departments().isEmpty()
+            ? text(profile.orgNodeUnionId()) : text(profile.departments().get(0).unionId());
+        if (!department.isEmpty()) target.put("department", department);
+        if (!departmentId.isEmpty()) target.put("departmentUnionId", departmentId);
+    }
+
+    private void applyPartyFields(ObjectNode target, EcpDirectoryUserService.DirectoryParty party) {
+        if (!text(party.subject()).isEmpty()) target.put("ownerSubject", party.subject());
+        if (!text(party.email()).isEmpty()) target.put("email", party.email());
+        if (!text(party.employeeCode()).isEmpty()) target.put("employeeCode", party.employeeCode());
+        if (!text(party.department()).isEmpty()) target.put("department", party.department());
+        if (!text(party.departmentUnionId()).isEmpty()) target.put("departmentUnionId", party.departmentUnionId());
+    }
+
+    private record OwnerIdentity(String name, String subject, String email, String employeeCode) {}
+
     private void normalizeImportOperations(ObjectNode fields, String itemAction) {
         JsonNode operations = fields.get("operations");
         if (operations == null || !operations.isObject()) return;
@@ -198,11 +375,21 @@ public class AssetPartyResolver {
         target.put("department", party.department());
         target.put("companyUnionId", party.companyUnionId());
         target.put("company", party.company());
+        if (!party.employeeCode().isBlank()) target.put("employeeCode", party.employeeCode());
+        if (!party.email().isBlank()) target.put("email", party.email());
     }
 
     private String legacyOwnerSubject(String name) {
         return LEGACY_OWNER_SUBJECT_PREFIX
             + java.util.UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String text(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    private String normalizedKey(String value) {
+        return text(value).toLowerCase(Locale.ROOT);
     }
 
     private String normalizedEmail(String value) {

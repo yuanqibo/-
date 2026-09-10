@@ -246,7 +246,8 @@ public class EcpDirectoryUserService {
             department == null ? "" : text(department.unionId()),
             department == null ? "" : text(department.name()),
             company == null ? "" : text(company.unionId()),
-            company == null ? "" : text(company.name()));
+            company == null ? "" : text(company.name()),
+            text(profile.employeeNo()), text(profile.email()));
     }
 
     private void remember(EcpUserProfile profile) {
@@ -283,7 +284,13 @@ public class EcpDirectoryUserService {
     }
 
     public record DirectoryParty(String subject, String name, String departmentUnionId, String department,
-                                 String companyUnionId, String company) {}
+                                 String companyUnionId, String company, String employeeCode, String email) {
+        /** Compatibility constructor for synthetic parties used by legacy data and tests. */
+        public DirectoryParty(String subject, String name, String departmentUnionId, String department,
+                              String companyUnionId, String company) {
+            this(subject, name, departmentUnionId, department, companyUnionId, company, "", "");
+        }
+    }
 
     private record PageKey(String query, int page, int size) {}
     private record CachedPage(EcpPage<EcpUserProfile> page, long expiresAtMillis) {}

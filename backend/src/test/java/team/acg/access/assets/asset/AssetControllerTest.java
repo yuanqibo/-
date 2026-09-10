@@ -239,11 +239,12 @@ class AssetControllerTest {
             .andExpect(status().isOk());
 
         mvc.perform(post("/api/assets/commands/receive").contentType(MediaType.APPLICATION_JSON).content("""
-            {"assetIds":["PC-CMD"],"fields":{"receiver":"李雷","receiverSubject":"user-1","department":"研发部","company":"默认公司","location":"总部","date":"2026-07-10"}}
+            {"assetIds":["PC-CMD"],"fields":{"receiver":"李雷","receiverSubject":"user-1","department":"研发部","company":"默认公司","email":"lilei@example.com","location":"总部","date":"2026-07-10"}}
             """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].status").value("领用"))
             .andExpect(jsonPath("$.items[0].owner").value("李雷"))
+            .andExpect(jsonPath("$.items[0].email").value("lilei@example.com"))
             .andExpect(jsonPath("$.items[0].lifecycle[1][0]").value(matchesPattern("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}")))
             .andExpect(jsonPath("$.items[0].lifecycle[1][1]").value("资产领用"));
 

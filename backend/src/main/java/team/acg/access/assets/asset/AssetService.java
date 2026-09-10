@@ -501,7 +501,7 @@ public class AssetService {
                 boolean requiresSignature = workflowPolicy.requiresEmployeeSignature(
                     "RECEIVE", fields.path("selfServiceRequest").asBoolean(false));
                 if (requiresSignature) snapshotReceipt(asset);
-                copyText(fields, asset, "department", "departmentUnionId", "company", "companyUnionId", "note");
+                copyText(fields, asset, "department", "departmentUnionId", "company", "companyUnionId", "email", "note");
                 asset.put("location", location);
                 copyText(fields, asset, "custodian");
                 asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);

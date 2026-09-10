@@ -31,6 +31,7 @@ class LegacyAssetSyncWriterTest {
             .put("assetsCategoryName", "电脑").put("assetStatus", 9).put("useStatus", 1)
             .put("brand", "Lenovo").put("assetSequenceNo", "SN-007")
             .put("employeeName", "李雷").put("departmentName", "研发部")
+            .put("employeeCode", "E007").put("email", "lilei@example.com")
             .put("placeName", "总部").put("amount", 5000).put("jobStatus", 2);
 
         writer.upsert(source, syncedAt);
@@ -48,6 +49,8 @@ class LegacyAssetSyncWriterTest {
         assertThat(mapped.path("legacyStatusVerified").asBoolean()).isTrue();
         assertThat(mapped.path("legacySourcePayload").path("assetStatus").asInt()).isEqualTo(9);
         assertThat(mapped.path("owner").asText()).isEqualTo("李雷");
+        assertThat(mapped.path("employeeCode").asText()).isEqualTo("E007");
+        assertThat(mapped.path("email").asText()).isEqualTo("lilei@example.com");
         assertThat(mapped.path("legacyOwnerJobStatus").asInt()).isEqualTo(2);
         assertThat(mapped.path("ownerIsOffboarded").asBoolean()).isTrue();
         verify(assets).appendAudit("legacy-asset-7", "LEGACY_SYNC", "", "借用", syncedAt);
@@ -165,6 +168,36 @@ class LegacyAssetSyncWriterTest {
         assertThat(captured.getValue().path("owner").asText()).isEqualTo("韩梅梅");
         assertThat(captured.getValue().path("lifecycle").toString()).isEqualTo("[\"existing-operation\"]");
         verify(assets, never()).appendAudit(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void preservesLocalEcpSubjectWhenAmsStillReportsTheSameOwner() {
+        JsonNode current = mapper.createObjectNode().put("id", "legacy-asset-11")
+            .put("owner", "李雷").put("ownerSubject", "ecp-user-11").put("status", "领用")
+            .set("lifecycle", mapper.createArrayNode());
+        when(assets.find("legacy-asset-11")).thenReturn(current);
+
+        writer.upsert(mapper.createObjectNode().put("assetId", 11).put("assetStatus", 5)
+            .put("employeeName", "李雷"), syncedAt);
+
+        var captured = org.mockito.ArgumentCaptor.forClass(JsonNode.class);
+        verify(assets).upsertFromSync(captured.capture(), eq(syncedAt));
+        assertThat(captured.getValue().path("ownerSubject").asText()).isEqualTo("ecp-user-11");
+    }
+
+    @Test
+    void clearsLocalEcpSubjectWhenAmsReportsADifferentOwner() {
+        JsonNode current = mapper.createObjectNode().put("id", "legacy-asset-12")
+            .put("owner", "李雷").put("ownerSubject", "ecp-user-12").put("status", "领用")
+            .set("lifecycle", mapper.createArrayNode());
+        when(assets.find("legacy-asset-12")).thenReturn(current);
+
+        writer.upsert(mapper.createObjectNode().put("assetId", 12).put("assetStatus", 5)
+            .put("employeeName", "韩梅梅"), syncedAt);
+
+        var captured = org.mockito.ArgumentCaptor.forClass(JsonNode.class);
+        verify(assets).upsertFromSync(captured.capture(), eq(syncedAt));
+        assertThat(captured.getValue().path("ownerSubject").asText()).isEmpty();
     }
 
     @Test

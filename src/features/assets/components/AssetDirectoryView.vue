@@ -20,7 +20,7 @@ const AssetDisposalCreateDrawer = defineAsyncComponent(() => import('../../dispo
 
 type Mode = 'list' | 'inbound' | 'receive-return' | 'borrow-return' | 'handover'
 type ColumnKey = 'id' | 'name' | 'category' | 'status' | 'owner' | 'department' | 'location' | 'brand' | 'model' | 'sn' | 'supplier' | 'price' | 'purchaseDate'
-type ListColumnKey = 'status' | 'code' | 'name' | 'category' | 'brand' | 'model' | 'sn' | 'phone' | 'email' | 'date' | 'location' | 'price' | 'purchase' | 'rent' | 'supplier' | 'owner'
+type ListColumnKey = 'status' | 'code' | 'name' | 'category' | 'brand' | 'model' | 'sn' | 'phone' | 'email' | 'date' | 'location' | 'department' | 'price' | 'purchase' | 'rent' | 'supplier' | 'owner'
 type HandoverDocumentColumnKey = 'status' | 'order' | 'operator' | 'receiver' | 'receiverCompany' | 'receiverDepartment' | 'date' | 'handoverType' | 'targetLocation' | 'note' | 'signer' | 'signatureImage' | 'actions'
 type HandoverAssetColumnKey = 'assetImage' | 'assetId' | 'assetCategory' | 'assetName' | 'assetBrand' | 'assetModel' | 'assetSn' | 'assetOwnerCompany' | 'assetLocation' | 'handoverPerson' | 'handoverCompany' | 'handoverDepartment'
 type HandoverColumnKey = HandoverDocumentColumnKey | HandoverAssetColumnKey
@@ -35,6 +35,7 @@ type ActionForm = {
   assetIds: string[]
   person: string
   personSubject: string
+  personEmail: string
   company: string
   department: string
   operator: string
@@ -190,6 +191,7 @@ const listColumns: Array<{ key: ListColumnKey; label: string; width: number }> =
   { key: 'sn', label: '设备序列号', width: 126 },
   { key: 'phone', label: '手机号', width: 92 }, { key: 'email', label: '电子邮箱', width: 118 },
   { key: 'date', label: '领用日期', width: 90 }, { key: 'location', label: '所在位置', width: 92 },
+  { key: 'department', label: '使用部门', width: 120 },
   { key: 'price', label: '金额', width: 64 }, { key: 'purchase', label: '购置方式', width: 82 },
   { key: 'rent', label: '租金', width: 56 }, { key: 'supplier', label: '供应商', width: 104 },
   { key: 'owner', label: '使用人', width: 78 }
@@ -381,7 +383,7 @@ const receiveAdvanced = reactive(defaultReceiveAdvanced())
 const receiveAdvancedDraft = reactive(defaultReceiveAdvanced())
 const borrowAdvanced = reactive(defaultBorrowAdvanced())
 const borrowAdvancedDraft = reactive(defaultBorrowAdvanced())
-const searchable = (item: AssetRecord): unknown[] => [displayAssetCode(item), item.id, item.name, item.assetTag, item.owner, item.department, item.location, item.model, item.sn]
+const searchable = (item: AssetRecord): unknown[] => [displayAssetCode(item), item.id, item.name, item.assetTag, item.owner, item.email, item.department, item.location, item.model, item.sn]
 const contains = (value: unknown, expected: string): boolean => matchesPinyinSearch([value], expected)
 const equals = (value: unknown, expected: string): boolean => !expected || String(value || '').trim() === expected.trim()
 const matchesAny = (value: unknown, expected: readonly string[]): boolean => !expected.length || expected.includes(String(value || '').trim())
@@ -854,11 +856,13 @@ const directorySearch = async (keyword: string, callback: (values: Array<Directo
 const selectCreatePerson = (person: DirectoryPerson): void => {
   createDraft.owner = person.name
   createDraft.ownerSubject = person.subject
+  createDraft.email = person.email || ''
   createDraft.company = person.company || createDraft.company
   createDraft.department = person.department || ''
 }
 const clearCreatePersonIdentity = (): void => {
   createDraft.ownerSubject = ''
+  createDraft.email = ''
   createDraft.department = ''
 }
 const submitCreate = async (): Promise<void> => {
@@ -883,7 +887,7 @@ const submitCreate = async (): Promise<void> => {
 }
 
 const actionForm = reactive<ActionForm>({
-  action: 'receive', assetIds: [], person: '', personSubject: '', company: '', department: '', operator: '',
+  action: 'receive', assetIds: [], person: '', personSubject: '', personEmail: '', company: '', department: '', operator: '',
   handoverType: 'personal', location: '', date: new Date().toISOString().slice(0, 10), expectedReturnDate: '', expectedReturnDates: {}, note: ''
 })
 const actionLabels: Partial<Record<AssetCommand, string>> = { receive: '领用', return: '退库', borrow: '借用', 'borrow-return': '归还', handover: '交接', delete: '删除', edit: '编辑', 'batch-edit': '批量修改', 'cancel-inbound': '撤销入库', 'repair-start': '报修', 'repair-complete': '完成维修', 'update-import': '更新导入', 'receive-import': '领用导入' }
@@ -909,7 +913,7 @@ const initializeActionForm = (items: AssetRecord[], action: AssetCommand): void 
   const clearsDepartment = action === 'receive' || action === 'borrow' || action === 'handover'
   const clearsUsage = action === 'return' || action === 'borrow-return'
   Object.assign(actionForm, {
-    action, assetIds: items.map((item) => item.id), person: '', personSubject: '',
+    action, assetIds: items.map((item) => item.id), person: '', personSubject: '', personEmail: '',
     company: clearsUsage ? '' : first?.company || user.value?.company || '',
     department: clearsDepartment || clearsUsage ? '' : first?.department || '',
     operator: user.value?.name || '', handoverType: 'personal', location: first?.location || '',
@@ -930,11 +934,13 @@ const personSearch = directorySearch
 const selectPerson = (person: DirectoryPerson): void => {
   actionForm.person = person.name
   actionForm.personSubject = person.subject
+  actionForm.personEmail = person.email || ''
   actionForm.company = person.company || actionForm.company
   actionForm.department = person.department || ''
 }
 const clearActionPersonIdentity = (): void => {
   actionForm.personSubject = ''
+  actionForm.personEmail = ''
   if (actionForm.action === 'receive' || actionForm.action === 'borrow' || (actionForm.action === 'handover' && actionForm.handoverType === 'personal')) {
     actionForm.department = ''
   }
@@ -967,13 +973,13 @@ const submitAction = async (): Promise<void> => {
       location: actionForm.location, date: actionForm.date, note: actionForm.note,
       operator: actionForm.operator
     }
-    if (actionForm.action === 'receive') Object.assign(fields, { receiver: actionForm.person, receiverSubject: actionForm.personSubject, company: actionForm.company, department: actionForm.department })
-    if (actionForm.action === 'borrow') Object.assign(fields, { borrower: actionForm.person, borrowerSubject: actionForm.personSubject, company: actionForm.company, department: actionForm.department, expectedReturnDate: actionForm.expectedReturnDate, expectedReturnDates: actionForm.expectedReturnDates })
+    if (actionForm.action === 'receive') Object.assign(fields, { receiver: actionForm.person, receiverSubject: actionForm.personSubject, receiverEmail: actionForm.personEmail, email: actionForm.personEmail, company: actionForm.company, department: actionForm.department })
+    if (actionForm.action === 'borrow') Object.assign(fields, { borrower: actionForm.person, borrowerSubject: actionForm.personSubject, borrowerEmail: actionForm.personEmail, email: actionForm.personEmail, company: actionForm.company, department: actionForm.department, expectedReturnDate: actionForm.expectedReturnDate, expectedReturnDates: actionForm.expectedReturnDates })
     if (actionForm.action === 'handover') Object.assign(fields, {
       receiver: actionForm.handoverType === 'personal' ? actionForm.person : '公共区域',
       receiverSubject: actionForm.handoverType === 'personal' ? actionForm.personSubject : '',
       handoverType: actionForm.handoverType === 'personal' ? '员工交接' : '公共交接',
-      company: actionForm.company, department: actionForm.department
+      company: actionForm.company, department: actionForm.department, receiverEmail: actionForm.personEmail, email: actionForm.personEmail
     })
     await command(actionForm.action, assetIds, fields)
     actionOpen.value = false
@@ -1666,6 +1672,7 @@ onMounted(() => {
             <label class="asset-detail-form-item"><span>人员姓名：</span><div class="asset-detail-readonly"><strong>{{ detailText(displayAssetOwner(detail)) }}</strong></div></label>
             <label class="asset-detail-form-item"><span>使用公司：</span><div class="asset-detail-readonly"><strong>{{ detailText(hasCurrentUsage(detail) ? detail.company : '') }}</strong></div></label>
             <label class="asset-detail-form-item"><span>使用部门：</span><div class="asset-detail-readonly"><strong>{{ detailText(hasCurrentUsage(detail) ? detail.department : '') }}</strong></div></label>
+            <label class="asset-detail-form-item"><span>使用邮箱：</span><div class="asset-detail-readonly"><strong>{{ detailText(hasCurrentUsage(detail) ? detail.email : '') }}</strong></div></label>
             <label class="asset-detail-form-item"><span>领用/借用日期：</span><div class="asset-detail-readonly"><strong>{{ detailText(hasCurrentUsage(detail) ? detail.receiveDate || detail.borrowDate : '') }}</strong></div></label>
           </div></section>
           <section class="asset-detail-section"><h3>基本信息</h3><div class="asset-detail-form-grid">

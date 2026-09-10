@@ -21,6 +21,7 @@ public class LegacyAssetSyncWriter {
     void upsert(JsonNode source, Instant syncedAt) {
         ObjectNode mapped = map(source, syncedAt);
         JsonNode previous = assets.find(mapped.path("id").asText());
+        preserveLocalPartyIdentity(mapped, previous);
         ObjectNode next = previous != null && previous.isObject() ? (ObjectNode) previous.deepCopy() : mapper.createObjectNode();
         mapped.fields().forEachRemaining(field -> next.set(field.getKey(), field.getValue()));
         if (!next.has("lifecycle")) next.set("lifecycle", mapper.createArrayNode());
@@ -28,6 +29,32 @@ public class LegacyAssetSyncWriter {
         String before = previous == null ? "" : previous.path("status").asText("");
         String after = next.path("status").asText("");
         if (previous == null || !before.equals(after)) assets.appendAudit(next.path("id").asText(), "LEGACY_SYNC", before, after, syncedAt);
+    }
+
+    /**
+     * AMS identifies an assignee by name/code/email, while the portal uses the
+     * ECP subject for approval authorization. Keep that local identity when a
+     * scheduled AMS snapshot still refers to the same person (name plus any
+     * available employee code/email); clear it when AMS reports a different
+     * person or an unassigned asset.
+     */
+    private void preserveLocalPartyIdentity(ObjectNode mapped, JsonNode previous) {
+        if (previous == null || !previous.isObject()) return;
+        String owner = mapped.path("owner").asText("").trim();
+        String previousOwner = previous.path("owner").asText("").trim();
+        String previousSubject = previous.path("ownerSubject").asText("").trim();
+        String employeeCode = mapped.path("employeeCode").asText("").trim();
+        String previousEmployeeCode = previous.path("employeeCode").asText("").trim();
+        String email = mapped.path("email").asText("").trim();
+        String previousEmail = previous.path("email").asText("").trim();
+        boolean sameDirectoryIdentity = (employeeCode.isBlank() || previousEmployeeCode.isBlank()
+                || employeeCode.equalsIgnoreCase(previousEmployeeCode))
+            && (email.isBlank() || previousEmail.isBlank() || email.equalsIgnoreCase(previousEmail));
+        if (!owner.isBlank() && owner.equals(previousOwner) && sameDirectoryIdentity && !previousSubject.isBlank()) {
+            mapped.put("ownerSubject", previousSubject);
+            return;
+        }
+        if (owner.isBlank() || "未分配".equals(owner)) mapped.put("ownerSubject", "");
     }
 
     void markDeleted(long sourceAssetId, String assetCode, Instant syncedAt) {
@@ -82,6 +109,8 @@ public class LegacyAssetSyncWriter {
         asset.put("sn", textOr(source, "assetSequenceNo", ""));
         asset.put("owner", textOr(source, "employeeName", "未分配"));
         asset.put("ownerSubject", "");
+        asset.put("employeeCode", textOr(source, "employeeCode", ""));
+        asset.put("email", textOr(source, "email", ""));
         asset.put("department", textOr(source, "departmentName", ""));
         asset.put("company", textOr(source, "useCompanyName", ""));
         asset.put("ownerCompany", textOr(source, "belongCompanyName", ""));

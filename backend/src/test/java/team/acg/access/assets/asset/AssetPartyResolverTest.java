@@ -1,6 +1,7 @@
 package team.acg.access.assets.asset;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.idanchuang.ecp.api.common.model.directory.EcpUserProfile;
 import com.idanchuang.ecp.sdk.client.exception.EcpPermissionDeniedException;
@@ -210,5 +211,83 @@ class AssetPartyResolverTest {
         assertThat(normalized.get(0).path("ownerSubject").asText())
             .startsWith(AssetPartyResolver.LEGACY_OWNER_SUBJECT_PREFIX);
         verify(directory, never()).requireByNames(anyCollection(), anyCollection());
+    }
+
+    @Test
+    void enrichesLegacyOwnerEmailFromTheSelectableDirectory() {
+        ObjectProvider<EcpDirectoryUserService> provider = mock(ObjectProvider.class);
+        ObjectProvider<EcpSelectableDirectoryService> selectableProvider = mock(ObjectProvider.class);
+        EcpSelectableDirectoryService selectable = mock(EcpSelectableDirectoryService.class);
+        EcpSecurityPolicy policy = mock(EcpSecurityPolicy.class);
+        EcpUserProfile profile = mock(EcpUserProfile.class);
+        when(selectableProvider.getIfAvailable()).thenReturn(selectable);
+        when(selectable.snapshot("Bearer session-token")).thenReturn(
+            new EcpSelectableDirectoryService.DirectorySnapshot(List.of(), List.of(), List.of(profile)));
+        when(profile.unionId()).thenReturn("user-1");
+        when(profile.name()).thenReturn("李雷");
+        when(profile.email()).thenReturn("lilei@example.com");
+        AssetPartyResolver resolver = new AssetPartyResolver(provider, selectableProvider, policy);
+
+        List<JsonNode> enriched = resolver.enrichOwnerEmails(List.of(
+            mapper.createObjectNode().put("id", "A-1").put("owner", "李雷")
+                .put("ownerSubject", "asset:legacy-owner:old-subject")), "Bearer session-token");
+
+        assertThat(enriched.get(0).path("email").asText()).isEqualTo("lilei@example.com");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void fallsBackToTheApplicationDirectoryWhenSessionDirectoryIsUnavailable() {
+        ObjectProvider<EcpDirectoryUserService> provider = mock(ObjectProvider.class);
+        ObjectProvider<EcpSelectableDirectoryService> selectableProvider = mock(ObjectProvider.class);
+        EcpDirectoryUserService directory = mock(EcpDirectoryUserService.class);
+        EcpSecurityPolicy policy = mock(EcpSecurityPolicy.class);
+        when(provider.getIfAvailable()).thenReturn(directory);
+        when(directory.requireByNames(java.util.Set.of("李雷"))).thenReturn(Map.of("李雷",
+            new EcpDirectoryUserService.DirectoryParty(
+                "user-1", "李雷", "department-1", "研发部", "company-1", "示例公司", "", "lilei@example.com")));
+        AssetPartyResolver resolver = new AssetPartyResolver(provider, selectableProvider, policy);
+
+        List<JsonNode> enriched = resolver.enrichOwnerEmails(List.of(
+            mapper.createObjectNode().put("id", "A-1").put("owner", "李雷")), "Bearer session-token");
+
+        assertThat(enriched.get(0).path("email").asText()).isEqualTo("lilei@example.com");
+    }
+
+    @Test
+    void restoresLegacyFieldsAndUsesEmployeeCodeBeforeAnAmbiguousName() {
+        ObjectProvider<EcpDirectoryUserService> provider = mock(ObjectProvider.class);
+        ObjectProvider<EcpSelectableDirectoryService> selectableProvider = mock(ObjectProvider.class);
+        EcpSelectableDirectoryService selectable = mock(EcpSelectableDirectoryService.class);
+        EcpSecurityPolicy policy = mock(EcpSecurityPolicy.class);
+        EcpUserProfile first = mock(EcpUserProfile.class);
+        EcpUserProfile second = mock(EcpUserProfile.class);
+        when(selectableProvider.getIfAvailable()).thenReturn(selectable);
+        when(selectable.snapshot("Bearer session-token")).thenReturn(
+            new EcpSelectableDirectoryService.DirectorySnapshot(List.of(), List.of(), List.of(first, second)));
+        when(first.unionId()).thenReturn("user-1");
+        when(first.name()).thenReturn("李慧");
+        when(first.email()).thenReturn("lihui@accesscorporate.com.cn");
+        when(first.employeeNo()).thenReturn("AG00799");
+        when(first.departments()).thenReturn(List.of(new EcpUserProfile.DepartmentSummary(
+            "department-1", "", "AMS部门", "DEPARTMENT", "/总部/AMS部门", null)));
+        when(second.unionId()).thenReturn("user-2");
+        when(second.name()).thenReturn("李慧");
+        when(second.email()).thenReturn("other@example.com");
+        when(second.employeeNo()).thenReturn("AG00800");
+
+        AssetPartyResolver resolver = new AssetPartyResolver(provider, selectableProvider, policy);
+        ObjectNode source = mapper.createObjectNode()
+            .put("employeeName", "李慧").put("employeeCode", "AG00799")
+            .put("email", "lihui@accesscorporate.com.cn").put("departmentName", "旧部门");
+        List<JsonNode> enriched = resolver.enrichOwnerEmails(List.of(mapper.createObjectNode()
+            .put("id", "A-1").put("owner", "李慧")
+            .set("legacySourcePayload", source)), "Bearer session-token");
+
+        assertThat(enriched.get(0).path("email").asText()).isEqualTo("lihui@accesscorporate.com.cn");
+        assertThat(enriched.get(0).path("employeeCode").asText()).isEqualTo("AG00799");
+        assertThat(enriched.get(0).path("department").asText()).isEqualTo("AMS部门");
+        assertThat(enriched.get(0).path("departmentUnionId").asText()).isEqualTo("department-1");
+        assertThat(enriched.get(0).path("ownerSubject").asText()).isEqualTo("user-1");
     }
 }

@@ -42,8 +42,9 @@ public class AssetController {
         long disposedCount = identity
             .map(value -> value.manager() ? service.disposedCount() : 0L)
             .orElseGet(service::disposedCount);
+        List<JsonNode> items = identity.map(service::listFor).orElseGet(service::list);
         return Map.of(
-            "items", identity.map(service::listFor).orElseGet(service::list),
+            "items", partyResolver.enrichOwnerEmails(items, request.getHeader(HttpHeaders.AUTHORIZATION)),
             "disposedCount", disposedCount);
     }
 
