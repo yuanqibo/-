@@ -117,7 +117,7 @@ public class LegacyAssetSyncRepository {
     private void ensureHistoricalInferredColumn() {
         Integer columnCount = jdbc.queryForObject(
             "SELECT COUNT(*) FROM information_schema.columns "
-                + "WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?",
+                + "WHERE UPPER(table_name) = UPPER(?) AND UPPER(column_name) = UPPER(?)",
             Integer.class,
             "legacy_asset_sync_run_item",
             "historical_inferred"
