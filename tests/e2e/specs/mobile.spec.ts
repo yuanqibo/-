@@ -49,6 +49,90 @@ test.describe('移动资产工作台', () => {
     await expect(requestPage.locator('.mobile-self-service-form')).toBeVisible()
   })
 
+  test('退还和交接沿用全页表单，并各自限制本人可操作资产', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await installApiMocks(page, {
+      assets: [
+        {
+          id: 'MOB-RETURN-MINE', name: '本人领用笔记本', status: '领用', category: 'IT设备', type: '设备',
+          owner: '测试管理员', ownerSubject: 'E2E001', department: '研发部', company: '示例公司', location: '杭州仓库', custodian: '管理员',
+          model: 'M-1', brand: '测试品牌', sn: 'MOB-SN-RETURN-MINE', assetTag: '', supplier: '测试供应商',
+          price: 5000, purchaseDate: '2026-07-01', warrantyDate: '', note: '', lifecycle: []
+        },
+        {
+          id: 'MOB-RETURN-OTHER', name: '他人领用笔记本', status: '领用', category: 'IT设备', type: '设备',
+          owner: '其他员工', ownerSubject: 'E2E002', department: '研发部', company: '示例公司', location: '杭州仓库', custodian: '管理员',
+          model: 'M-2', brand: '测试品牌', sn: 'MOB-SN-RETURN-OTHER', assetTag: '', supplier: '测试供应商',
+          price: 5000, purchaseDate: '2026-07-01', warrantyDate: '', note: '', lifecycle: []
+        },
+        {
+          id: 'MOB-HANDOVER-MINE', name: '本人借用显示器', status: '借用中', category: 'IT设备', type: '设备',
+          owner: '测试管理员', ownerSubject: 'E2E001', department: '研发部', company: '示例公司', location: '杭州仓库', custodian: '管理员',
+          model: 'M-3', brand: '测试品牌', sn: 'MOB-SN-HANDOVER-MINE', assetTag: '', supplier: '测试供应商',
+          price: 5000, purchaseDate: '2026-07-01', warrantyDate: '', note: '', lifecycle: []
+        }
+      ]
+    })
+
+    await page.goto('/')
+    await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '我的', exact: true }).click()
+    await page.getByRole('button', { name: '切换至员工端', exact: true }).click()
+    await page.getByRole('navigation', { name: '移动端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
+
+    await page.getByRole('button', { name: '资产退还', exact: true }).click()
+    const returnPage = page.locator('.mobile-self-service-page')
+    await expect(returnPage).toBeVisible()
+    await expect(returnPage.locator('.el-dialog')).toHaveCount(0)
+    await expect(returnPage.locator('.mobile-self-service-row-static').filter({ hasText: '退库人' })).toContainText('测试管理员')
+    await returnPage.getByRole('button', { name: '添加资产', exact: true }).click()
+    await expect(returnPage.getByText('资产编码：MOB-RETURN-MINE', { exact: true })).toBeVisible()
+    await expect(returnPage.getByText('资产编码：MOB-RETURN-OTHER', { exact: true })).toHaveCount(0)
+    await returnPage.getByRole('button', { name: '确定', exact: true }).click()
+    await expect(returnPage.locator('.mobile-self-service-form')).toBeVisible()
+
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '资产交接', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '资产交接', exact: true }).click()
+    const handoverPage = page.locator('.mobile-self-service-page')
+    await expect(handoverPage).toBeVisible()
+    await handoverPage.getByRole('button', { name: /接收人/ }).click()
+    const receiverPicker = page.getByRole('dialog', { name: '选择接收人' })
+    await receiverPicker.getByPlaceholder('搜索姓名、工号或邮箱').fill('员工2')
+    await receiverPicker.getByRole('button', { name: /员工2/ }).click()
+    await expect(handoverPage.getByText('员工2', { exact: true })).toBeVisible()
+    await expect(handoverPage.locator('.mobile-self-service-row-static').filter({ hasText: '接收公司' })).toContainText('示例公司')
+    await expect(handoverPage.locator('.mobile-self-service-row-static').filter({ hasText: '接收部门' })).toContainText('综合部')
+    await handoverPage.getByRole('button', { name: '添加资产', exact: true }).click()
+    await expect(handoverPage.getByText('资产编码：MOB-RETURN-MINE', { exact: true })).toBeVisible()
+    await expect(handoverPage.getByText('资产编码：MOB-HANDOVER-MINE', { exact: true })).toBeVisible()
+    await expect(handoverPage.getByText('资产编码：MOB-RETURN-OTHER', { exact: true })).toHaveCount(0)
+  })
+
+  test('没有本人借用资产时，借用归还不提供资产选择', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await installApiMocks(page, {
+      assets: [{
+        id: 'MOB-BORROW-OTHER', name: '他人借用设备', status: '借用中', category: 'IT设备', type: '设备',
+        owner: '其他员工', ownerSubject: 'E2E002', department: '研发部', company: '示例公司', location: '杭州仓库', custodian: '管理员',
+        model: 'M-1', brand: '测试品牌', sn: 'MOB-SN-BORROW-OTHER', assetTag: '', supplier: '测试供应商',
+        price: 5000, purchaseDate: '2026-07-01', warrantyDate: '', note: '', lifecycle: []
+      }]
+    })
+
+    await page.goto('/')
+    await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '我的', exact: true }).click()
+    await page.getByRole('button', { name: '切换至员工端', exact: true }).click()
+    await page.getByRole('navigation', { name: '移动端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
+    await page.getByRole('button', { name: '借用归还', exact: true }).click()
+
+    const requestPage = page.locator('.mobile-self-service-page')
+    const addAsset = requestPage.getByRole('button', { name: '添加资产', exact: true })
+    await expect(requestPage).toBeVisible()
+    await expect(requestPage.locator('.el-dialog')).toHaveCount(0)
+    await expect(addAsset).toBeDisabled()
+    await expect(requestPage.locator('.mobile-self-service-row-static').filter({ hasText: '归还人' })).toContainText('测试管理员')
+  })
+
   test('手机入口进入已认证的管理工作台并保持内容可见', async ({ page, isMobile }) => {
     test.skip(!isMobile, '仅在移动端项目执行')
     await installApiMocks(page, {
