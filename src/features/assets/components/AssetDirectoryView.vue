@@ -189,12 +189,12 @@ const listColumns: Array<{ key: ListColumnKey; label: string; width: number }> =
   { key: 'name', label: '资产名称', width: 118 }, { key: 'category', label: '资产分类', width: 92 },
   { key: 'brand', label: '品牌', width: 82 }, { key: 'model', label: '型号', width: 112 },
   { key: 'sn', label: '设备序列号', width: 126 },
-  { key: 'phone', label: '手机号', width: 92 }, { key: 'email', label: '电子邮箱', width: 118 },
-  { key: 'date', label: '领用日期', width: 90 }, { key: 'location', label: '所在位置', width: 92 },
+  { key: 'phone', label: '手机号', width: 92 }, { key: 'location', label: '所在位置', width: 92 },
   { key: 'department', label: '使用部门', width: 120 },
   { key: 'price', label: '金额', width: 64 }, { key: 'purchase', label: '购置方式', width: 82 },
   { key: 'rent', label: '租金', width: 56 }, { key: 'supplier', label: '供应商', width: 104 },
-  { key: 'owner', label: '使用人', width: 78 }
+  { key: 'owner', label: '使用人', width: 78 }, { key: 'email', label: '电子邮箱', width: 118 },
+  { key: 'date', label: '领用日期', width: 90 }
 ]
 const listColumnKeys = listColumns.map((item) => item.key)
 const parseListSettings = (): { columns: ListColumnKey[]; density: TableDensity } => {
