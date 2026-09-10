@@ -1296,14 +1296,12 @@ const detailValue = (value: unknown): string => {
   const text = String(value ?? '').trim()
   return text && text !== '-' ? text : ''
 }
-const operationOperator = (record?: AssetOperationRecord): string =>
-  detailValue(record?.operator) || (record ? '未提供操作人' : 'AMS 未提供操作人')
 const operationContent = (item: AssetRecord, record: AssetOperationRecord | undefined,
                           action: string, description: unknown): string => {
   const base = detailValue(description)
   if (base) return base
   const name = detailValue(record?.assetName || item.name) || '该资产'
-  const operator = operationOperator(record)
+  const operator = detailValue(record?.operator || item.custodian) || '系统'
   const party = detailValue(record?.party || item.owner)
   if (action.includes('退库')) return `${operator} 办理 ${name} 退库`
   if (action.includes('归还')) return `${operator} 办理 ${name} 归还`
@@ -1333,7 +1331,7 @@ const detailOperationRows = (item: AssetRecord): DetailOperationRow[] => {
         used.add(candidate.id)
         return {
           time: operationTimestampForLifecycle(candidate, action),
-          operator: operationOperator(candidate),
+          operator: detailValue(candidate.operator) || detailValue(item.custodian) || '-',
           channel: detailValue(candidate.sourceType) || '网页',
           action,
           content: operationContent(item, candidate, action, description),
@@ -1345,8 +1343,8 @@ const detailOperationRows = (item: AssetRecord): DetailOperationRow[] => {
     }
     return {
       time: formatHistoricalOperationTime(time),
-      operator: operationOperator(),
-      channel: 'AMS 同步',
+      operator: detailValue(item.custodian) || '-',
+      channel: '网页',
       action,
       content: operationContent(item, undefined, action, description),
       precise: !legacyDate && isReliableOperationTime(time),
@@ -1358,7 +1356,7 @@ const detailOperationRows = (item: AssetRecord): DetailOperationRow[] => {
     const action = operationActionLabel(record)
     rows.push({
       time: operationTimestampForLifecycle(record, action),
-      operator: operationOperator(record),
+      operator: detailValue(record.operator) || detailValue(item.custodian) || '-',
       channel: detailValue(record.sourceType) || '网页',
       action,
       content: operationContent(item, record, action, ''),
