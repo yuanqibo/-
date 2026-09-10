@@ -17764,7 +17764,9 @@ body:has(.mobile-self-service-page) {
 }
 
 .mobile-self-service-page .mobile-self-service-value {
-  font-size: 15px;
+  color: #4b5563;
+  font-size: 14px;
+  font-weight: 400;
 }
 
 .mobile-self-service-page .mobile-self-service-arrow {
