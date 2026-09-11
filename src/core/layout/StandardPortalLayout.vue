@@ -221,7 +221,7 @@ const syncActiveLayout = (): void => {
   document.body.classList.remove('auth-view', 'has-secondary-nav', 'self-service-view')
   document.body.classList.add('standard-vue-route')
   document.body.classList.toggle('employee-terminal-view', ready.value && isEmployeeTerminal.value)
-  document.title = '资产管理平台'
+  document.title = '资产管理'
   void restoreSubnavScroll()
 }
 

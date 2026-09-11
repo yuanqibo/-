@@ -31,7 +31,7 @@ const reload = (): void => window.location.reload()
     </KeepAlive>
     <main v-else-if="showBootstrapFeedback" class="portal-bootstrap" aria-busy="true" aria-live="polite">
       <div class="portal-bootstrap__indicator" aria-hidden="true" />
-      <p>{{ routeComponentReady ? '正在打开页面' : '正在连接资产管理平台' }}</p>
+      <p>{{ routeComponentReady ? '正在打开页面' : '正在连接资产管理' }}</p>
       <button type="button" @click="reload">重新加载</button>
     </main>
   </RouterView>
