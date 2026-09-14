@@ -53,7 +53,7 @@ public class FeishuH5SignatureService {
     public H5Config signForPage(String pageUrl) {
         requireConfigured();
         String url = allowedPageUrl(pageUrl);
-        long timestamp = Instant.now().getEpochSecond();
+        long timestamp = Instant.now().toEpochMilli();
         String nonceStr = nonce();
         String signature = sha1("jsapi_ticket=" + ticket() + "&noncestr=" + nonceStr
             + "&timestamp=" + timestamp + "&url=" + url);
@@ -66,12 +66,12 @@ public class FeishuH5SignatureService {
         synchronized (ticketLock) {
             cached = jsapiTicket;
             if (usable(cached)) return cached.value();
-            URI endpoint = URI.create(openApiBaseUrl() + "/open-apis/jssdk/ticket?app_id="
-                + java.net.URLEncoder.encode(text(properties.getAppId()), StandardCharsets.UTF_8));
+            URI endpoint = URI.create(openApiBaseUrl() + "/open-apis/jssdk/ticket/get");
             JsonNode response = send(HttpRequest.newBuilder(endpoint)
                 .timeout(requestTimeout())
                 .header("Authorization", "Bearer " + tenantAccessToken())
-                .GET()
+                .header("Content-Type", "application/json; charset=utf-8")
+                .POST(HttpRequest.BodyPublishers.noBody())
                 .build(), "jssdk ticket");
             JsonNode data = requireSuccess(response, "jssdk ticket");
             String value = requiredField(data, response, "ticket", "jssdk ticket");

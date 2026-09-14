@@ -28,6 +28,9 @@ class FeishuH5SignatureServiceTest {
     private final AtomicInteger ticketRequests = new AtomicInteger();
     private final AtomicReference<JsonNode> tenantTokenRequest = new AtomicReference<>();
     private final AtomicReference<String> ticketAuthorization = new AtomicReference<>();
+    private final AtomicReference<String> ticketMethod = new AtomicReference<>();
+    private final AtomicReference<String> ticketQuery = new AtomicReference<>();
+    private final AtomicReference<String> ticketContentType = new AtomicReference<>();
     private HttpServer server;
     private FeishuH5SignatureService service;
 
@@ -39,9 +42,12 @@ class FeishuH5SignatureServiceTest {
             tenantTokenRequest.set(readJson(exchange));
             respond(exchange, "{\"code\":0,\"tenant_access_token\":\"tenant-token\",\"expire\":7200}");
         });
-        server.createContext("/open-apis/jssdk/ticket", exchange -> {
+        server.createContext("/open-apis/jssdk/ticket/get", exchange -> {
             ticketRequests.incrementAndGet();
             ticketAuthorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            ticketMethod.set(exchange.getRequestMethod());
+            ticketQuery.set(exchange.getRequestURI().getRawQuery());
+            ticketContentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
             respond(exchange, "{\"code\":0,\"data\":{\"ticket\":\"jsapi-ticket\",\"expire_in\":7200}}");
         });
         server.start();
@@ -68,6 +74,7 @@ class FeishuH5SignatureServiceTest {
         FeishuH5SignatureService.H5Config second = service.signForPage(pageUrl);
 
         assertThat(first.appId()).isEqualTo("cli_asset_portal");
+        assertThat(first.timestamp()).isGreaterThan(1_000_000_000_000L);
         assertThat(first.jsApiList()).containsExactly("scanCode");
         assertThat(first.nonceStr()).isNotBlank();
         assertThat(first.signature()).isEqualTo(sha1("jsapi_ticket=jsapi-ticket&noncestr=" + first.nonceStr()
@@ -78,6 +85,9 @@ class FeishuH5SignatureServiceTest {
         assertThat(tenantTokenRequest.get().path("app_id").asText()).isEqualTo("cli_asset_portal");
         assertThat(tenantTokenRequest.get().path("app_secret").asText()).isEqualTo("server-only-secret");
         assertThat(ticketAuthorization).hasValue("Bearer tenant-token");
+        assertThat(ticketMethod).hasValue("POST");
+        assertThat(ticketQuery).hasValue(null);
+        assertThat(ticketContentType).hasValue("application/json; charset=utf-8");
     }
 
     @Test
