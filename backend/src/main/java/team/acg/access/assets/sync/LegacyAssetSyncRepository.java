@@ -112,6 +112,21 @@ public class LegacyAssetSyncRepository {
               locked_until TIMESTAMP(3) NOT NULL
             )
             """);
+        recoverInterruptedRuns();
+    }
+
+    /**
+     * A process stop can leave a run and its distributed lock behind. Mark the
+     * abandoned run explicitly so the UI does not report a permanent RUNNING
+     * state and allow the next scheduled run to acquire the lock normally.
+     */
+    private void recoverInterruptedRuns() {
+        Instant now = Instant.now();
+        jdbc.update("UPDATE legacy_asset_sync_run SET status = ?, failed_count = CASE WHEN failed_count = 0 THEN 1 ELSE failed_count END, "
+                + "error_message = ?, completed_at = ? WHERE sync_code = ? AND status = ?",
+            "FAILED", "同步因服务重启中断，未重复写入；下一次调度将继续", Timestamp.from(now), SYNC_CODE, "RUNNING");
+        jdbc.update("UPDATE legacy_asset_sync_lock SET locked_until = ? WHERE lock_id = ? AND locked_until > ?",
+            Timestamp.from(now.minusSeconds(1)), SYNC_CODE, Timestamp.from(now));
     }
 
     private void ensureHistoricalInferredColumn() {
