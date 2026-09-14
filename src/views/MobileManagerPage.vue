@@ -497,9 +497,10 @@ onBeforeUnmount(() => {
     </header>
 
     <section v-if="activeTab === 'home'" class="manager-mobile-home">
-      <section v-if="pendingApprovals.length && (can('asset:request:view') || canReview)" class="manager-mobile-home-approvals" aria-labelledby="manager-home-approvals">
-        <div class="manager-mobile-home-section-heading"><h2 id="manager-home-approvals">待处理审批</h2><button v-if="pendingApprovals.length > 2" type="button" @click="openWorkspacePanel('approvals')">查看全部</button></div>
-        <div class="manager-mobile-home-approval-list"><button v-for="item in pendingApprovals.slice(0, 2)" :key="item.id" type="button" @click="openWorkspacePanel('approvals')"><div><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.applicant || '未填写申请人' }} · {{ item.date || '-' }}</small><small>{{ item.id }} · {{ item.asset || '未关联资产' }}</small></div><span class="manager-mobile-status is-pending">{{ item.status || '待审批' }}</span></button></div>
+      <section class="manager-mobile-home-approvals" aria-labelledby="manager-home-approvals">
+        <div class="manager-mobile-home-section-heading"><h2 id="manager-home-approvals">待处理审批</h2><button type="button" @click="openWorkspacePanel('approvals')">查看全部</button></div>
+        <div v-if="pendingApprovals.length" class="manager-mobile-home-approval-list"><button v-for="item in pendingApprovals.slice(0, 2)" :key="item.id" type="button" @click="openWorkspacePanel('approvals')"><div><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.applicant || '未填写申请人' }} · {{ item.date || '-' }}</small><small>{{ item.id }} · {{ item.asset || '未关联资产' }}</small></div><span class="manager-mobile-status is-pending">{{ item.status || '待审批' }}</span></button></div>
+        <div v-if="!pendingApprovals.length" class="manager-mobile-home-approval-empty">暂无待处理审批</div>
       </section>
       <h2>我的数据</h2>
       <div class="manager-mobile-data-grid">
@@ -593,6 +594,7 @@ body:has(.manager-mobile-app) { overflow: auto; background: #f4f7fb; } body:has(
 .manager-mobile-home-approval-list > button > div { min-width: 0; display: grid; gap: 4px; }
 .manager-mobile-home-approval-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .manager-mobile-home-approval-list small { overflow: hidden; color: #8292a5; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.manager-mobile-home-approval-empty { min-height: 50px; border: 1px solid #e8eef4; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #8292a5; background: #fbfcfd; font-size: 13px; }
 .manager-mobile-data-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .manager-mobile-data-card { min-height: 88px; border: 1px solid #edf1f5; border-radius: 8px; padding: 10px 5px; display: grid; align-content: center; justify-items: center; gap: 9px; color: #97a1ad; background: #f8fbfd; font: inherit; text-align: center; }
 .manager-mobile-data-card:not(:disabled) { cursor: pointer; }

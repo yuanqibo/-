@@ -260,6 +260,8 @@ describe('MobilePage ECP session gate', () => {
     mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
 
     const wrapper = mountPage()
+    expect(wrapper.find('.manager-mobile-home-approvals').exists()).toBe(true)
+    expect(wrapper.find('.manager-mobile-home-approval-empty').text()).toBe('暂无待处理审批')
     await wrapper.find('nav[aria-label="管理端导航"] button:nth-child(4)').trigger('click')
     await wrapper.findAll('button').find((button) => button.text().includes('切换至员工端'))?.trigger('click')
     await wrapper.find('nav[aria-label="移动端导航"] button:nth-child(4)').trigger('click')
