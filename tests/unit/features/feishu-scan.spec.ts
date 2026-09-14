@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FeishuScanUnavailableError, scanWithFeishu } from '../../../src/features/assets/composables/feishuScan'
+import { FeishuScanCancelledError, FeishuScanUnavailableError, scanWithFeishu } from '../../../src/features/assets/composables/feishuScan'
 
 describe('Feishu native scan', () => {
   it('uses the Feishu tt.scanCode API and returns its result', async () => {
@@ -27,5 +27,12 @@ describe('Feishu native scan', () => {
     Object.defineProperty(window, 'tt', { configurable: true, value: undefined })
     Object.defineProperty(window, 'h5sdk', { configurable: true, value: undefined })
     await expect(scanWithFeishu()).rejects.toBeInstanceOf(FeishuScanUnavailableError)
+  })
+
+  it('normalizes a cancelled native scan as a cancellation error', async () => {
+    const scanCode = vi.fn(({ fail }: { fail: (value: { errMsg: string }) => void }) => fail({ errMsg: 'scanCode:fail cancel' }))
+    Object.defineProperty(window, 'tt', { configurable: true, value: { scanCode } })
+
+    await expect(scanWithFeishu()).rejects.toBeInstanceOf(FeishuScanCancelledError)
   })
 })

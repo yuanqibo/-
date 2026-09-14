@@ -23,6 +23,7 @@ vi.mock('../../../src/features/approvals/components/AssetRequestDialog.vue', () 
 vi.mock('../../../src/features/assets/composables/assetScan', () => ({ extractScannedAssetCode: (value: unknown) => String(value || '').trim() }))
 vi.mock('../../../src/features/assets/composables/feishuScan', () => ({
   FeishuScanUnavailableError: class FeishuScanUnavailableError extends Error {},
+  isFeishuScanCancelled: (error: unknown) => error instanceof Error && /cancel|取消/i.test(error.message),
   scanWithFeishu: mocks.scanWithFeishu
 }))
 vi.mock('element-plus', () => ({ ElMessage: { error: vi.fn(), info: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
@@ -142,6 +143,45 @@ describe('MobilePage ECP session gate', () => {
     expect(mocks.scanWithFeishu).toHaveBeenCalledTimes(1)
     expect(wrapper.find('.mobile-scan-sheet').exists()).toBe(false)
     expect(wrapper.find('[aria-label="查找资产"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the ECP-authorized scanned asset in the list instead of opening an asset detail sheet', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.scanWithFeishu.mockResolvedValueOnce('AST-SCANNED')
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([
+        {
+          id: 'AST-OWNED', assetCode: 'AST-OWNED', name: '我的资产', status: '领用', owner: '张三', ownerSubject: 'user-1',
+          category: '电脑', brand: '', model: '', location: '', sn: '', assetTag: ''
+        },
+        {
+          id: 'AST-SCANNED', assetCode: 'AST-SCANNED', name: '扫码命中的资产', status: '领用', owner: '同事', ownerSubject: 'user-2',
+          category: '电脑', brand: '', model: '', location: '', sn: '', assetTag: ''
+        }
+      ]),
+      loadAssets
+    })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.vm.$nextTick()
+    await wrapper.findAll('button').find((button) => button.text().trim().startsWith('我的资产'))?.trigger('click')
+    await wrapper.find('.mobile-assets-scan').trigger('click')
+    await Promise.resolve()
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('.mobile-asset-card-detail').text()).toContain('扫码命中的资产')
+    expect(wrapper.find('.mobile-asset-list').text()).not.toContain('我的资产')
+    expect(wrapper.find('.mobile-detail-sheet').exists()).toBe(false)
+    expect(wrapper.find('.mobile-assets-count').text()).toContain('共 1 项资产')
     wrapper.unmount()
   })
 

@@ -5,6 +5,13 @@ export class FeishuScanUnavailableError extends Error {
   }
 }
 
+export class FeishuScanCancelledError extends Error {
+  constructor() {
+    super('扫码已取消')
+    this.name = 'FeishuScanCancelledError'
+  }
+}
+
 type ScanResponse = { result?: unknown; code?: unknown; content?: unknown }
 type ScanOptions = {
   scanType: string[]
@@ -19,6 +26,19 @@ type FeishuWindow = Window & {
 
 const responseValue = (response: ScanResponse): string => String(response.result ?? response.code ?? response.content ?? '').trim()
 
+const errorValue = (error: unknown): string => {
+  if (error instanceof Error) return error.message
+  if (error && typeof error === 'object') {
+    const value = error as Record<string, unknown>
+    return [value.errMsg, value.message, value.msg, value.code].map((item) => String(item ?? '')).join(' ')
+  }
+  return String(error ?? '')
+}
+
+export const isFeishuScanCancelled = (error: unknown): boolean =>
+  error instanceof FeishuScanCancelledError
+  || /\bcancel(?:led)?\b|\babort(?:ed)?\b|取消|(?:scan|扫码).*(?:close|closed)|(?:close|closed).*(?:scan|扫码)/i.test(errorValue(error))
+
 const invokeScan = (api: FeishuScanApi): Promise<string> => new Promise((resolve, reject) => {
   let settled = false
   const success = (response: ScanResponse): void => {
@@ -29,7 +49,7 @@ const invokeScan = (api: FeishuScanApi): Promise<string> => new Promise((resolve
   const fail = (error: unknown): void => {
     if (settled) return
     settled = true
-    reject(error instanceof Error ? error : new Error('飞书扫码未完成'))
+    reject(isFeishuScanCancelled(error) ? new FeishuScanCancelledError() : error instanceof Error ? error : new Error('飞书扫码未完成'))
   }
   try {
     const result = api.scanCode({ scanType: ['qrCode', 'barCode'], success, fail })

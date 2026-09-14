@@ -8,7 +8,7 @@ import { useApprovals } from '../features/approvals/composables/useApprovals'
 import AssetRequestDialog from '../features/approvals/components/AssetRequestDialog.vue'
 import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetRecord } from '../features/assets/types/assets'
 import { extractScannedAssetCode } from '../features/assets/composables/assetScan'
-import { FeishuScanUnavailableError, scanWithFeishu } from '../features/assets/composables/feishuScan'
+import { FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
 
 type MobileTab = 'home' | 'workspace' | 'messages' | 'profile'
 type AssetStatusFilter = 'all' | 'repairing' | 'returning' | 'handover' | 'borrowReturning'
@@ -17,6 +17,7 @@ type MobileHistoryState = {
   activeTab: MobileTab
   assetPageOpen: boolean
   assetQuery: string
+  scannedAssetCode: string
   assetStatusFilter: AssetStatusFilter
   detailId: string
   requestOpen: boolean
@@ -32,6 +33,7 @@ const emit = defineEmits<{ (event: 'switch-to-manager'): void }>()
 const activeTab = ref<MobileTab>('home')
 const assetPageOpen = ref(false)
 const assetQuery = ref('')
+const scannedAssetCode = ref('')
 const assetStatusFilter = ref<AssetStatusFilter>('all')
 const scanBusy = ref(false)
 const detail = ref<AssetRecord | null>(null)
@@ -63,6 +65,10 @@ const isMine = (asset: AssetRecord): boolean => {
   return !ownerSubject && normalize(asset.owner) === normalize(user.value?.name)
 }
 const myAssets = computed(() => assets.value.filter(isMine))
+const scannedAsset = computed(() => {
+  const value = scannedAssetCode.value
+  return value ? assets.value.find((asset) => matchesAsset(asset, value)) || null : null
+})
 const canSwitchToManager = computed(() => Boolean(user.value?.managerRoleCode))
 const myRequests = computed(() => approvalRows.value.filter((item) => {
   const applicantSubject = normalize(item.applicantSubject)
@@ -81,7 +87,12 @@ const statusMatches = (asset: AssetRecord, filter: AssetStatusFilter): boolean =
   return ['归还中', '借用归还中', '归还审批中'].includes(status)
 }
 const statusCount = (filter: AssetStatusFilter): number => myAssets.value.filter((asset) => statusMatches(asset, filter)).length
-const visibleAssets = computed(() => filteredAssets.value.filter((asset) => isMine(asset) && statusMatches(asset, assetStatusFilter.value)))
+const visibleAssets = computed(() => {
+  // A successful scan is a one-item lookup within the ECP-authorized asset catalog.
+  // Manual search keeps the existing "我的资产" scope.
+  if (scannedAsset.value) return [scannedAsset.value]
+  return filteredAssets.value.filter((asset) => isMine(asset) && statusMatches(asset, assetStatusFilter.value))
+})
 const assetStatusTabs: Array<{ key: AssetStatusFilter; label: string }> = [
   { key: 'all', label: '全部' },
   { key: 'repairing', label: '报修中' },
@@ -95,6 +106,7 @@ const mobileHistoryState = (): MobileHistoryState => ({
   activeTab: activeTab.value,
   assetPageOpen: assetPageOpen.value,
   assetQuery: assetQuery.value,
+  scannedAssetCode: scannedAssetCode.value,
   assetStatusFilter: assetStatusFilter.value,
   detailId: detail.value?.id || '',
   requestOpen: requestOpen.value,
@@ -123,6 +135,7 @@ const restoreMobileHistory = async (state: MobileHistoryState): Promise<void> =>
   activeTab.value = state.activeTab
   assetPageOpen.value = state.assetPageOpen
   assetQuery.value = state.assetQuery
+  scannedAssetCode.value = state.scannedAssetCode || ''
   assetStatusFilter.value = state.assetStatusFilter
   detail.value = state.detailId ? assets.value.find((asset) => asset.id === state.detailId) || null : null
   requestOpen.value = state.requestOpen
@@ -179,21 +192,26 @@ const openScanner = async (): Promise<void> => {
     const value = await scanWithFeishu()
     if (value) {
       assetQuery.value = value
-      const asset = myAssets.value.find((item) => matchesAsset(item, value))
-      if (asset) openDetail(asset)
-      else ElMessage.warning('未找到匹配的资产，请检查编码')
+      scannedAssetCode.value = value
+      assetStatusFilter.value = 'all'
+      if (!assets.value.some((item) => matchesAsset(item, value))) ElMessage.warning('未找到匹配的资产，请检查编码')
     } else {
       ElMessage.info('飞书没有返回扫码内容')
     }
   } catch (error) {
     if (error instanceof FeishuScanUnavailableError) {
       ElMessage.warning('请在飞书客户端中使用扫一扫')
+    } else if (isFeishuScanCancelled(error)) {
+      return
     } else {
-      ElMessage.info('扫码已取消')
+      ElMessage.warning('扫码失败，请重试')
     }
   } finally {
     scanBusy.value = false
   }
+}
+const clearScanResult = (): void => {
+  scannedAssetCode.value = ''
 }
 const showAssets = (filter: AssetStatusFilter = 'all'): void => {
   navigateMobile(() => {
@@ -216,7 +234,7 @@ const statusClass = (status: string): string => {
   return 'is-other'
 }
 watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true })
-watch([activeTab, assetPageOpen, assetQuery, assetStatusFilter, detail, requestOpen, requestAssetPickerOpen, requestType, requestAssetId], () => {
+watch([activeTab, assetPageOpen, assetQuery, scannedAssetCode, assetStatusFilter, detail, requestOpen, requestAssetPickerOpen, requestType, requestAssetId], () => {
   if (!restoringHistory.value) replaceMobileHistory()
 })
 onMounted(() => {
@@ -245,7 +263,7 @@ onBeforeUnmount(() => {
     </header>
 
     <section v-if="assetPageOpen" class="mobile-assets-page">
-      <div class="mobile-assets-toolbar"><label class="mobile-assets-search"><el-icon><Search /></el-icon><input v-model="assetQuery" type="text" inputmode="search" autocomplete="off" placeholder="请输入关键字搜索"></label><button type="button" class="mobile-assets-scan" aria-label="飞书扫码查资产" :disabled="scanBusy" @click="openScanner"><el-icon><FullScreen /></el-icon></button></div>
+      <div class="mobile-assets-toolbar"><label class="mobile-assets-search"><el-icon><Search /></el-icon><input v-model="assetQuery" type="text" inputmode="search" autocomplete="off" placeholder="请输入关键字搜索" @input="clearScanResult"></label><button type="button" class="mobile-assets-scan" aria-label="飞书扫码查资产" :disabled="scanBusy" @click="openScanner"><el-icon><FullScreen /></el-icon></button></div>
       <div class="mobile-status-tabs" role="tablist" aria-label="资产状态筛选"><button v-for="tab in assetStatusTabs" :key="tab.key" type="button" role="tab" :aria-selected="assetStatusFilter === tab.key" :class="{ active: assetStatusFilter === tab.key }" @click="assetStatusFilter = tab.key">{{ tab.label }}</button></div>
       <div class="mobile-assets-count">共 {{ visibleAssets.length }} 项资产</div>
       <div v-if="visibleAssets.length" class="mobile-asset-list mobile-asset-list-wide"><button v-for="asset in visibleAssets" :key="asset.id" class="mobile-asset-card mobile-asset-card-detail" type="button" @click="openDetail(asset)"><div class="mobile-asset-code-row"><span>资产编码：{{ displayAssetCode(asset) }}</span><em class="mobile-status" :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></div><div class="mobile-asset-detail-body"><span class="mobile-asset-image"><img v-if="asset.image" :src="asset.image" alt=""><el-icon v-else><Box /></el-icon></span><span class="mobile-asset-copy"><strong>{{ asset.name || '未命名资产' }}</strong><small>领用时间：{{ asset.receiveDate || asset.borrowDate || asset.purchaseDate || '-' }}</small><small>品牌-型号：{{ [asset.brand, asset.model].filter(Boolean).join(' ') || '-' }}</small><small>管理员：{{ asset.custodian || '-' }}</small></span></div></button></div>
