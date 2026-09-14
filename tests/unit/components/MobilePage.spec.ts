@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   usePortalSession: vi.fn(),
@@ -37,6 +37,10 @@ const mountPage = () => mount(MobilePage, {
 })
 
 describe('MobilePage ECP session gate', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+  })
+
   it('does not render or load business data before ECP authentication is ready', () => {
     const loadAssets = vi.fn()
     const loadApprovals = vi.fn()
@@ -266,6 +270,34 @@ describe('MobilePage ECP session gate', () => {
     await managerButton?.trigger('click')
     expect(wrapper.find('.manager-mobile-app').exists()).toBe(true)
     wrapper.unmount()
+  })
+
+  it('restores an administrator to the employee view after a mobile page remount', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '资产管理员', externalSubject: 'ecp:manager-scan-1', managerRoleCode: 'admin' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), disposedCount: ref(0), loadAssets })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const initial = mountPage()
+    await initial.find('nav[aria-label="管理端导航"] button:nth-child(4)').trigger('click')
+    await initial.findAll('button').find((button) => button.text().includes('切换至员工端'))?.trigger('click')
+    await initial.vm.$nextTick()
+
+    expect(initial.find('.mobile-app').exists()).toBe(true)
+    expect(window.sessionStorage.getItem('asset-portal:mobile-view:ecp:manager-scan-1')).toBe('employee')
+    initial.unmount()
+
+    const restored = mountPage()
+    await restored.vm.$nextTick()
+
+    expect(restored.find('.mobile-app').exists()).toBe(true)
+    expect(restored.find('.manager-mobile-app').exists()).toBe(false)
+    restored.unmount()
   })
 
   it('restores assets, details, and application dialogs one layer at a time', async () => {

@@ -5,12 +5,42 @@ import { usePortalSession } from '../core/auth/portal-session'
 import MobileEmployeePage from './MobileEmployeePage.vue'
 import MobileManagerPage from './MobileManagerPage.vue'
 
+type MobileView = 'employee' | 'manager'
+
 const { ready, user, errorMessage } = usePortalSession()
 const isManager = computed(() => Boolean(user.value?.managerRoleCode))
-const activeView = ref<'employee' | 'manager'>('employee')
+const activeView = ref<MobileView>('employee')
+const mobileViewStoragePrefix = 'asset-portal:mobile-view:'
+const restoredSession = ref('')
+const sessionIdentity = computed(() => String(user.value?.externalSubject || user.value?.account || '').trim())
 
-watch([ready, isManager], ([sessionReady, manager]) => {
-  if (sessionReady) activeView.value = manager ? 'manager' : 'employee'
+const storedView = (identity: string): MobileView | null => {
+  if (typeof window === 'undefined') return null
+  try {
+    const value = window.sessionStorage.getItem(`${mobileViewStoragePrefix}${identity}`)
+    return value === 'employee' || value === 'manager' ? value : null
+  } catch {
+    return null
+  }
+}
+
+const selectView = (view: MobileView): void => {
+  activeView.value = !isManager.value || view === 'employee' ? 'employee' : 'manager'
+  const identity = sessionIdentity.value
+  if (!isManager.value || !identity || typeof window === 'undefined') return
+  try {
+    window.sessionStorage.setItem(`${mobileViewStoragePrefix}${identity}`, activeView.value)
+  } catch {
+    // The current in-memory selection remains available when WebView storage is blocked.
+  }
+}
+
+watch([ready, sessionIdentity, isManager], ([sessionReady, identity, manager]) => {
+  if (!sessionReady || !identity) return
+  const sessionKey = `${identity}:${manager ? 'manager' : 'employee'}`
+  if (restoredSession.value === sessionKey) return
+  restoredSession.value = sessionKey
+  activeView.value = manager ? storedView(identity) || 'manager' : 'employee'
 }, { immediate: true })
 </script>
 
@@ -20,8 +50,8 @@ watch([ready, isManager], ([sessionReady, manager]) => {
     <strong>{{ errorMessage || '正在通过 ECP 统一认证' }}</strong>
     <span>{{ errorMessage ? '请返回桌面端重新登录' : '认证完成后将进入移动资产工作台' }}</span>
   </main>
-  <MobileManagerPage v-else-if="isManager && activeView === 'manager'" :user="user" @switch-to-employee="activeView = 'employee'" />
-  <MobileEmployeePage v-else @switch-to-manager="activeView = 'manager'" />
+  <MobileManagerPage v-else-if="isManager && activeView === 'manager'" :user="user" @switch-to-employee="selectView('employee')" />
+  <MobileEmployeePage v-else @switch-to-manager="selectView('manager')" />
 </template>
 
 <style>
