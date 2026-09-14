@@ -67,6 +67,10 @@ npm run test:backend
 ```text
 ECP_SDK_ENABLED=true
 ECP_APP_SECRET=...
+# Enable native Feishu mobile scanning. The app secret is server-only; never use VITE_ for it.
+FEISHU_H5_ENABLED=true
+FEISHU_H5_APP_ID=cli_...
+FEISHU_H5_APP_SECRET=...
 APPROVAL_INTEGRATION_ENABLED=true
 APPROVAL_TEMPLATE_CODE=...
 PUBLIC_BASE_URL=https://assets.example.com
@@ -90,6 +94,8 @@ DATABASE_URL=jdbc:mysql://127.0.0.1:3306/asset_portal?useUnicode=true&characterE
 DATABASE_USER=asset_portal
 DATABASE_PASSWORD=...
 ```
+
+移动端在飞书内使用“扫码查资产”时，后端会为当前 `PUBLIC_BASE_URL` 页面生成 H5 JSSDK 签名，并仅授权 `scanCode`。飞书开放平台应用中必须将该生产域名登记为可信域名；`PUBLIC_BASE_URL` 必须与手机实际访问的协议、域名和端口一致。`FEISHU_H5_APP_SECRET` 只配置在服务器 `/opt/asset-portal/.env`，不能提交到 Git，也不能定义为 `VITE_*` 变量。
 
 `ASSET_PORTAL_SYSTEM_CONFIG_ENCRYPTION_KEY` 用于 Java 后端加密系统对接凭据，必须是 Base64 编码的 32 字节随机值。首次部署可用 `openssl rand -base64 32` 生成，后续必须保持不变并通过密钥管理系统注入，不能提交到 Git。
 

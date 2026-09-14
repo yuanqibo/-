@@ -1,3 +1,5 @@
+import { ApiError, apiRequest } from '../../../shared/api/http'
+
 export class FeishuScanUnavailableError extends Error {
   constructor() {
     super('当前不在飞书客户端内')
@@ -12,6 +14,13 @@ export class FeishuScanCancelledError extends Error {
   }
 }
 
+export class FeishuScanConfigurationError extends Error {
+  constructor() {
+    super('飞书扫码服务未配置完成')
+    this.name = 'FeishuScanConfigurationError'
+  }
+}
+
 type ScanResponse = { result?: unknown; code?: unknown; content?: unknown }
 type ScanOptions = {
   scanType: string[]
@@ -19,9 +28,20 @@ type ScanOptions = {
   fail: (error: unknown) => void
 }
 type FeishuScanApi = { scanCode: (options: ScanOptions) => unknown }
+type FeishuH5Config = {
+  appId: string
+  timestamp: number
+  nonceStr: string
+  signature: string
+  jsApiList: string[]
+}
+type FeishuH5Sdk = {
+  config?: (options: FeishuH5Config) => unknown
+  ready?: (callback: () => void) => unknown
+}
 type FeishuWindow = Window & {
   tt?: FeishuScanApi
-  h5sdk?: { ready?: (callback: () => void) => unknown }
+  h5sdk?: FeishuH5Sdk
 }
 
 const responseValue = (response: unknown): string => {
@@ -49,6 +69,31 @@ const isPromiseLike = (value: unknown): value is PromiseLike<unknown> => Boolean
   value && typeof value === 'object' && typeof (value as PromiseLike<unknown>).then === 'function'
 )
 
+const signingPageUrl = (): string => window.location.href.split('#', 1)[0]
+
+const loadH5Config = async (): Promise<FeishuH5Config> => {
+  try {
+    const url = new URLSearchParams({ url: signingPageUrl() })
+    return await apiRequest<FeishuH5Config>(`/api/integrations/feishu/h5-config?${url}`)
+  } catch (error) {
+    if (!(error instanceof ApiError) || ![401, 403].includes(error.status)) throw new FeishuScanConfigurationError()
+    throw error
+  }
+}
+
+const configureH5Sdk = async (sdk: FeishuH5Sdk): Promise<void> => {
+  if (!sdk.config) throw new FeishuScanUnavailableError()
+  const config = await loadH5Config()
+  try {
+    const result = sdk.config(config)
+    if (isPromiseLike(result)) {
+      await result
+    }
+  } catch {
+    throw new FeishuScanConfigurationError()
+  }
+}
+
 const invokeScan = (api: FeishuScanApi): Promise<string> => new Promise((resolve, reject) => {
   let settled = false
   const success = (response: unknown): void => {
@@ -73,8 +118,7 @@ const invokeScan = (api: FeishuScanApi): Promise<string> => new Promise((resolve
   }
 })
 
-export const scanWithFeishu = (): Promise<string> => {
-  const runtime = window as FeishuWindow
+const scanWhenReady = (runtime: FeishuWindow): Promise<string> => {
   const ready = runtime.h5sdk?.ready
   if (ready) {
     return new Promise((resolve, reject) => {
@@ -95,4 +139,10 @@ export const scanWithFeishu = (): Promise<string> => {
   }
   if (runtime.tt?.scanCode) return invokeScan(runtime.tt)
   return Promise.reject(new FeishuScanUnavailableError())
+}
+
+export const scanWithFeishu = async (): Promise<string> => {
+  const runtime = window as FeishuWindow
+  if (runtime.h5sdk?.config) await configureH5Sdk(runtime.h5sdk)
+  return scanWhenReady(runtime)
 }

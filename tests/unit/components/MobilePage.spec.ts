@@ -22,6 +22,7 @@ vi.mock('../../../src/features/approvals/components/AssetRequestDialog.vue', () 
 }))
 vi.mock('../../../src/features/assets/composables/assetScan', () => ({ extractScannedAssetCode: (value: unknown) => String(value || '').trim() }))
 vi.mock('../../../src/features/assets/composables/feishuScan', () => ({
+  FeishuScanConfigurationError: class FeishuScanConfigurationError extends Error {},
   FeishuScanUnavailableError: class FeishuScanUnavailableError extends Error {},
   isFeishuScanCancelled: (error: unknown) => error instanceof Error && /cancel|取消/i.test(error.message),
   scanWithFeishu: mocks.scanWithFeishu

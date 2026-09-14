@@ -8,7 +8,7 @@ import { useApprovals } from '../features/approvals/composables/useApprovals'
 import AssetRequestDialog from '../features/approvals/components/AssetRequestDialog.vue'
 import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetRecord } from '../features/assets/types/assets'
 import { extractScannedAssetCode } from '../features/assets/composables/assetScan'
-import { FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
+import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
 
 type MobileTab = 'home' | 'workspace' | 'messages' | 'profile'
 type AssetStatusFilter = 'all' | 'repairing' | 'returning' | 'handover' | 'borrowReturning'
@@ -201,6 +201,8 @@ const openScanner = async (): Promise<void> => {
   } catch (error) {
     if (error instanceof FeishuScanUnavailableError) {
       ElMessage.warning('请在飞书客户端中使用扫一扫')
+    } else if (error instanceof FeishuScanConfigurationError) {
+      ElMessage.warning('飞书扫码服务未配置完成，请联系管理员')
     } else if (isFeishuScanCancelled(error)) {
       return
     } else {

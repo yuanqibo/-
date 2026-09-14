@@ -12,7 +12,7 @@ import { displayAssetCode, type AssetRecord, type CatalogNode, type DirectoryPer
 import { fetchRequestOperators, type RequestOperator } from '../api/approvals.api'
 import { useApprovals } from '../composables/useApprovals'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
-import { FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../../assets/composables/feishuScan'
+import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../../assets/composables/feishuScan'
 
 type ReceiverSuggestion = DirectoryPerson & { value: string }
 type DeviceRequestItem = { name: string; specification: string; quantity: number }
@@ -486,6 +486,7 @@ const scanMobileAsset = async (): Promise<void> => {
     selectAssetFromSearch()
   } catch (error) {
     if (error instanceof FeishuScanUnavailableError) ElMessage.warning('请在飞书客户端中使用扫一扫')
+    else if (error instanceof FeishuScanConfigurationError) ElMessage.warning('飞书扫码服务未配置完成，请联系管理员')
     else if (!isFeishuScanCancelled(error)) ElMessage.warning('扫码失败，请重试')
   } finally {
     mobileScanBusy.value = false
