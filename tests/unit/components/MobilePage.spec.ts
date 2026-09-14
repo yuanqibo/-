@@ -39,6 +39,7 @@ const mountPage = () => mount(MobilePage, {
 describe('MobilePage ECP session gate', () => {
   beforeEach(() => {
     window.sessionStorage.clear()
+    mocks.scanWithFeishu.mockReset()
   })
 
   it('does not render or load business data before ECP authentication is ready', () => {
@@ -410,6 +411,45 @@ describe('MobilePage ECP session gate', () => {
     await employeeViewButton?.trigger('click')
     expect(wrapper.find('.mobile-app').exists()).toBe(true)
     expect(wrapper.findAll('button').some((button) => button.text().includes('管理端'))).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('uses one ledger search field and filters ECP-authorized assets after a manager scan', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.scanWithFeishu.mockResolvedValueOnce('LEGACY-001')
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '资产管理员', externalSubject: 'ecp:manager-scan-ledger', managerRoleCode: 'admin', permissionCodes: ['asset:item:view'] }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([
+        { id: 'asset-legacy-1', assetCode: 'LEGACY-001', name: '旧系统资产', status: '空闲', owner: '', category: '电脑', brand: '', model: '', location: '杭州', sn: '', assetTag: '' },
+        { id: 'asset-current-2', assetCode: 'CURRENT-002', name: '当前资产', status: '领用', owner: '同事', category: '电脑', brand: '', model: '', location: '上海', sn: '', assetTag: '' }
+      ]),
+      disposedCount: ref(0), loadAssets
+    })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.findAll('button').find((button) => button.text().trim() === '工作台')?.trigger('click')
+    await wrapper.findAll('button').find((button) => button.text().includes('资产台账'))?.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    const toolbar = wrapper.find('.manager-mobile-assets-toolbar')
+    expect(wrapper.find('.manager-mobile-header').exists()).toBe(false)
+    expect(toolbar.findAll('input[type="text"]')).toHaveLength(1)
+    expect(toolbar.find('[aria-label="飞书扫码查资产"]').exists()).toBe(true)
+
+    await toolbar.find('[aria-label="飞书扫码查资产"]').trigger('click')
+    await wrapper.vm.$nextTick()
+
+    expect(mocks.scanWithFeishu).toHaveBeenCalledTimes(1)
+    expect(toolbar.find('input').element.value).toBe('LEGACY-001')
+    expect(wrapper.find('.manager-mobile-asset-list').text()).toContain('旧系统资产')
+    expect(wrapper.find('.manager-mobile-asset-list').text()).not.toContain('当前资产')
     wrapper.unmount()
   })
 

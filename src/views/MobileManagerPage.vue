@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { Box, Check, Close, Connection, DataAnalysis, DocumentAdd, House, RefreshLeft, Search, Switch, Tickets, User } from '@element-plus/icons-vue'
+import { Box, Check, Close, Connection, DataAnalysis, DocumentAdd, FullScreen, House, RefreshLeft, Search, Switch, Tickets, User } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { PortalUser } from '../core/auth/portal-context'
 import { useAssets } from '../features/assets/composables/useAssets'
@@ -11,6 +11,8 @@ import type { ApprovalDecision, ApprovalRecord } from '../features/approvals/typ
 import { useDisposals } from '../features/disposals/composables/useDisposals'
 import type { DisposalRecord } from '../features/disposals/types/disposal'
 import { buildDashboardStatusRows } from '../features/dashboard/dashboard-status'
+import { extractScannedAssetCode } from '../features/assets/composables/assetScan'
+import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
 
 type ManagerTab = 'home' | 'workspace' | 'messages' | 'profile'
 type ManagerWorkspacePanel = 'menu' | 'assets' | 'inbound' | 'receive-return' | 'borrow-return' | 'handover' | 'stocktake' | 'disposals' | 'approvals'
@@ -37,6 +39,7 @@ const { items: disposals, load: loadDisposals, create: createDisposal, complete:
 const activeTab = ref<ManagerTab>('home')
 const workspacePanel = ref<ManagerWorkspacePanel>('menu')
 const query = ref('')
+const managerScanBusy = ref(false)
 const detail = ref<AssetRecord | null>(null)
 const decisionItem = ref<ApprovalRecord | null>(null)
 const decision = ref<ApprovalDecision>('approve')
@@ -74,6 +77,12 @@ const filteredAssets = computed(() => {
     asset.location, displayAssetOwner(asset), asset.sn, asset.assetTag
   ].some((field) => String(field || '').toLowerCase().includes(value)))
 })
+const matchesScannedAsset = (asset: AssetRecord, value: string): boolean => {
+  const code = extractScannedAssetCode(value).trim().toLowerCase()
+  if (!code) return false
+  return [asset.id, displayAssetCode(asset), asset.sn, asset.assetTag]
+    .some((field) => String(field || '').trim().toLowerCase() === code)
+}
 const pendingApprovals = computed(() => approvals.value.filter((item) => pendingStatuses.has(String(item.status || ''))))
 const locationOptions = computed(() => Array.from(new Set(assets.value.map((asset) => asset.location).filter(Boolean))).sort())
 const categoryOptions = computed(() => Array.from(new Set(assets.value.map((asset) => asset.category).filter(Boolean))).sort())
@@ -186,6 +195,26 @@ const openWorkspacePanel = (panel: Exclude<ManagerWorkspacePanel, 'menu'>): void
 }
 const openDetail = (asset: AssetRecord): void => {
   navigateManager(() => { detail.value = asset })
+}
+const scanAssetLedger = async (): Promise<void> => {
+  if (managerScanBusy.value) return
+  managerScanBusy.value = true
+  try {
+    const value = await scanWithFeishu()
+    const code = extractScannedAssetCode(value)
+    if (!code) {
+      ElMessage.info('飞书没有返回扫码内容')
+      return
+    }
+    query.value = code
+    if (!assets.value.some((asset) => matchesScannedAsset(asset, code))) ElMessage.warning('未找到匹配的资产，请检查编码')
+  } catch (error) {
+    if (error instanceof FeishuScanUnavailableError) ElMessage.warning('请在飞书客户端中使用扫一扫')
+    else if (error instanceof FeishuScanConfigurationError) ElMessage.warning('飞书扫码服务未配置完成，请联系管理员')
+    else if (!isFeishuScanCancelled(error)) ElMessage.warning('扫码失败，请重试')
+  } finally {
+    managerScanBusy.value = false
+  }
 }
 const statusClass = (status: string): string => {
   if (['空闲', '上架', '闲置'].includes(status)) return 'is-idle'
@@ -423,7 +452,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="manager-mobile-app">
-    <header v-if="activeTab === 'profile' || (activeTab === 'workspace' && workspacePanel !== 'menu')" class="manager-mobile-header">
+    <header v-if="activeTab === 'profile'" class="manager-mobile-header">
       <h1>{{ managerHeader }}</h1>
     </header>
 
@@ -448,7 +477,7 @@ onBeforeUnmount(() => {
         <section v-if="can('asset:request:view') || canReview" class="manager-mobile-workspace-section manager-mobile-workspace-section--spaced" aria-labelledby="manager-workspace-approvals"><h2 id="manager-workspace-approvals">业务处理</h2><div class="manager-mobile-workspace-grid"><button type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--amber" @click="openWorkspacePanel('approvals')"><span><el-icon><Tickets /></el-icon></span><strong>审批处理</strong><b v-if="pendingApprovals.length">{{ pendingApprovals.length > 9 ? '9+' : pendingApprovals.length }}</b></button></div></section>
       </template>
       <section v-else-if="workspacePanel === 'assets'" class="manager-mobile-content">
-        <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="query" type="search" inputmode="search" autocomplete="off" placeholder="资产编码、名称、使用人或位置"></label>
+        <div class="manager-mobile-assets-toolbar"><label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="query" type="text" inputmode="search" autocomplete="off" placeholder="资产编码、名称、使用人或位置"></label><button type="button" class="manager-mobile-asset-scan" aria-label="飞书扫码查资产" :disabled="managerScanBusy" @click="scanAssetLedger"><el-icon><FullScreen /></el-icon></button></div>
         <p class="manager-mobile-count">共 {{ filteredAssets.length }} 项资产</p>
         <div v-if="filteredAssets.length" class="manager-mobile-asset-list"><button v-for="asset in filteredAssets" :key="asset.id" type="button" @click="openDetail(asset)"><span><el-icon><Box /></el-icon></span><div><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.location || '未设置位置' }}</small><small>使用人：{{ displayAssetOwner(asset) || '未分配' }}</small></div><em :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></button></div>
         <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>未找到匹配资产</span></div>
@@ -504,6 +533,10 @@ body:has(.manager-mobile-app) { overflow: auto; background: #f4f7fb; } body:has(
 .manager-mobile-app { box-sizing: border-box; max-width: 560px; padding: 0 16px calc(82px + env(safe-area-inset-bottom)); overflow-x: hidden; background: #f5f7fa; }
 .manager-mobile-header { min-height: 64px; margin: 0 -16px 14px; padding: 14px 16px 10px; box-sizing: border-box; display: flex; align-items: center; background: #fff; border-bottom: 1px solid #edf0f4; }
 .manager-mobile-header h1 { margin: 0; color: #182b46; font-size: 20px; }
+.manager-mobile-assets-toolbar { display: flex; align-items: stretch; gap: 8px; }
+.manager-mobile-assets-toolbar .manager-mobile-search { min-width: 0; flex: 1; }
+.manager-mobile-asset-scan { width: 48px; flex: 0 0 48px; border: 1px solid #cddce8; border-radius: 8px; display: grid; place-items: center; color: #0d719d; background: #fff; font-size: 20px; }
+.manager-mobile-asset-scan:disabled { opacity: .6; }
 .manager-mobile-home { margin: 0 -16px; padding: 20px 16px 22px; background: #fff; }
 .manager-mobile-home h2 { margin: 0 0 14px; color: #1b2b42; font-size: 18px; }
 .manager-mobile-data-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
