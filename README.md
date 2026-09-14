@@ -76,8 +76,8 @@ ECP_SDK_PERMISSION_ENABLED=false
 ASSET_PORTAL_SYSTEM_CONFIG_ENCRYPTION_KEY=...
 LEGACY_ASSET_SYNC_ENABLED=true
 LEGACY_ASSET_SYNC_READ_ONLY=true
-# 当前部署关闭生命周期代理；AMS 仅作为资产同步来源
-LEGACY_ASSET_OPERATION_PROXY_ENABLED=false
+# 当前部署开启生命周期代理；领用/借用/归还/交接先由 AMS 执行
+LEGACY_ASSET_OPERATION_PROXY_ENABLED=true
 LEGACY_ASSET_SYNC_APP_ID=...
 LEGACY_ASSET_SYNC_APP_SECRET=...
 # 可选：使用老系统指定登录账号权限，避免超管数据范围
@@ -101,7 +101,7 @@ DATABASE_PASSWORD=...
 
 首次全量同步使用 `pageAsset` 分页返回的完整资产快照，完成所有页面后才校准本地资产集合；若分页结果包含重复或无效资产 ID，任务会失败且不会替换本地快照。后续每 30 分钟增量同步只处理 `queryAssetChange` 返回的变更资产，保持与 AMS 原有增量逻辑一致。AMS 的离职状态接口不支持按变更时间增量过滤，因此默认不在定时任务中重复复核当前全部离职资产；如需执行一次离职状态兜底复核，可临时设置 `LEGACY_ASSET_SYNC_OWNER_STATUS_REFRESH_ENABLED=true`，完成后恢复为 `false`。
 
-当前部署将 `LEGACY_ASSET_OPERATION_PROXY_ENABLED` 设置为 `false`：AMS 仅提供资产同步数据，资产同步继续执行，生命周期代理命令保持只读锁定。只有在确认 AMS 生命周期接口、权限和操作人映射均可用后，才可显式改为 `true`。
+当前部署将 `LEGACY_ASSET_OPERATION_PROXY_ENABLED` 设置为 `true`：AMS 继续提供资产同步数据，领用、借用、归还、交接命令先调用 AMS，再把 AMS 快照回写到新系统；审批、业务记录和操作履历仍由新系统保存。资产新增、编辑、导入和清单替换等目录写入仍保持只读锁定。
 
 `ECP_TENANT_ID` 是可选租户白名单；配置后 Java 会拒绝其他租户的有效令牌，不配置则按 ECP 会话本身解析用户与权限。`ECP_SDK_PERMISSION_SNAPSHOT_SIGNING_SECRET` 只在显式开启 `ECP_SDK_PERMISSION_ENABLED=true`、需要 SDK 签名快照权限切面时提供。默认生产模式使用 Java 后端基于 ECP session context 的 Bearer 权限守卫。
 
@@ -165,7 +165,7 @@ ECP_APP_SECRET='...' \
 ASSET_PORTAL_SYSTEM_CONFIG_ENCRYPTION_KEY='...' \
 LEGACY_ASSET_SYNC_ENABLED=true \
 LEGACY_ASSET_SYNC_READ_ONLY=true \
-LEGACY_ASSET_OPERATION_PROXY_ENABLED=false \
+LEGACY_ASSET_OPERATION_PROXY_ENABLED=true \
 LEGACY_ASSET_SYNC_APP_ID='...' \
 LEGACY_ASSET_SYNC_APP_SECRET='...' \
 LEGACY_ASSET_SYNC_USERNAME='' \
