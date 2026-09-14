@@ -18,11 +18,14 @@ type ManagerTab = 'home' | 'workspace' | 'messages' | 'profile'
 type ManagerWorkspacePanel = 'menu' | 'assets' | 'inbound' | 'receive-return' | 'borrow-return' | 'handover' | 'stocktake' | 'disposals' | 'approvals'
 type ManagerAssetOperation = 'receive' | 'return' | 'borrow' | 'borrow-return' | 'handover' | 'borrow-delay'
 type ManagerUser = Omit<PortalUser, 'permissionCodes'> & { permissionCodes: readonly string[] }
+type ManagerDashboardStat = { label: string; value: number; statuses: readonly string[] }
 type ManagerHistoryState = {
   mobileManagerPortal: true
   activeTab: ManagerTab
   workspacePanel: ManagerWorkspacePanel
   query: string
+  assetStatusFilter: string[]
+  assetStatusFilterLabel: string
   detailId: string
   decisionItemId: string
   decision: ApprovalDecision
@@ -39,6 +42,8 @@ const { items: disposals, load: loadDisposals, create: createDisposal, complete:
 const activeTab = ref<ManagerTab>('home')
 const workspacePanel = ref<ManagerWorkspacePanel>('menu')
 const query = ref('')
+const assetStatusFilter = ref<string[]>([])
+const assetStatusFilterLabel = ref('')
 const managerScanBusy = ref(false)
 const detail = ref<AssetRecord | null>(null)
 const decisionItem = ref<ApprovalRecord | null>(null)
@@ -71,11 +76,13 @@ const canReview = computed(() => can('asset:request:review'))
 const normalizedQuery = computed(() => query.value.trim().toLowerCase())
 const filteredAssets = computed(() => {
   const value = normalizedQuery.value
-  if (!value) return assets.value
-  return assets.value.filter((asset) => [
-    asset.id, displayAssetCode(asset), asset.name, asset.brand, asset.model, asset.category,
-    asset.location, displayAssetOwner(asset), asset.sn, asset.assetTag
-  ].some((field) => String(field || '').toLowerCase().includes(value)))
+  return assets.value.filter((asset) => {
+    if (assetStatusFilter.value.length && !assetStatusFilter.value.includes(String(asset.status || '').trim())) return false
+    return !value || [
+      asset.id, displayAssetCode(asset), asset.name, asset.brand, asset.model, asset.category,
+      asset.location, displayAssetOwner(asset), asset.sn, asset.assetTag
+    ].some((field) => String(field || '').toLowerCase().includes(value))
+  })
 })
 const matchesScannedAsset = (asset: AssetRecord, value: string): boolean => {
   const code = extractScannedAssetCode(value).trim().toLowerCase()
@@ -102,9 +109,13 @@ const operationAssets = computed(() => {
   ].some((field) => String(field || '').toLowerCase().includes(value))))
 })
 const availableDisposalAssets = computed(() => assets.value.filter((asset) => ['空闲', '闲置', '上架', '待验收'].includes(displayAssetStatus(asset).trim())))
-const dashboardStats = computed(() => [
-  { label: '资产总数', value: assets.value.length },
-  ...buildDashboardStatusRows(assets.value, disposedCount.value).map(({ label, count }) => ({ label, value: count }))
+const dashboardStats = computed<ManagerDashboardStat[]>(() => [
+  { label: '资产总数', value: assets.value.length, statuses: [] },
+  ...buildDashboardStatusRows(assets.value, disposedCount.value).map(({ label, count, status, groupedStatuses }) => ({
+    label,
+    value: count,
+    statuses: groupedStatuses || [status]
+  }))
 ])
 const managerHeader = computed(() => {
   if (activeTab.value === 'profile') return '我的'
@@ -119,6 +130,8 @@ const managerHistoryState = (): ManagerHistoryState => ({
   activeTab: activeTab.value,
   workspacePanel: workspacePanel.value,
   query: query.value,
+  assetStatusFilter: [...assetStatusFilter.value],
+  assetStatusFilterLabel: assetStatusFilterLabel.value,
   detailId: detail.value?.id || '',
   decisionItemId: decisionItem.value?.id || '',
   decision: decision.value,
@@ -147,6 +160,8 @@ const restoreManagerHistory = async (state: ManagerHistoryState): Promise<void> 
   activeTab.value = state.activeTab
   workspacePanel.value = state.workspacePanel
   query.value = state.query
+  assetStatusFilter.value = Array.isArray(state.assetStatusFilter) ? state.assetStatusFilter.filter((status): status is string => typeof status === 'string') : []
+  assetStatusFilterLabel.value = typeof state.assetStatusFilterLabel === 'string' ? state.assetStatusFilterLabel : ''
   detail.value = state.detailId ? assets.value.find((asset) => asset.id === state.detailId) || null : null
   decisionItem.value = state.decisionItemId ? approvals.value.find((item) => item.id === state.decisionItemId) || null : null
   decision.value = state.decision
@@ -186,12 +201,36 @@ const openWorkspacePanel = (panel: Exclude<ManagerWorkspacePanel, 'menu'>): void
     workspacePanel.value = panel
     operationAsset.value = null
     operationQuery.value = ''
+    if (panel === 'assets') {
+      query.value = ''
+      assetStatusFilter.value = []
+      assetStatusFilterLabel.value = ''
+    }
     if (panel === 'receive-return') operation.value = 'receive'
     if (panel === 'borrow-return') operation.value = 'borrow'
     if (panel === 'handover') operation.value = 'handover'
   })
   if (panel === 'stocktake' && typeof loadBusiness === 'function') void loadBusiness(true)
   if (panel === 'disposals') void loadDisposals(true).catch(() => undefined)
+}
+const openAssetLedgerForStatus = (item: ManagerDashboardStat): void => {
+  if (!can('asset:item:view')) {
+    ElMessage.warning('当前 ECP 账号没有资产台账查看权限')
+    return
+  }
+  navigateManager(() => {
+    activeTab.value = 'workspace'
+    workspacePanel.value = 'assets'
+    query.value = ''
+    assetStatusFilter.value = [...item.statuses]
+    assetStatusFilterLabel.value = item.label === '资产总数' ? '' : item.label
+    detail.value = null
+    operationAsset.value = null
+  })
+}
+const clearAssetStatusFilter = (): void => {
+  assetStatusFilter.value = []
+  assetStatusFilterLabel.value = ''
 }
 const openDetail = (asset: AssetRecord): void => {
   navigateManager(() => { detail.value = asset })
@@ -206,6 +245,7 @@ const scanAssetLedger = async (): Promise<void> => {
       ElMessage.info('飞书没有返回扫码内容')
       return
     }
+    clearAssetStatusFilter()
     query.value = code
     if (!assets.value.some((asset) => matchesScannedAsset(asset, code))) ElMessage.warning('未找到匹配的资产，请检查编码')
   } catch (error) {
@@ -436,7 +476,7 @@ const submitDecision = async (): Promise<void> => {
 }
 
 watch(() => props.user.account, () => { void loadManagerData() }, { immediate: true })
-watch([activeTab, workspacePanel, query, detail, decisionItem, decision, decisionReason, operation, operationAsset], () => {
+watch([activeTab, workspacePanel, query, assetStatusFilter, assetStatusFilterLabel, detail, decisionItem, decision, decisionReason, operation, operationAsset], () => {
   if (!restoringHistory.value) replaceManagerHistory()
 })
 onMounted(() => {
@@ -457,9 +497,13 @@ onBeforeUnmount(() => {
     </header>
 
     <section v-if="activeTab === 'home'" class="manager-mobile-home">
+      <section v-if="pendingApprovals.length && (can('asset:request:view') || canReview)" class="manager-mobile-home-approvals" aria-labelledby="manager-home-approvals">
+        <div class="manager-mobile-home-section-heading"><h2 id="manager-home-approvals">待处理审批</h2><button v-if="pendingApprovals.length > 2" type="button" @click="openWorkspacePanel('approvals')">查看全部</button></div>
+        <div class="manager-mobile-home-approval-list"><button v-for="item in pendingApprovals.slice(0, 2)" :key="item.id" type="button" @click="openWorkspacePanel('approvals')"><div><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.applicant || '未填写申请人' }} · {{ item.date || '-' }}</small><small>{{ item.id }} · {{ item.asset || '未关联资产' }}</small></div><span class="manager-mobile-status is-pending">{{ item.status || '待审批' }}</span></button></div>
+      </section>
       <h2>我的数据</h2>
       <div class="manager-mobile-data-grid">
-        <article v-for="item in dashboardStats" :key="item.label" class="manager-mobile-data-card"><span>{{ item.label }}</span><strong>{{ item.value }}</strong></article>
+        <button v-for="item in dashboardStats" :key="item.label" type="button" class="manager-mobile-data-card" :disabled="!can('asset:item:view')" @click="openAssetLedgerForStatus(item)"><span>{{ item.label }}</span><strong>{{ item.value }}</strong></button>
       </div>
     </section>
 
@@ -478,7 +522,7 @@ onBeforeUnmount(() => {
       </template>
       <section v-else-if="workspacePanel === 'assets'" class="manager-mobile-content">
         <div class="manager-mobile-assets-toolbar"><label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="query" type="text" inputmode="search" autocomplete="off" placeholder="资产编码、名称、使用人或位置"></label><button type="button" class="manager-mobile-asset-scan" aria-label="飞书扫码查资产" :disabled="managerScanBusy" @click="scanAssetLedger"><el-icon><FullScreen /></el-icon></button></div>
-        <p class="manager-mobile-count">共 {{ filteredAssets.length }} 项资产</p>
+        <p class="manager-mobile-count"><span>共 {{ filteredAssets.length }} 项{{ assetStatusFilterLabel }}资产</span><button v-if="assetStatusFilter.length" type="button" @click="clearAssetStatusFilter">清除筛选</button></p>
         <div v-if="filteredAssets.length" class="manager-mobile-asset-list"><button v-for="asset in filteredAssets" :key="asset.id" type="button" @click="openDetail(asset)"><span><el-icon><Box /></el-icon></span><div><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.location || '未设置位置' }}</small><small>使用人：{{ displayAssetOwner(asset) || '未分配' }}</small></div><em :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></button></div>
         <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>未找到匹配资产</span></div>
       </section>
@@ -535,15 +579,29 @@ body:has(.manager-mobile-app) { overflow: auto; background: #f4f7fb; } body:has(
 .manager-mobile-header h1 { margin: 0; color: #182b46; font-size: 20px; }
 .manager-mobile-assets-toolbar { display: flex; align-items: stretch; gap: 8px; }
 .manager-mobile-assets-toolbar .manager-mobile-search { min-width: 0; flex: 1; }
-.manager-mobile-asset-scan { width: 48px; flex: 0 0 48px; border: 1px solid #cddce8; border-radius: 8px; display: grid; place-items: center; color: #0d719d; background: #fff; font-size: 20px; }
+.manager-mobile-asset-scan { box-sizing: border-box; width: 48px; height: 48px; flex: 0 0 48px; margin: 0; border: 1px solid #cddce8; border-radius: 8px; padding: 0; display: flex; align-items: center; justify-content: center; color: #0d719d; background: #fff; font-size: 20px; line-height: 1; }
+.manager-mobile-asset-scan .el-icon { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; line-height: 1; }
 .manager-mobile-asset-scan:disabled { opacity: .6; }
 .manager-mobile-home { margin: 0 -16px; padding: 20px 16px 22px; background: #fff; }
 .manager-mobile-home h2 { margin: 0 0 14px; color: #1b2b42; font-size: 18px; }
+.manager-mobile-home-approvals { margin-bottom: 22px; display: grid; gap: 9px; }
+.manager-mobile-home-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.manager-mobile-home-section-heading h2 { margin-bottom: 0; }
+.manager-mobile-home-section-heading button { border: 0; padding: 4px 0; color: #2b8bd7; background: transparent; font: inherit; font-size: 13px; }
+.manager-mobile-home-approval-list { display: grid; gap: 8px; }
+.manager-mobile-home-approval-list > button { width: 100%; box-sizing: border-box; border: 1px solid #e1e8ef; border-radius: 8px; padding: 11px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; color: #263b54; background: #fff; font: inherit; text-align: left; }
+.manager-mobile-home-approval-list > button > div { min-width: 0; display: grid; gap: 4px; }
+.manager-mobile-home-approval-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.manager-mobile-home-approval-list small { overflow: hidden; color: #8292a5; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .manager-mobile-data-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.manager-mobile-data-card { min-height: 88px; border: 1px solid #edf1f5; border-radius: 8px; padding: 10px 5px; display: grid; align-content: center; justify-items: center; gap: 9px; color: #97a1ad; background: #f8fbfd; text-align: center; }
+.manager-mobile-data-card { min-height: 88px; border: 1px solid #edf1f5; border-radius: 8px; padding: 10px 5px; display: grid; align-content: center; justify-items: center; gap: 9px; color: #97a1ad; background: #f8fbfd; font: inherit; text-align: center; }
+.manager-mobile-data-card:not(:disabled) { cursor: pointer; }
+.manager-mobile-data-card:disabled { cursor: default; }
 .manager-mobile-data-card span { font-size: 12px; white-space: nowrap; }.manager-mobile-data-card strong { color: #182033; font-size: 22px; font-weight: 500; line-height: 1; }
 .manager-mobile-profile-page { display: grid; gap: 12px; padding-top: 14px; }.manager-mobile-profile-card, .manager-mobile-profile-switch { border: 1px solid #e3eaf2; border-radius: 9px; padding: 14px; display: flex; align-items: center; gap: 11px; color: #243b55; background: #fff; text-align: left; }.manager-mobile-profile-card > span { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #257ec1; background: #eaf5ff; font-size: 21px; }.manager-mobile-profile-card div { min-width: 0; display: grid; gap: 4px; }.manager-mobile-profile-card strong { font-size: 15px; }.manager-mobile-profile-card small { overflow: hidden; color: #8796a7; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }.manager-mobile-profile-switch { justify-content: flex-start; border: 0; width: 100%; font: inherit; }.manager-mobile-profile-switch .el-icon { color: #2584cf; font-size: 19px; }
 .manager-mobile-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); min-height: 60px; padding-top: 6px; border-top-color: #e7ebef; box-shadow: 0 -3px 12px rgba(35,63,92,.06); }.manager-mobile-nav button { font-size: 11px; }.manager-mobile-nav button.active { color: #2b8bd7; }.manager-mobile-nav .el-icon { font-size: 21px; }
 .manager-mobile-workspace { margin: 0 -16px; padding-top: 8px; background: #f1f3f6; }.manager-mobile-workspace-section { padding: 15px 16px 18px; background: #fff; }.manager-mobile-workspace-section h2 { margin: 0 0 14px; color: #1b2b42; font-size: 18px; }.manager-mobile-workspace-section--spaced { margin-top: 8px; }.manager-mobile-workspace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }.manager-mobile-workspace-action { min-height: 94px; position: relative; border: 1px solid #e8eef4; border-radius: 8px; padding: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 10px; color: #1c304a; background: #fff; text-align: left; }.manager-mobile-workspace-action > span { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 21px; }.manager-mobile-workspace-action strong { overflow-wrap: anywhere; font-size: 14px; font-weight: 500; }.manager-mobile-workspace-action b { position: absolute; top: 8px; right: 8px; min-width: 16px; border-radius: 8px; padding: 1px 4px; color: #fff; background: #e55757; font-size: 10px; text-align: center; }.manager-mobile-workspace-action--blue > span { background: #358ee6; }.manager-mobile-workspace-action--amber > span { background: #f3a933; }.manager-mobile-workspace-action--teal > span { background: #1d9b8c; }.manager-mobile-workspace-action--violet > span { background: #7664c5; }.manager-mobile-workspace-action--coral > span { background: #d87061; }.manager-mobile-workspace-action--sky > span { background: #5b9ed0; }.manager-mobile-workspace-action--slate > span { background: #68788c; }.manager-mobile-message-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-system-message { min-height: 58px; padding: 4px 0; display: flex; align-items: center; gap: 12px; color: #243b55; }.manager-mobile-system-message > span { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 8px; display: grid; place-items: center; color: #2584cf; background: #eaf5ff; font-size: 21px; }.manager-mobile-system-message div { min-width: 0; display: grid; gap: 4px; }.manager-mobile-system-message strong { font-size: 14px; }.manager-mobile-system-message p { margin: 0; color: #8190a1; font-size: 12px; line-height: 1.45; }
 .manager-mobile-workspace-form { display: grid; gap: 12px; }.manager-mobile-workspace-form label, .manager-mobile-operation-sheet label, .manager-mobile-stocktake-sheet label { display: grid; gap: 6px; margin: 0; color: #556a80; font-size: 13px; }.manager-mobile-workspace-form input, .manager-mobile-workspace-form select, .manager-mobile-workspace-form textarea, .manager-mobile-operation-sheet input, .manager-mobile-operation-sheet textarea, .manager-mobile-stocktake-sheet input { min-width: 0; box-sizing: border-box; width: 100%; border: 1px solid #d4e0ea; border-radius: 7px; padding: 10px; color: #24394f; background: #fff; font: inherit; }.manager-mobile-workspace-form textarea, .manager-mobile-operation-sheet textarea { resize: vertical; line-height: 1.5; }.manager-mobile-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }.manager-mobile-operation-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-operation-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; overflow-x: auto; border-bottom: 1px solid #e5ebf1; }.manager-mobile-operation-tabs button { min-height: 40px; border: 0; border-bottom: 2px solid transparent; color: #738396; background: transparent; white-space: nowrap; font-size: 13px; }.manager-mobile-operation-tabs button.active { border-bottom-color: #2b8bd7; color: #2374b2; font-weight: 600; }.manager-mobile-operation-list, .manager-mobile-stocktake-list, .manager-mobile-disposal-list { display: grid; gap: 9px; }.manager-mobile-operation-list > button, .manager-mobile-stocktake-list article, .manager-mobile-disposal-list article { width: 100%; box-sizing: border-box; border: 1px solid #e1e8ef; border-radius: 8px; padding: 12px; display: grid; color: #263b54; background: #fff; text-align: left; }.manager-mobile-operation-list > button { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }.manager-mobile-operation-list > button > span { width: 35px; height: 35px; border-radius: 8px; display: grid; place-items: center; color: #1674ac; background: #eaf5fb; }.manager-mobile-operation-list > button > div, .manager-mobile-stocktake-list article > div:first-child, .manager-mobile-disposal-list article > div:first-child { min-width: 0; display: grid; gap: 4px; }.manager-mobile-operation-list strong, .manager-mobile-stocktake-list strong, .manager-mobile-disposal-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }.manager-mobile-operation-list small, .manager-mobile-stocktake-list small, .manager-mobile-disposal-list small { overflow: hidden; color: #8190a1; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }.manager-mobile-operation-list em { border-radius: 5px; padding: 4px 7px; color: #2265ae; background: #eaf3ff; font-style: normal; font-size: 11px; white-space: nowrap; }.manager-mobile-inline-primary { min-height: 42px; border: 0; border-radius: 7px; color: #fff; background: #2b8bd7; font-size: 14px; }.manager-mobile-stocktake-list article, .manager-mobile-disposal-list article { grid-template-columns: minmax(0, 1fr) auto; gap: 9px; align-items: start; }.manager-mobile-stocktake-list article > span, .manager-mobile-disposal-list article > span { border-radius: 5px; padding: 4px 7px; color: #2869a8; background: #eaf3ff; font-size: 11px; white-space: nowrap; }.manager-mobile-stocktake-actions, .manager-mobile-disposal-actions { grid-column: 1 / -1; display: flex; gap: 9px; }.manager-mobile-stocktake-actions button, .manager-mobile-disposal-actions button { min-height: 34px; border: 1px solid #d3e1ed; border-radius: 6px; padding: 0 10px; color: #246ca8; background: #fff; font-size: 12px; }.manager-mobile-disposal-actions button:last-child, .manager-mobile-stocktake-actions button:last-child { color: #ad4d4d; border-color: #efc9c9; }.manager-mobile-disposals-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-disposals-page form { margin-bottom: 14px; }.manager-mobile-workspace-form fieldset { min-width: 0; margin: 0; border: 1px solid #dce6ef; border-radius: 8px; padding: 10px; }.manager-mobile-workspace-form legend { padding: 0 4px; color: #526b83; font-size: 12px; }.manager-mobile-disposal-asset { grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: 8px 0; border-bottom: 1px solid #eef2f5; }.manager-mobile-disposal-asset:last-of-type { border-bottom: 0; }.manager-mobile-disposal-asset input { width: auto; }.manager-mobile-disposal-asset span { min-width: 0; display: grid; gap: 3px; }.manager-mobile-disposal-asset strong { overflow: hidden; color: #31475f; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }.manager-mobile-disposal-asset small { color: #8493a3; font-size: 11px; }.manager-mobile-person-options { max-height: 150px; overflow: auto; border: 1px solid #dce6ef; border-radius: 7px; background: #fff; }.manager-mobile-person-options small { display: block; padding: 9px 10px; color: #7b8b9c; font-size: 12px; }.manager-mobile-person-options button { width: 100%; border: 0; border-bottom: 1px solid #edf1f5; padding: 9px 10px; display: grid; gap: 3px; color: #263b54; background: #fff; text-align: left; }.manager-mobile-person-options button:last-child { border-bottom: 0; }.manager-mobile-person-options strong { font-size: 13px; }.manager-mobile-person-options span { overflow: hidden; color: #8292a5; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }.manager-mobile-operation-sheet, .manager-mobile-stocktake-sheet { display: grid; gap: 12px; }.manager-mobile-operation-sheet header, .manager-mobile-stocktake-sheet header { margin-bottom: 0; }.manager-mobile-operation-sheet p, .manager-mobile-stocktake-sheet p { margin: 0; }.manager-mobile-operation-sheet .manager-mobile-operation-tabs { margin: 0 -2px; }.manager-mobile-operation-sheet .manager-mobile-operation-tabs button { min-height: 37px; }.manager-mobile-operation-sheet .manager-mobile-submit, .manager-mobile-stocktake-sheet .manager-mobile-submit { margin-top: 2px; }
+.manager-mobile-count { min-height: 20px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.manager-mobile-count button { border: 0; padding: 2px 0; color: #2b8bd7; background: transparent; font: inherit; font-size: 12px; white-space: nowrap; }
 </style>

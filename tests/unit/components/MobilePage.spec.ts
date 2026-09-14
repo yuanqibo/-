@@ -359,7 +359,7 @@ describe('MobilePage ECP session gate', () => {
       state: { loading: false },
       assets: ref([
         { id: 'AST-MINE', name: '管理员自己的资产', status: '领用', owner: '资产管理员', ownerSubject: 'manager-1', model: '', category: '电脑' },
-        { id: 'AST-OTHER', name: '其他同事的资产', status: '退库审批中', owner: '李四', ownerSubject: 'user-2', model: '', category: '电脑' }
+        { id: 'AST-OTHER', name: '其他同事的资产', status: '空闲', owner: '李四', ownerSubject: 'user-2', model: '', category: '电脑' }
       ]),
       disposedCount: ref(3),
       loadAssets
@@ -374,10 +374,21 @@ describe('MobilePage ECP session gate', () => {
     await wrapper.vm.$nextTick()
 
     expect(wrapper.find('.manager-mobile-home').text()).toContain('我的数据')
-    expect(wrapper.findAll('.manager-mobile-data-card')).toHaveLength(3)
+    expect(wrapper.find('.manager-mobile-home-approvals').exists()).toBe(true)
+    expect(wrapper.find('.manager-mobile-home').text().indexOf('待处理审批')).toBeLessThan(wrapper.find('.manager-mobile-home').text().indexOf('我的数据'))
+    expect(wrapper.find('.manager-mobile-home-approval-list').text()).toContain('REQ-MOBILE-001')
+    expect(wrapper.findAll('.manager-mobile-data-card')).toHaveLength(4)
     expect(wrapper.find('.manager-mobile-home').text()).toContain('资产总数')
     expect(wrapper.find('.manager-mobile-home').text()).toContain('领用')
     expect(wrapper.find('.manager-mobile-home').text()).toContain('已处置')
+    const receiveStat = wrapper.findAll('.manager-mobile-data-card').find((button) => button.text().includes('领用'))
+    expect(receiveStat?.element.tagName).toBe('BUTTON')
+    await receiveStat?.trigger('click')
+    expect(wrapper.find('.manager-mobile-count').text()).toContain('共 1 项领用资产')
+    expect(wrapper.find('.manager-mobile-asset-list').text()).toContain('管理员自己的资产')
+    expect(wrapper.find('.manager-mobile-asset-list').text()).not.toContain('其他同事的资产')
+    await wrapper.find('.manager-mobile-count button').trigger('click')
+    expect(wrapper.find('.manager-mobile-count').text()).toContain('共 2 项资产')
     const workspaceButton = wrapper.findAll('button').find((button) => button.text().trim() === '工作台')
     await workspaceButton?.trigger('click')
     expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(8)
