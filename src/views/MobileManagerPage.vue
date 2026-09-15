@@ -948,5 +948,6 @@ body:has(.manager-mobile-app) { overflow: auto; background: #f4f7fb; } body:has(
 .manager-mobile-borrow-return-status { color: #7461bf; background: #efedff; }
 .manager-mobile-handover-status { color: #a85e4f; background: #fff0ed; }
 .manager-mobile-returned-card footer, .manager-mobile-borrow-return-card footer, .manager-mobile-handover-card footer { grid-column: 1 / -1; padding-top: 8px; border-top: 1px solid #eef2f5; display: flex; justify-content: space-between; gap: 10px; color: #8190a1; font-size: 11px; }
-.manager-mobile-receive-create, .manager-mobile-borrow-create, .manager-mobile-return-create, .manager-mobile-borrow-return-create, .manager-mobile-handover-create { width: 100%; min-height: 42px; border: 1px solid #2b8bd7; border-radius: 8px; color: #176faf; background: #edf6ff; font: inherit; font-size: 14px; font-weight: 600; }
+.manager-mobile-receive-page, .manager-mobile-return-page, .manager-mobile-borrow-page, .manager-mobile-borrow-return-page, .manager-mobile-handover-page { padding-bottom: 58px; }
+.manager-mobile-receive-create, .manager-mobile-borrow-create, .manager-mobile-return-create, .manager-mobile-borrow-return-create, .manager-mobile-handover-create { width: min(528px, calc(100% - 32px)); min-height: 42px; position: fixed; z-index: 15; right: 50%; bottom: calc(72px + env(safe-area-inset-bottom)); transform: translateX(50%); border: 1px solid #2b8bd7; border-radius: 8px; color: #176faf; background: #edf6ff; font: inherit; font-size: 14px; font-weight: 600; }
 </style>
