@@ -15202,30 +15202,36 @@ body.is-resizing-column * {
   padding-top: 8px;
 }
 
-/* Keep the asset creation grid compact and consistent without changing edit forms. */
-.asset-create-dialog {
+/* Keep asset entry and editing grids compact, with a consistent field width. */
+.asset-create-dialog,
+.asset-edit-dialog {
   width: min(1120px, 94vw) !important;
 }
 
-.asset-create-dialog .asset-create-form {
+.asset-create-dialog .asset-create-form,
+.asset-edit-dialog .asset-edit-form {
   gap: 18px;
 }
 
-.asset-create-dialog .asset-form-section {
+.asset-create-dialog .asset-form-section,
+.asset-edit-dialog .asset-form-section {
   gap: 12px;
 }
 
-.asset-create-dialog .asset-form-section + .asset-form-section {
+.asset-create-dialog .asset-form-section + .asset-form-section,
+.asset-edit-dialog .asset-form-section + .asset-form-section {
   padding-top: 16px;
 }
 
-.asset-create-dialog .asset-form-grid {
+.asset-create-dialog .asset-form-grid,
+.asset-edit-dialog .asset-form-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 18px;
   row-gap: 12px;
 }
 
-.asset-create-dialog .asset-form-grid .field {
+.asset-create-dialog .asset-form-grid .field,
+.asset-edit-dialog .asset-form-grid .field {
   grid-template-columns: 108px minmax(0, 1fr);
   gap: 8px;
   min-height: 36px;
@@ -15233,11 +15239,13 @@ body.is-resizing-column * {
   align-items: center;
 }
 
-.asset-create-dialog .asset-form-grid .field.wide {
+.asset-create-dialog .asset-form-grid .field.wide,
+.asset-edit-dialog .asset-form-grid .field.wide {
   grid-column: auto;
 }
 
-.asset-create-dialog .asset-form-grid .el-form-item__label {
+.asset-create-dialog .asset-form-grid .el-form-item__label,
+.asset-edit-dialog .asset-form-grid .el-form-item__label {
   width: 108px;
   min-width: 108px;
   min-height: 36px;
@@ -15248,7 +15256,8 @@ body.is-resizing-column * {
   text-overflow: ellipsis;
 }
 
-.asset-create-dialog .asset-form-grid .el-form-item__content {
+.asset-create-dialog .asset-form-grid .el-form-item__content,
+.asset-edit-dialog .asset-form-grid .el-form-item__content {
   width: 100%;
   min-width: 0;
 }
@@ -15258,28 +15267,41 @@ body.is-resizing-column * {
 .asset-create-dialog .asset-form-grid .el-form-item__content > .el-autocomplete,
 .asset-create-dialog .asset-form-grid .el-form-item__content > .el-date-editor,
 .asset-create-dialog .asset-form-grid .el-form-item__content > .el-input-number,
-.asset-create-dialog .asset-form-grid .el-form-item__content > .asset-unit-control {
+.asset-create-dialog .asset-form-grid .el-form-item__content > .asset-unit-control,
+.asset-edit-dialog .asset-form-grid .el-form-item__content > .el-input,
+.asset-edit-dialog .asset-form-grid .el-form-item__content > .el-select,
+.asset-edit-dialog .asset-form-grid .el-form-item__content > .el-autocomplete,
+.asset-edit-dialog .asset-form-grid .el-form-item__content > .el-date-editor,
+.asset-edit-dialog .asset-form-grid .el-form-item__content > .el-input-number,
+.asset-edit-dialog .asset-form-grid .el-form-item__content > .asset-unit-control {
   width: 100%;
   min-width: 0;
 }
 
 .asset-create-dialog .asset-form-grid .el-input__wrapper,
-.asset-create-dialog .asset-form-grid .el-select__wrapper {
+.asset-create-dialog .asset-form-grid .el-select__wrapper,
+.asset-edit-dialog .asset-form-grid .el-input__wrapper,
+.asset-edit-dialog .asset-form-grid .el-select__wrapper {
   box-sizing: border-box;
   width: 100%;
 }
 
 .asset-create-dialog .asset-create-form .el-input__wrapper,
-.asset-create-dialog .asset-create-form .el-select__wrapper {
+.asset-create-dialog .asset-create-form .el-select__wrapper,
+.asset-edit-dialog .asset-edit-form .el-input__wrapper,
+.asset-edit-dialog .asset-edit-form .el-select__wrapper {
   min-height: 36px;
 }
 
 .asset-create-dialog .asset-create-form .el-date-editor,
-.asset-create-dialog .asset-create-form .el-input-number {
+.asset-create-dialog .asset-create-form .el-input-number,
+.asset-edit-dialog .asset-edit-form .el-date-editor,
+.asset-edit-dialog .asset-edit-form .el-input-number {
   width: 100%;
 }
 
-.asset-create-dialog .asset-create-form textarea {
+.asset-create-dialog .asset-create-form textarea,
+.asset-edit-dialog .asset-edit-form textarea {
   min-height: 36px;
   height: 36px;
   line-height: 18px;

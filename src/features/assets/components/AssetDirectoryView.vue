@@ -1851,7 +1851,7 @@ onMounted(() => {
       <template #footer><el-button @click="createOpen = false">取消</el-button><el-button type="primary" :loading="submitting" @click="submitCreate">确定</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="editOpen" :title="editAction === 'edit' ? '编辑资产' : '批量修改资产'" width="min(1240px, 96vw)" class="asset-dialog asset-flow-dialog" append-to-body>
+    <el-dialog v-model="editOpen" :title="editAction === 'edit' ? '编辑资产' : '批量修改资产'" width="min(1240px, 96vw)" class="asset-dialog asset-flow-dialog" :class="{ 'asset-edit-dialog': editAction === 'edit' }" append-to-body>
       <el-form label-position="left" class="asset-create-form asset-edit-form">
         <template v-if="editAction === 'edit'">
           <section class="asset-form-section">
@@ -1881,7 +1881,7 @@ onMounted(() => {
               <el-form-item class="field" label="订单号"><el-input v-model="editForm.orderNo" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="计量单位"><el-input v-model="editForm.unit" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="购置方式" required><el-select v-model="editForm.purchaseMethod" placement="bottom-start"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-              <el-form-item class="field wide" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="2" placeholder="请输入" /></el-form-item>
+              <el-form-item class="field" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="2" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="editForm.rent" :min="0" :precision="2" controls-position="right" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
             </div>
           </section>
@@ -1894,7 +1894,7 @@ onMounted(() => {
             <el-form-item class="field" label="资产状况"><el-select v-model="editForm.condition" clearable placement="bottom-start" placeholder="不修改"><el-option v-for="item in assetConditions" :key="item" :label="item" :value="item" /></el-select></el-form-item>
             <el-form-item class="field" label="所在位置"><el-select v-model="editForm.location" clearable filterable placement="bottom-start" placeholder="不修改"><el-option v-for="item in managedLocations" :key="item.value" :label="item.label" :value="item.value" /></el-select></el-form-item>
             <el-form-item class="field" label="购置方式"><el-select v-model="editForm.purchaseMethod" clearable placement="bottom-start" placeholder="不修改"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-            <el-form-item class="field wide" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="2" placeholder="不修改" /></el-form-item>
+            <el-form-item class="field" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="2" placeholder="不修改" /></el-form-item>
           </div>
         </section>
         <section v-if="editAction === 'batch-edit'" class="asset-flow-section">

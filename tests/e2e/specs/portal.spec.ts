@@ -1577,6 +1577,18 @@ test.describe('登录后门户质量回归', () => {
     await expect(editDialog.getByRole('heading', { name: '基本信息', exact: true })).toBeVisible()
     await expect(editDialog.locator('.el-form-item').filter({ hasText: '资产编码' }).locator('input')).toHaveValue('AST-0001')
     await expectUnifiedControlFrames(editDialog)
+    const editFieldWidths = await editDialog.locator('.asset-form-grid .el-form-item').evaluateAll((fields) => fields
+      .filter((field) => {
+        const rect = field.getBoundingClientRect()
+        return rect.width > 0 && rect.height > 0
+      })
+      .map((field) => Math.round(field.getBoundingClientRect().width)))
+    expect(Math.max(...editFieldWidths) - Math.min(...editFieldWidths), JSON.stringify(editFieldWidths)).toBeLessThanOrEqual(1)
+    const editControlWidths = await editDialog.locator('.asset-form-grid .el-form-item').evaluateAll((fields) => fields
+      .map((field) => field.querySelector<HTMLElement>('.el-input, .el-select, .el-autocomplete, .el-date-editor, .asset-unit-control, .el-textarea'))
+      .filter((control): control is HTMLElement => Boolean(control))
+      .map((control) => Math.round(control.getBoundingClientRect().width)))
+    expect(Math.max(...editControlWidths) - Math.min(...editControlWidths), JSON.stringify(editControlWidths)).toBeLessThanOrEqual(1)
     await editDialog.getByRole('button', { name: '取消', exact: true }).click()
 
     await page.getByRole('button', { name: '编辑', exact: true }).click()
