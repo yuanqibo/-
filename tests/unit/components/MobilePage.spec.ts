@@ -419,7 +419,7 @@ describe('MobilePage ECP session gate', () => {
     const receiveList = wrapper.get('.manager-mobile-received-list')
     const receivePageChildren = Array.from(receivePage.element.children)
     expect(receiveCreate.find('.el-icon').exists()).toBe(false)
-    expect(receivePageChildren.indexOf(receiveCreate.element)).toBeLessThan(receivePageChildren.indexOf(receiveList.element))
+    expect(receivePageChildren.indexOf(receiveCreate.element)).toBeGreaterThan(receivePageChildren.indexOf(receiveList.element))
     await wrapper.findAll('button').find((button) => button.text().trim() === '新增')?.trigger('click')
     expect(wrapper.find('.request-dialog-stub').exists()).toBe(true)
     await wrapper.find('.request-dialog-stub button').trigger('click')
