@@ -63,6 +63,30 @@ class AssetControllerTest {
     }
 
     @Test
+    void persistsTheCompleteInboundAssetProfile() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-INBOUND-001","name":"研发笔记本","category":"电脑","location":"总部",
+              "custodian":"资产管理员","brand":"Lenovo","model":"ThinkBook 14","ownerCompany":"示例公司",
+              "condition":"全新","purchaseMethod":"采购","purchaseDate":"2026-09-15","orderNo":"PO-20260915",
+              "unit":"台","usageMonths":"36","price":6899,"rent":0,"note":"移动端完整入库",
+              "sn":"SN-INBOUND-001","assetTag":"TAG-INBOUND-001","supplier":"供应商A","supplierContact":"王经理",
+              "supplierPhone":"13800000000","warrantyDate":"2029-09-15","warrantyNote":"三年上门维保",
+              "image":"data:image/png;base64,iVBORw0KGgo="}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.item.sn").value("SN-INBOUND-001"))
+            .andExpect(jsonPath("$.item.assetTag").value("TAG-INBOUND-001"))
+            .andExpect(jsonPath("$.item.supplierContact").value("王经理"))
+            .andExpect(jsonPath("$.item.warrantyDate").value("2029-09-15"))
+            .andExpect(jsonPath("$.item.warrantyNote").value("三年上门维保"));
+
+        mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].orderNo").value("PO-20260915"))
+            .andExpect(jsonPath("$.items[0].image").value("data:image/png;base64,iVBORw0KGgo="));
+    }
+
+    @Test
     void selfServiceCandidatesOnlyExposeIdleAssets() throws Exception {
         var idle = mapper.createObjectNode().put("id", "PC-IDLE").put("name", "空闲电脑")
             .put("category", "电脑").put("location", "总部").put("status", "空闲");

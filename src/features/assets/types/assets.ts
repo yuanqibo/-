@@ -29,6 +29,12 @@ export type AssetRecord = {
   supplier: string
   supplierContact?: string
   supplierPhone?: string
+  warrantyNote?: string
+  ownerCompany?: string
+  purchaseMethod?: string
+  orderNo?: string
+  usageMonths?: string
+  rent?: number
   price: number
   purchaseDate: string
   warrantyDate: string

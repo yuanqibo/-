@@ -346,13 +346,14 @@ describe('MobilePage ECP session gate', () => {
     const loadAssets = vi.fn().mockResolvedValue(undefined)
     const loadOperations = vi.fn().mockResolvedValue(undefined)
     const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    const create = vi.fn().mockResolvedValue(undefined)
     const decide = vi.fn().mockResolvedValue(undefined)
     mocks.usePortalSession.mockReturnValue({
       ready: ref(true),
       user: ref({
         name: '资产管理员', externalSubject: 'ecp:manager-1', managerRoleCode: 'admin',
         permissionCodes: [
-          'asset:item:view', 'asset:inbound:view', 'asset:receive_return:view', 'asset:borrow_return:view',
+          'asset:item:view', 'asset:item:create', 'asset:inbound:view', 'asset:receive_return:view', 'asset:borrow_return:view',
           'asset:stocktake:view', 'asset:disposal:view', 'asset:request:view', 'asset:request:create', 'asset:request:review',
           'asset:item:receive', 'asset:item:return', 'asset:item:handover', 'asset:item:borrow', 'asset:item:borrowReturn'
         ]
@@ -374,7 +375,8 @@ describe('MobilePage ECP session gate', () => {
       ]),
       disposedCount: ref(3),
       loadAssets,
-      loadOperations
+      loadOperations,
+      create
     })
     mocks.useApprovals.mockReturnValue({
       rows: ref([{ id: 'REQ-MOBILE-001', type: '资产领用', applicant: '李四', asset: '其他同事的资产', status: '待审批', date: '2026-09-04' }]),
@@ -413,6 +415,15 @@ describe('MobilePage ECP session gate', () => {
     for (const label of ['资产清单', '资产入库', '资产盘点', '资产处置', '领用', '领用退库', '交接', '借用', '借用归还', '审批处理']) {
       expect(wrapper.text()).toContain(label)
     }
+    const inboundButton = wrapper.findAll('button').find((button) => button.text().trim() === '资产入库')
+    await inboundButton?.trigger('click')
+    const inboundForm = wrapper.get('.manager-mobile-inbound-form')
+    for (const label of ['使用信息', '基本信息', '扩展信息', '维保信息', '资产编码', '管理员*', '设备序列号', '资产标签', '供应商', '维保到期时间']) {
+      expect(inboundForm.text()).toContain(label)
+    }
+    expect(inboundForm.find('.manager-mobile-inbound-image-picker').exists()).toBe(true)
+    expect(inboundForm.find('input[type="file"]').attributes('accept')).toBe('image/png,image/jpeg')
+    await returnToWorkspaceMenu()
     const receiveButton = wrapper.findAll('button').find((button) => button.text().trim() === '领用')
     await receiveButton?.trigger('click')
     expect(wrapper.find('.manager-mobile-receive-page').exists()).toBe(true)

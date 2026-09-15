@@ -494,8 +494,9 @@ public class AssetService {
     private ObjectNode buildAsset(JsonNode draft) {
         if (draft == null || !draft.isObject()) throw new IllegalArgumentException("Asset draft must be an object");
         ObjectNode asset = mapper.createObjectNode();
-        Set<String> allowed = Set.of("id", "name", "category", "type", "model", "sn", "owner", "ownerSubject",
-            "custodian", "department", "departmentUnionId", "location", "supplier", "price", "rent", "purchaseDate",
+        Set<String> allowed = Set.of("id", "name", "category", "type", "model", "sn", "assetTag", "image",
+            "owner", "ownerSubject", "custodian", "department", "departmentUnionId", "location", "supplier",
+            "supplierContact", "supplierPhone", "warrantyDate", "warrantyNote", "price", "rent", "purchaseDate",
             "receiveDate", "phone", "email", "purchaseMethod", "orderNo", "unit", "note", "brand", "company",
             "companyUnionId", "ownerCompany", "condition", "usageMonths");
         allowed.forEach(field -> { if (draft.has(field)) asset.set(field, draft.get(field)); });
@@ -1260,6 +1261,7 @@ public class AssetService {
         if (!ALLOWED_STATUS.contains(status)) throw new IllegalArgumentException("Unsupported asset status: " + status);
         validateMoney(asset, "price");
         validateMoney(asset, "rent");
+        validateAssetImage(asset);
 
         JsonNode lifecycle = asset.path("lifecycle");
         if (!lifecycle.isMissingNode() && !lifecycle.isArray()) {
@@ -1327,6 +1329,14 @@ public class AssetService {
             }
         } catch (ArithmeticException error) {
             throw new IllegalArgumentException("Asset amount is invalid: " + field);
+        }
+    }
+
+    private void validateAssetImage(JsonNode asset) {
+        String image = asset.path("image").asText("").trim();
+        if (image.isEmpty()) return;
+        if (!image.matches("^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$") || image.length() > 700_000) {
+            throw new IllegalArgumentException("Asset image must be a PNG or JPEG smaller than 700KB");
         }
     }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { Box, Check, Close, Connection, DataAnalysis, DocumentAdd, FullScreen, House, RefreshLeft, Search, Switch, Tickets, User } from '@element-plus/icons-vue'
+import { Box, Check, Close, Connection, DataAnalysis, DocumentAdd, FullScreen, House, Picture, RefreshLeft, Search, Switch, Tickets, User } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { PortalUser } from '../core/auth/portal-context'
 import { useAssets } from '../features/assets/composables/useAssets'
@@ -67,6 +67,9 @@ const operationAsset = ref<AssetRecord | null>(null)
 const operationQuery = ref('')
 const operationPeople = ref<DirectoryPerson[]>([])
 const operationPeopleLoading = ref(false)
+const inboundPeople = ref<DirectoryPerson[]>([])
+const inboundPeopleLoading = ref(false)
+const inboundImageInput = ref<HTMLInputElement | null>(null)
 const operationSubmitting = ref(false)
 const receiveRequestOpen = ref(false)
 const receiveRequestAssetPickerOpen = ref(false)
@@ -83,7 +86,14 @@ const stocktakeSubmitting = ref(false)
 const disposalSubmitting = ref(false)
 const selectedDisposalAssetIds = ref<string[]>([])
 const stocktakeEditing = ref<BusinessRecord | null>(null)
-const inboundDraft = reactive({ name: '', category: '', location: '', brand: '', model: '', purchaseDate: new Date().toISOString().slice(0, 10) })
+const newInboundDraft = () => ({
+  id: '', name: '', category: '', location: '', brand: '', model: '', sn: '', assetTag: '',
+  owner: '', ownerSubject: '', company: props.user.company || '', department: '', receiveDate: new Date().toISOString().slice(0, 10),
+  custodian: props.user.name || '', ownerCompany: props.user.company || '', condition: '正常',
+  purchaseMethod: '采购', purchaseDate: new Date().toISOString().slice(0, 10), orderNo: '', unit: '台', usageMonths: '',
+  price: '', rent: '', note: '', image: '', supplier: '', supplierContact: '', supplierPhone: '', warrantyDate: '', warrantyNote: ''
+})
+const inboundDraft = reactive(newInboundDraft())
 const operationDraft = reactive({ person: '', personSubject: '', company: '', department: '', location: '', date: new Date().toISOString().slice(0, 10), expectedReturnDate: new Date().toISOString().slice(0, 10), note: '', handoverType: 'personal' as 'personal' | 'public' })
 const stocktakeDraft = reactive({ name: '', scope: '全部资产', total: 0, date: new Date().toISOString().slice(0, 10), checked: 0, diff: 0 })
 const disposalDraft = reactive({ disposalType: '报废', company: '', amount: '', fee: '', description: '', returnDate: new Date().toISOString().slice(0, 10) })
@@ -115,6 +125,14 @@ const matchesScannedAsset = (asset: AssetRecord, value: string): boolean => {
 const pendingApprovals = computed(() => approvals.value.filter((item) => pendingStatuses.has(String(item.status || ''))))
 const locationOptions = computed(() => Array.from(new Set(assets.value.map((asset) => asset.location).filter(Boolean))).sort())
 const categoryOptions = computed(() => Array.from(new Set(assets.value.map((asset) => asset.category).filter(Boolean))).sort())
+const inboundCompanyOptions = computed(() => Array.from(new Set([
+  props.user.company,
+  ...assets.value.flatMap((asset) => [asset.company, asset.ownerCompany])
+].filter((value): value is string => Boolean(value?.trim())))).sort())
+const inboundCustodianOptions = computed(() => Array.from(new Set([
+  props.user.name,
+  ...assets.value.map((asset) => asset.custodian)
+].filter((value): value is string => Boolean(value?.trim())))).sort())
 const stocktakeRows = computed(() => business?.value?.stocktakes || [])
 const isOperationPanel = computed(() => workspacePanel.value === 'borrow-return')
 const isAllocationListPage = computed(() => activeTab.value === 'workspace' && ['receive-return', 'borrow', 'borrow-return', 'handover'].includes(workspacePanel.value))
@@ -578,6 +596,45 @@ const selectOperationPerson = (person: DirectoryPerson): void => {
   operationDraft.department = person.department || ''
   operationPeople.value = []
 }
+const lookupInboundPeople = async (): Promise<void> => {
+  inboundDraft.ownerSubject = ''
+  const keyword = inboundDraft.owner.trim()
+  if (keyword.length < 2) {
+    inboundPeople.value = []
+    return
+  }
+  inboundPeopleLoading.value = true
+  try { inboundPeople.value = await searchDirectoryPeople(keyword) }
+  catch { inboundPeople.value = [] }
+  finally { inboundPeopleLoading.value = false }
+}
+const selectInboundPerson = (person: DirectoryPerson): void => {
+  inboundDraft.owner = person.name
+  inboundDraft.ownerSubject = person.subject
+  inboundDraft.company = person.company || inboundDraft.company
+  inboundDraft.department = person.department || ''
+  inboundPeople.value = []
+}
+const openInboundImagePicker = (): void => inboundImageInput.value?.click()
+const readInboundImage = (event: Event): void => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!['image/jpeg', 'image/png'].includes(file.type)) {
+    ElMessage.warning('请选择 PNG 或 JPEG 图片')
+    return
+  }
+  if (file.size > 500 * 1024) {
+    ElMessage.warning('资产图片不能超过 500KB')
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => { inboundDraft.image = String(reader.result || '') }
+  reader.onerror = () => { ElMessage.error('资产图片读取失败') }
+  reader.readAsDataURL(file)
+}
+const clearInboundImage = (): void => { inboundDraft.image = '' }
 const submitOperation = async (): Promise<void> => {
   const asset = operationAsset.value
   if (!asset || operationSubmitting.value || !canRunOperation(operation.value)) return
@@ -618,18 +675,37 @@ const submitOperation = async (): Promise<void> => {
 }
 const submitInbound = async (): Promise<void> => {
   if (inboundSubmitting.value || !can('asset:item:create')) return
-  if (!inboundDraft.name.trim() || !inboundDraft.category.trim() || !inboundDraft.location.trim()) {
-    ElMessage.warning('请填写资产名称、分类和位置')
+  if (!inboundDraft.name.trim() || !inboundDraft.category.trim() || !inboundDraft.location.trim()
+    || !inboundDraft.custodian.trim() || !inboundDraft.brand.trim() || !inboundDraft.ownerCompany.trim()
+    || !inboundDraft.condition || !inboundDraft.purchaseDate || !inboundDraft.purchaseMethod) {
+    ElMessage.warning('请完成基本信息中的必填项')
+    return
+  }
+  if (inboundDraft.owner.trim() && !inboundDraft.ownerSubject) {
+    ElMessage.warning('请从 ECP 人员列表中选择使用人')
+    return
+  }
+  const price = inboundDraft.price.trim() ? Number(inboundDraft.price) : undefined
+  const rent = inboundDraft.rent.trim() ? Number(inboundDraft.rent) : undefined
+  if ((price !== undefined && (!Number.isFinite(price) || price < 0)) || (rent !== undefined && (!Number.isFinite(rent) || rent < 0))) {
+    ElMessage.warning('金额和租金必须是大于等于 0 的数字')
     return
   }
   inboundSubmitting.value = true
   try {
     await create({
-      name: inboundDraft.name.trim(), category: inboundDraft.category.trim(), location: inboundDraft.location.trim(),
-      brand: inboundDraft.brand.trim(), model: inboundDraft.model.trim(), purchaseDate: inboundDraft.purchaseDate,
-      custodian: props.user.name || ''
+      id: inboundDraft.id.trim(), name: inboundDraft.name.trim(), category: inboundDraft.category.trim(), location: inboundDraft.location.trim(),
+      owner: inboundDraft.owner.trim() || '未分配', ownerSubject: inboundDraft.ownerSubject, company: inboundDraft.company.trim(),
+      department: inboundDraft.department.trim(), receiveDate: inboundDraft.ownerSubject ? inboundDraft.receiveDate : '',
+      custodian: inboundDraft.custodian.trim(), ownerCompany: inboundDraft.ownerCompany.trim(), condition: inboundDraft.condition,
+      brand: inboundDraft.brand.trim(), model: inboundDraft.model.trim(), sn: inboundDraft.sn.trim(), assetTag: inboundDraft.assetTag.trim(),
+      purchaseMethod: inboundDraft.purchaseMethod, purchaseDate: inboundDraft.purchaseDate, orderNo: inboundDraft.orderNo.trim(),
+      unit: inboundDraft.unit.trim(), usageMonths: inboundDraft.usageMonths.trim(), price, rent, note: inboundDraft.note.trim(),
+      image: inboundDraft.image, supplier: inboundDraft.supplier.trim(), supplierContact: inboundDraft.supplierContact.trim(),
+      supplierPhone: inboundDraft.supplierPhone.trim(), warrantyDate: inboundDraft.warrantyDate, warrantyNote: inboundDraft.warrantyNote.trim()
     })
-    Object.assign(inboundDraft, { name: '', category: '', location: '', brand: '', model: '', purchaseDate: new Date().toISOString().slice(0, 10) })
+    Object.assign(inboundDraft, newInboundDraft())
+    inboundPeople.value = []
     await loadAssets(true)
     ElMessage.success('资产已入库')
   } catch (error) {
@@ -805,9 +881,59 @@ onBeforeUnmount(() => {
         <div v-if="filteredAssets.length" class="manager-mobile-asset-list"><button v-for="asset in filteredAssets" :key="asset.id" type="button" @click="openDetail(asset)"><span><el-icon><Box /></el-icon></span><div><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.location || '未设置位置' }}</small><small>使用人：{{ displayAssetOwner(asset) || '未分配' }}</small></div><em :class="statusClass(displayAssetStatus(asset))">{{ displayAssetStatus(asset) }}</em></button></div>
         <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>未找到匹配资产</span></div>
       </section>
-      <section v-else-if="workspacePanel === 'inbound'" class="manager-mobile-content manager-mobile-workspace-form">
+      <section v-else-if="workspacePanel === 'inbound'" class="manager-mobile-content manager-mobile-inbound-page">
         <p v-if="!can('asset:item:create')" class="manager-mobile-notice">当前 ECP 账号可查看入库台账，没有新建资产权限。</p>
-        <template v-else><label>资产名称<input v-model="inboundDraft.name" maxlength="255" placeholder="请输入资产名称"></label><label>资产分类<input v-model="inboundDraft.category" list="manager-category-options" maxlength="128" placeholder="请选择或输入已有分类"></label><label>所在位置<input v-model="inboundDraft.location" list="manager-location-options" maxlength="255" placeholder="请选择或输入已有位置"></label><div class="manager-mobile-form-grid"><label>品牌<input v-model="inboundDraft.brand" maxlength="128" placeholder="选填"></label><label>型号<input v-model="inboundDraft.model" maxlength="128" placeholder="选填"></label></div><label>入库日期<input v-model="inboundDraft.purchaseDate" type="date"></label><datalist id="manager-category-options"><option v-for="item in categoryOptions" :key="item" :value="item" /></datalist><datalist id="manager-location-options"><option v-for="item in locationOptions" :key="item" :value="item" /></datalist><button class="manager-mobile-submit" type="button" :disabled="inboundSubmitting" @click="submitInbound">{{ inboundSubmitting ? '正在入库' : '确认入库' }}</button></template>
+        <form v-else class="manager-mobile-inbound-form" @submit.prevent="submitInbound">
+          <section class="manager-mobile-inbound-section" aria-labelledby="manager-mobile-inbound-usage">
+            <h2 id="manager-mobile-inbound-usage"><span aria-hidden="true"></span>使用信息</h2>
+            <div class="manager-mobile-inbound-fields">
+              <label>使用人<input v-model="inboundDraft.owner" type="search" autocomplete="off" maxlength="128" placeholder="搜索姓名、工号、邮箱或手机号" @input="lookupInboundPeople"></label>
+              <div v-if="inboundPeopleLoading || inboundPeople.length" class="manager-mobile-person-options"><small v-if="inboundPeopleLoading">正在搜索人员</small><button v-for="person in inboundPeople" :key="person.subject" type="button" @click="selectInboundPerson(person)"><strong>{{ person.name }}</strong><span>{{ person.account }} · {{ person.department || person.company || '-' }}</span></button></div>
+              <div class="manager-mobile-form-grid"><label class="required">使用公司*<input v-model="inboundDraft.company" list="manager-inbound-company-options" maxlength="128" placeholder="请选择或输入使用公司"></label><label>使用部门<input v-model="inboundDraft.department" maxlength="128" placeholder="选择使用人后自动带入"></label></div>
+              <label>领用/借用日期<input v-model="inboundDraft.receiveDate" type="date" :disabled="!inboundDraft.ownerSubject"></label>
+            </div>
+          </section>
+
+          <section class="manager-mobile-inbound-section" aria-labelledby="manager-mobile-inbound-basic">
+            <h2 id="manager-mobile-inbound-basic"><span aria-hidden="true"></span>基本信息</h2>
+            <div class="manager-mobile-inbound-fields">
+              <label>资产编码<input v-model="inboundDraft.id" maxlength="191" placeholder="未填写按自动编码规则生成"></label>
+              <div class="manager-mobile-form-grid"><label class="required">资产分类*<input v-model="inboundDraft.category" list="manager-category-options" maxlength="128" placeholder="请选择已有分类"></label><label class="required">资产名称*<input v-model="inboundDraft.name" maxlength="255" placeholder="请输入资产名称"></label></div>
+              <div class="manager-mobile-form-grid"><label class="required">管理员*<input v-model="inboundDraft.custodian" list="manager-inbound-custodian-options" maxlength="128" placeholder="请选择管理员"></label><label class="required">品牌*<input v-model="inboundDraft.brand" maxlength="128" placeholder="请输入品牌"></label></div>
+              <div class="manager-mobile-form-grid"><label>型号<input v-model="inboundDraft.model" maxlength="128" placeholder="请输入型号"></label><label class="required">所属/承租公司*<input v-model="inboundDraft.ownerCompany" list="manager-inbound-company-options" maxlength="128" placeholder="请选择或输入公司"></label></div>
+              <div class="manager-mobile-form-grid"><label class="required">资产状况*<select v-model="inboundDraft.condition"><option value="正常">正常</option><option value="全新">全新</option><option value="良好">良好</option><option value="维修中">维修中</option><option value="待验收">待验收</option></select></label><label class="required">所在位置*<input v-model="inboundDraft.location" list="manager-location-options" maxlength="255" placeholder="请选择已有位置"></label></div>
+              <div class="manager-mobile-form-grid"><label>使用期限<input v-model="inboundDraft.usageMonths" type="number" min="0" step="1" inputmode="numeric" placeholder="月"></label><label>金额<input v-model="inboundDraft.price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="元"></label></div>
+              <div class="manager-mobile-form-grid"><label class="required">购置/起租日期*<input v-model="inboundDraft.purchaseDate" type="date"></label><label>订单号<input v-model="inboundDraft.orderNo" maxlength="128" placeholder="请输入订单号"></label></div>
+              <div class="manager-mobile-form-grid"><label>计量单位<input v-model="inboundDraft.unit" maxlength="32" placeholder="例如：台"></label><label class="required">购置方式*<select v-model="inboundDraft.purchaseMethod"><option value="采购">采购</option><option value="租赁">租赁</option><option value="自购">自购</option><option value="调拨入库">调拨入库</option></select></label></div>
+              <label>租金<input v-model="inboundDraft.rent" type="number" min="0" step="0.01" inputmode="decimal" placeholder="元"></label>
+              <label>备注<textarea v-model="inboundDraft.note" rows="3" maxlength="1000" placeholder="请输入备注"></textarea></label>
+            </div>
+          </section>
+
+          <section class="manager-mobile-inbound-section" aria-labelledby="manager-mobile-inbound-extension">
+            <h2 id="manager-mobile-inbound-extension"><span aria-hidden="true"></span>扩展信息</h2>
+            <div class="manager-mobile-inbound-fields">
+              <div class="manager-mobile-form-grid"><label>设备序列号<input v-model="inboundDraft.sn" maxlength="128" placeholder="请输入或扫描设备序列号"></label><label>资产标签<input v-model="inboundDraft.assetTag" maxlength="128" placeholder="请输入资产标签"></label></div>
+              <div class="manager-mobile-inbound-image-field"><span>资产图片</span><input ref="inboundImageInput" type="file" accept="image/png,image/jpeg" hidden @change="readInboundImage"><div class="manager-mobile-inbound-image-actions"><img v-if="inboundDraft.image" :src="inboundDraft.image" alt="资产图片预览"><button v-else type="button" class="manager-mobile-inbound-image-picker" aria-label="选择资产图片" title="选择资产图片" @click="openInboundImagePicker"><el-icon><Picture /></el-icon></button><button v-if="inboundDraft.image" type="button" class="manager-mobile-inbound-image-remove" aria-label="移除资产图片" title="移除资产图片" @click="clearInboundImage"><el-icon><Close /></el-icon></button><button v-if="inboundDraft.image" type="button" class="manager-mobile-inbound-image-change" @click="openInboundImagePicker">更换图片</button></div></div>
+            </div>
+          </section>
+
+          <section class="manager-mobile-inbound-section" aria-labelledby="manager-mobile-inbound-maintenance">
+            <h2 id="manager-mobile-inbound-maintenance"><span aria-hidden="true"></span>维保信息</h2>
+            <div class="manager-mobile-inbound-fields">
+              <label>供应商<input v-model="inboundDraft.supplier" maxlength="255" placeholder="请输入供应商"></label>
+              <div class="manager-mobile-form-grid"><label>联系人<input v-model="inboundDraft.supplierContact" maxlength="128" placeholder="请输入联系人"></label><label>联系方式<input v-model="inboundDraft.supplierPhone" maxlength="128" inputmode="tel" placeholder="请输入联系方式"></label></div>
+              <label>维保到期时间<input v-model="inboundDraft.warrantyDate" type="date"></label>
+              <label>维保说明<textarea v-model="inboundDraft.warrantyNote" rows="3" maxlength="1000" placeholder="请输入维保说明"></textarea></label>
+            </div>
+          </section>
+
+          <datalist id="manager-category-options"><option v-for="item in categoryOptions" :key="item" :value="item" /></datalist>
+          <datalist id="manager-location-options"><option v-for="item in locationOptions" :key="item" :value="item" /></datalist>
+          <datalist id="manager-inbound-company-options"><option v-for="item in inboundCompanyOptions" :key="item" :value="item" /></datalist>
+          <datalist id="manager-inbound-custodian-options"><option v-for="item in inboundCustodianOptions" :key="item" :value="item" /></datalist>
+          <button class="manager-mobile-submit manager-mobile-inbound-submit" type="submit" :disabled="inboundSubmitting">{{ inboundSubmitting ? '正在入库' : '确认入库' }}</button>
+        </form>
       </section>
       <section v-else-if="workspacePanel === 'receive-return' && operation === 'receive'" class="manager-mobile-content manager-mobile-receive-page">
         <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="operationQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索已领用资产"></label>
@@ -922,6 +1048,24 @@ body:has(.manager-mobile-app) { overflow: auto; background: #f4f7fb; } body:has(
 .manager-mobile-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); min-height: 60px; padding-top: 6px; border-top-color: #e7ebef; box-shadow: 0 -3px 12px rgba(35,63,92,.06); }.manager-mobile-nav button { font-size: 11px; }.manager-mobile-nav button.active { color: #2b8bd7; }.manager-mobile-nav .el-icon { font-size: 21px; }
 .manager-mobile-workspace { margin: 0 -16px; padding-top: 8px; background: #f1f3f6; }.manager-mobile-workspace-section { padding: 15px 16px 18px; background: #fff; }.manager-mobile-workspace-section h2 { margin: 0 0 14px; color: #1b2b42; font-size: 18px; }.manager-mobile-workspace-section--spaced { margin-top: 8px; }.manager-mobile-workspace-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 8px; }.manager-mobile-workspace-action { min-height: 92px; position: relative; border: 0; border-radius: 0; padding: 0; display: grid; grid-template-rows: 54px minmax(20px, auto); align-content: start; justify-items: center; gap: 8px; color: #1c304a; background: transparent; text-align: center; }.manager-mobile-workspace-action > span { width: 54px; height: 54px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-size: 27px; box-shadow: 0 3px 7px rgba(35, 76, 115, .14); }.manager-mobile-workspace-action strong { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; line-height: 1.35; }.manager-mobile-workspace-action b { position: absolute; top: -5px; right: 1px; min-width: 16px; border-radius: 8px; padding: 1px 4px; color: #fff; background: #e55757; font-size: 10px; text-align: center; }.manager-mobile-workspace-action--blue > span { background: #358ee6; }.manager-mobile-workspace-action--amber > span { background: #f3a933; }.manager-mobile-workspace-action--teal > span { background: #1d9b8c; }.manager-mobile-workspace-action--violet > span { background: #7664c5; }.manager-mobile-workspace-action--coral > span { background: #d87061; }.manager-mobile-workspace-action--sky > span { background: #5b9ed0; }.manager-mobile-workspace-action--slate > span { background: #68788c; }.manager-mobile-message-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-system-message { min-height: 58px; padding: 4px 0; display: flex; align-items: center; gap: 12px; color: #243b55; }.manager-mobile-system-message > span { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 8px; display: grid; place-items: center; color: #2584cf; background: #eaf5ff; font-size: 21px; }.manager-mobile-system-message div { min-width: 0; display: grid; gap: 4px; }.manager-mobile-system-message strong { font-size: 14px; }.manager-mobile-system-message p { margin: 0; color: #8190a1; font-size: 12px; line-height: 1.45; }
 .manager-mobile-workspace-form { display: grid; gap: 12px; }.manager-mobile-workspace-form label, .manager-mobile-operation-sheet label, .manager-mobile-stocktake-sheet label { display: grid; gap: 6px; margin: 0; color: #556a80; font-size: 13px; }.manager-mobile-workspace-form input, .manager-mobile-workspace-form select, .manager-mobile-workspace-form textarea, .manager-mobile-operation-sheet input, .manager-mobile-operation-sheet textarea, .manager-mobile-stocktake-sheet input { min-width: 0; box-sizing: border-box; width: 100%; border: 1px solid #d4e0ea; border-radius: 7px; padding: 10px; color: #24394f; background: #fff; font: inherit; }.manager-mobile-workspace-form textarea, .manager-mobile-operation-sheet textarea { resize: vertical; line-height: 1.5; }.manager-mobile-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }.manager-mobile-operation-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-operation-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; overflow-x: auto; border-bottom: 1px solid #e5ebf1; }.manager-mobile-operation-tabs button { min-height: 40px; border: 0; border-bottom: 2px solid transparent; color: #738396; background: transparent; white-space: nowrap; font-size: 13px; }.manager-mobile-operation-tabs button.active { border-bottom-color: #2b8bd7; color: #2374b2; font-weight: 600; }.manager-mobile-operation-list, .manager-mobile-stocktake-list, .manager-mobile-disposal-list { display: grid; gap: 9px; }.manager-mobile-operation-list > button, .manager-mobile-stocktake-list article, .manager-mobile-disposal-list article { width: 100%; box-sizing: border-box; border: 1px solid #e1e8ef; border-radius: 8px; padding: 12px; display: grid; color: #263b54; background: #fff; text-align: left; }.manager-mobile-operation-list > button { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }.manager-mobile-operation-list > button > span { width: 35px; height: 35px; border-radius: 8px; display: grid; place-items: center; color: #1674ac; background: #eaf5fb; }.manager-mobile-operation-list > button > div, .manager-mobile-stocktake-list article > div:first-child, .manager-mobile-disposal-list article > div:first-child { min-width: 0; display: grid; gap: 4px; }.manager-mobile-operation-list strong, .manager-mobile-stocktake-list strong, .manager-mobile-disposal-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }.manager-mobile-operation-list small, .manager-mobile-stocktake-list small, .manager-mobile-disposal-list small { overflow: hidden; color: #8190a1; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }.manager-mobile-operation-list em { border-radius: 5px; padding: 4px 7px; color: #2265ae; background: #eaf3ff; font-style: normal; font-size: 11px; white-space: nowrap; }.manager-mobile-inline-primary { min-height: 42px; border: 0; border-radius: 7px; color: #fff; background: #2b8bd7; font-size: 14px; }.manager-mobile-stocktake-list article, .manager-mobile-disposal-list article { grid-template-columns: minmax(0, 1fr) auto; gap: 9px; align-items: start; }.manager-mobile-stocktake-list article > span, .manager-mobile-disposal-list article > span { border-radius: 5px; padding: 4px 7px; color: #2869a8; background: #eaf3ff; font-size: 11px; white-space: nowrap; }.manager-mobile-stocktake-actions, .manager-mobile-disposal-actions { grid-column: 1 / -1; display: flex; gap: 9px; }.manager-mobile-stocktake-actions button, .manager-mobile-disposal-actions button { min-height: 34px; border: 1px solid #d3e1ed; border-radius: 6px; padding: 0 10px; color: #246ca8; background: #fff; font-size: 12px; }.manager-mobile-disposal-actions button:last-child, .manager-mobile-stocktake-actions button:last-child { color: #ad4d4d; border-color: #efc9c9; }.manager-mobile-disposals-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-disposals-page form { margin-bottom: 14px; }.manager-mobile-workspace-form fieldset { min-width: 0; margin: 0; border: 1px solid #dce6ef; border-radius: 8px; padding: 10px; }.manager-mobile-workspace-form legend { padding: 0 4px; color: #526b83; font-size: 12px; }.manager-mobile-disposal-asset { grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: 8px 0; border-bottom: 1px solid #eef2f5; }.manager-mobile-disposal-asset:last-of-type { border-bottom: 0; }.manager-mobile-disposal-asset input { width: auto; }.manager-mobile-disposal-asset span { min-width: 0; display: grid; gap: 3px; }.manager-mobile-disposal-asset strong { overflow: hidden; color: #31475f; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }.manager-mobile-disposal-asset small { color: #8493a3; font-size: 11px; }.manager-mobile-person-options { max-height: 150px; overflow: auto; border: 1px solid #dce6ef; border-radius: 7px; background: #fff; }.manager-mobile-person-options small { display: block; padding: 9px 10px; color: #7b8b9c; font-size: 12px; }.manager-mobile-person-options button { width: 100%; border: 0; border-bottom: 1px solid #edf1f5; padding: 9px 10px; display: grid; gap: 3px; color: #263b54; background: #fff; text-align: left; }.manager-mobile-person-options button:last-child { border-bottom: 0; }.manager-mobile-person-options strong { font-size: 13px; }.manager-mobile-person-options span { overflow: hidden; color: #8292a5; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }.manager-mobile-operation-sheet, .manager-mobile-stocktake-sheet { display: grid; gap: 12px; }.manager-mobile-operation-sheet header, .manager-mobile-stocktake-sheet header { margin-bottom: 0; }.manager-mobile-operation-sheet p, .manager-mobile-stocktake-sheet p { margin: 0; }.manager-mobile-operation-sheet .manager-mobile-operation-tabs { margin: 0 -2px; }.manager-mobile-operation-sheet .manager-mobile-operation-tabs button { min-height: 37px; }.manager-mobile-operation-sheet .manager-mobile-submit, .manager-mobile-stocktake-sheet .manager-mobile-submit { margin-top: 2px; }
+.manager-mobile-inbound-page { margin: 0 -16px; padding: 0 16px 16px; background: #f5f7fa; }
+.manager-mobile-inbound-form { display: grid; gap: 0; }
+.manager-mobile-inbound-section { margin: 0 -16px; border-bottom: 10px solid #f5f7fa; padding: 20px 16px; background: #fff; }
+.manager-mobile-inbound-section h2 { margin: 0 0 16px; display: flex; align-items: center; gap: 8px; color: #263b54; font-size: 16px; line-height: 1.25; }
+.manager-mobile-inbound-section h2 > span { width: 3px; height: 18px; background: #2b8bd7; }
+.manager-mobile-inbound-fields { display: grid; gap: 13px; }
+.manager-mobile-inbound-fields label { min-width: 0; display: grid; gap: 6px; margin: 0; color: #556a80; font-size: 13px; }
+.manager-mobile-inbound-fields input, .manager-mobile-inbound-fields select, .manager-mobile-inbound-fields textarea { min-width: 0; box-sizing: border-box; width: 100%; border: 1px solid #d4e0ea; border-radius: 7px; padding: 10px; color: #24394f; background: #fff; font: inherit; }
+.manager-mobile-inbound-fields input:disabled { color: #8b99a8; background: #f4f7fa; }
+.manager-mobile-inbound-fields textarea { resize: vertical; line-height: 1.5; }
+.manager-mobile-inbound-fields select { min-height: 41px; }
+.manager-mobile-inbound-image-field { display: grid; gap: 8px; color: #556a80; font-size: 13px; }
+.manager-mobile-inbound-image-actions { min-height: 88px; display: flex; align-items: center; gap: 10px; }
+.manager-mobile-inbound-image-actions img, .manager-mobile-inbound-image-picker { width: 88px; height: 88px; box-sizing: border-box; border-radius: 7px; object-fit: cover; }
+.manager-mobile-inbound-image-picker { border: 1px dashed #b9cad9; display: grid; place-items: center; color: #2b8bd7; background: #f7fbff; font-size: 28px; }
+.manager-mobile-inbound-image-remove { width: 32px; height: 32px; border: 0; border-radius: 6px; display: grid; place-items: center; color: #c45454; background: #fff1f1; font-size: 16px; }
+.manager-mobile-inbound-image-change { min-height: 32px; border: 1px solid #c9dcec; border-radius: 6px; padding: 0 10px; color: #1f74b1; background: #fff; font-size: 12px; }
+.manager-mobile-inbound-submit { min-height: 48px; margin: 16px 0 0; }
 .manager-mobile-count { min-height: 20px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .manager-mobile-count button { border: 0; padding: 2px 0; color: #2b8bd7; background: transparent; font: inherit; font-size: 12px; white-space: nowrap; }
 .manager-mobile-app--allocation { padding-bottom: 0; }
