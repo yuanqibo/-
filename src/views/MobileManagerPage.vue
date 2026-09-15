@@ -5,8 +5,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { PortalUser } from '../core/auth/portal-context'
 import { useAssets } from '../features/assets/composables/useAssets'
 import { useApprovals } from '../features/approvals/composables/useApprovals'
+import AssetRequestDialog from '../features/approvals/components/AssetRequestDialog.vue'
 import { searchDirectoryPeople } from '../features/assets/api/assets.api'
-import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetCommand, type AssetRecord, type BusinessRecord, type DirectoryPerson } from '../features/assets/types/assets'
+import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetCommand, type AssetOperationRecord, type AssetRecord, type BusinessRecord, type DirectoryPerson } from '../features/assets/types/assets'
 import type { ApprovalDecision, ApprovalRecord } from '../features/approvals/types/approval'
 import { useDisposals } from '../features/disposals/composables/useDisposals'
 import type { DisposalRecord } from '../features/disposals/types/disposal'
@@ -15,8 +16,9 @@ import { extractScannedAssetCode } from '../features/assets/composables/assetSca
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
 
 type ManagerTab = 'home' | 'workspace' | 'messages' | 'profile'
-type ManagerWorkspacePanel = 'menu' | 'assets' | 'inbound' | 'receive-return' | 'borrow-return' | 'handover' | 'stocktake' | 'disposals' | 'approvals'
+type ManagerWorkspacePanel = 'menu' | 'assets' | 'inbound' | 'receive-return' | 'borrow' | 'borrow-return' | 'handover' | 'stocktake' | 'disposals' | 'approvals'
 type ManagerAssetOperation = 'receive' | 'return' | 'borrow' | 'borrow-return' | 'handover' | 'borrow-delay'
+type ManagerOperationPanel = 'receive-return' | 'borrow' | 'borrow-return' | 'handover'
 type ManagerUser = Omit<PortalUser, 'permissionCodes'> & { permissionCodes: readonly string[] }
 type ManagerDashboardStat = { label: string; value: number; statuses: readonly string[] }
 type ManagerHistoryState = {
@@ -32,11 +34,21 @@ type ManagerHistoryState = {
   decisionReason: string
   operation: ManagerAssetOperation
   operationAssetId: string
+  receiveRequestOpen: boolean
+  receiveRequestAssetPickerOpen: boolean
+  borrowRequestOpen: boolean
+  borrowRequestAssetPickerOpen: boolean
+  giveBackRequestOpen: boolean
+  giveBackRequestAssetPickerOpen: boolean
+  returnRequestOpen: boolean
+  returnRequestAssetPickerOpen: boolean
+  handoverRequestOpen: boolean
+  handoverRequestAssetPickerOpen: boolean
 }
 
 const props = defineProps<{ user: ManagerUser }>()
 const emit = defineEmits<{ switchToEmployee: [] }>()
-const { state, assets, disposedCount, business, loadAssets, loadBusiness, create, command, createStocktake, updateStocktake, withdrawStocktake } = useAssets()
+const { state, assets, disposedCount, operations, business, loadAssets, loadOperations, loadBusiness, create, command, createStocktake, updateStocktake, withdrawStocktake } = useAssets()
 const { rows: approvals, load: loadApprovals, decide } = useApprovals()
 const { items: disposals, load: loadDisposals, create: createDisposal, complete: completeDisposal, cancel: cancelDisposal } = useDisposals()
 const activeTab = ref<ManagerTab>('home')
@@ -56,6 +68,16 @@ const operationQuery = ref('')
 const operationPeople = ref<DirectoryPerson[]>([])
 const operationPeopleLoading = ref(false)
 const operationSubmitting = ref(false)
+const receiveRequestOpen = ref(false)
+const receiveRequestAssetPickerOpen = ref(false)
+const borrowRequestOpen = ref(false)
+const borrowRequestAssetPickerOpen = ref(false)
+const giveBackRequestOpen = ref(false)
+const giveBackRequestAssetPickerOpen = ref(false)
+const returnRequestOpen = ref(false)
+const returnRequestAssetPickerOpen = ref(false)
+const handoverRequestOpen = ref(false)
+const handoverRequestAssetPickerOpen = ref(false)
 const inboundSubmitting = ref(false)
 const stocktakeSubmitting = ref(false)
 const disposalSubmitting = ref(false)
@@ -94,7 +116,7 @@ const pendingApprovals = computed(() => approvals.value.filter((item) => pending
 const locationOptions = computed(() => Array.from(new Set(assets.value.map((asset) => asset.location).filter(Boolean))).sort())
 const categoryOptions = computed(() => Array.from(new Set(assets.value.map((asset) => asset.category).filter(Boolean))).sort())
 const stocktakeRows = computed(() => business?.value?.stocktakes || [])
-const isOperationPanel = computed(() => ['receive-return', 'borrow-return', 'handover'].includes(workspacePanel.value))
+const isOperationPanel = computed(() => workspacePanel.value === 'borrow-return')
 const operationLabel = computed(() => ({
   receive: '资产领用', return: '资产退库', borrow: '资产借用', 'borrow-return': '借用归还', handover: '资产交接', 'borrow-delay': '借用延期'
 } as Record<ManagerAssetOperation, string>)[operation.value])
@@ -117,10 +139,59 @@ const dashboardStats = computed<ManagerDashboardStat[]>(() => [
     statuses: groupedStatuses || [status]
   }))
 ])
+const receivedAssets = computed(() => {
+  const value = operationQuery.value.trim().toLowerCase()
+  return assets.value.filter((asset) => displayAssetStatus(asset).trim() === '领用' && (!value || [
+    asset.id, displayAssetCode(asset), asset.name, asset.category, asset.location, displayAssetOwner(asset)
+  ].some((field) => String(field || '').toLowerCase().includes(value))))
+})
+const borrowedAssets = computed(() => {
+  const value = operationQuery.value.trim().toLowerCase()
+  return assets.value.filter((asset) => displayAssetStatus(asset).trim() === '借用' && (!value || [
+    asset.id, displayAssetCode(asset), asset.name, asset.category, asset.location, displayAssetOwner(asset)
+  ].some((field) => String(field || '').toLowerCase().includes(value))))
+})
+const returnedAssets = computed(() => {
+  const value = operationQuery.value.trim().toLowerCase()
+  return (operations?.value || [])
+    .filter((record): record is AssetOperationRecord => record.type === 'RETURN')
+    .filter((record) => !value || [
+      record.id, record.assetId, record.assetCode, record.assetName, record.assetCategory,
+      record.party, record.company, record.department, record.location, record.operator, record.date
+    ].some((field) => String(field || '').toLowerCase().includes(value)))
+    .sort((left, right) => String(right.createdAt || right.date || '').localeCompare(String(left.createdAt || left.date || '')))
+})
+const returnedBorrowAssets = computed(() => {
+  const value = operationQuery.value.trim().toLowerCase()
+  return (operations?.value || [])
+    .filter((record): record is AssetOperationRecord => record.type === 'BORROW_RETURN' && record.status === '已完成')
+    .filter((record) => !value || [
+      record.id, record.assetId, record.assetCode, record.assetName, record.assetCategory,
+      record.party, record.company, record.department, record.location, record.operator, record.date
+    ].some((field) => String(field || '').toLowerCase().includes(value)))
+    .sort((left, right) => String(right.createdAt || right.date || '').localeCompare(String(left.createdAt || left.date || '')))
+})
+const returnRecordAsset = (record: AssetOperationRecord): AssetRecord | undefined => assets.value.find((asset) => asset.id === record.assetId)
+const returnRecordName = (record: AssetOperationRecord): string => record.assetName || returnRecordAsset(record)?.name || `资产 ${record.assetId}`
+const returnRecordCode = (record: AssetOperationRecord): string => record.assetCode || (returnRecordAsset(record) ? displayAssetCode(returnRecordAsset(record)) : '') || record.assetId || '-'
+const returnRecordCategory = (record: AssetOperationRecord): string => record.assetCategory || returnRecordAsset(record)?.category || '未设置分类'
+const handoverAssets = computed(() => {
+  const value = operationQuery.value.trim().toLowerCase()
+  return (operations?.value || [])
+    .filter((record): record is AssetOperationRecord => record.type === 'HANDOVER' && record.status === '已完成')
+    .filter((record) => !value || [
+      record.id, record.assetId, record.assetCode, record.assetName, record.assetCategory,
+      record.party, record.company, record.department, record.location, record.operator, record.date
+    ].some((field) => String(field || '').toLowerCase().includes(value)))
+    .sort((left, right) => String(right.createdAt || right.date || '').localeCompare(String(left.createdAt || left.date || '')))
+})
+const handoverRecordName = (record: AssetOperationRecord): string => record.assetName || returnRecordAsset(record)?.name || `资产 ${record.assetId}`
+const handoverRecordCode = (record: AssetOperationRecord): string => record.assetCode || (returnRecordAsset(record) ? displayAssetCode(returnRecordAsset(record)) : '') || record.assetId || '-'
+const handoverRecordCategory = (record: AssetOperationRecord): string => record.assetCategory || returnRecordAsset(record)?.category || '未设置分类'
 const managerHeader = computed(() => {
   if (activeTab.value === 'profile') return '我的'
   return ({
-    assets: '资产台账', inbound: '资产入库', 'receive-return': '领用退库', 'borrow-return': '借用归还',
+    assets: '资产台账', inbound: '资产入库', 'receive-return': '领用退库', borrow: '资产借用', 'borrow-return': '借用归还',
     handover: '资产交接', stocktake: '资产盘点', disposals: '资产处置', approvals: '审批中心'
   } as Partial<Record<ManagerWorkspacePanel, string>>)[workspacePanel.value] || ''
 })
@@ -137,7 +208,17 @@ const managerHistoryState = (): ManagerHistoryState => ({
   decision: decision.value,
   decisionReason: decisionReason.value,
   operation: operation.value,
-  operationAssetId: operationAsset.value?.id || ''
+  operationAssetId: operationAsset.value?.id || '',
+  receiveRequestOpen: receiveRequestOpen.value,
+  receiveRequestAssetPickerOpen: receiveRequestAssetPickerOpen.value,
+  borrowRequestOpen: borrowRequestOpen.value,
+  borrowRequestAssetPickerOpen: borrowRequestAssetPickerOpen.value,
+  giveBackRequestOpen: giveBackRequestOpen.value,
+  giveBackRequestAssetPickerOpen: giveBackRequestAssetPickerOpen.value,
+  returnRequestOpen: returnRequestOpen.value,
+  returnRequestAssetPickerOpen: returnRequestAssetPickerOpen.value,
+  handoverRequestOpen: handoverRequestOpen.value,
+  handoverRequestAssetPickerOpen: handoverRequestAssetPickerOpen.value
 })
 const isManagerHistoryState = (value: unknown): value is ManagerHistoryState => {
   return Boolean(value && typeof value === 'object' && (value as { mobileManagerPortal?: unknown }).mobileManagerPortal === true)
@@ -168,6 +249,16 @@ const restoreManagerHistory = async (state: ManagerHistoryState): Promise<void> 
   decisionReason.value = state.decisionReason
   operation.value = state.operation
   operationAsset.value = state.operationAssetId ? assets.value.find((asset) => asset.id === state.operationAssetId) || null : null
+  receiveRequestOpen.value = Boolean(state.receiveRequestOpen)
+  receiveRequestAssetPickerOpen.value = Boolean(state.receiveRequestAssetPickerOpen)
+  borrowRequestOpen.value = Boolean(state.borrowRequestOpen)
+  borrowRequestAssetPickerOpen.value = Boolean(state.borrowRequestAssetPickerOpen)
+  giveBackRequestOpen.value = Boolean(state.giveBackRequestOpen)
+  giveBackRequestAssetPickerOpen.value = Boolean(state.giveBackRequestAssetPickerOpen)
+  returnRequestOpen.value = Boolean(state.returnRequestOpen)
+  returnRequestAssetPickerOpen.value = Boolean(state.returnRequestAssetPickerOpen)
+  handoverRequestOpen.value = Boolean(state.handoverRequestOpen)
+  handoverRequestAssetPickerOpen.value = Boolean(state.handoverRequestAssetPickerOpen)
   await nextTick()
   restoringHistory.value = false
 }
@@ -181,11 +272,21 @@ const closeCurrentLayer = (): void => {
   }
   detail.value = null
   operationAsset.value = null
+  receiveRequestAssetPickerOpen.value = false
+  receiveRequestOpen.value = false
+  borrowRequestAssetPickerOpen.value = false
+  borrowRequestOpen.value = false
+  giveBackRequestAssetPickerOpen.value = false
+  giveBackRequestOpen.value = false
+  returnRequestAssetPickerOpen.value = false
+  returnRequestOpen.value = false
+  handoverRequestAssetPickerOpen.value = false
+  handoverRequestOpen.value = false
   closeDecision()
 }
 
 const loadManagerData = async (): Promise<void> => {
-  await Promise.all([loadAssets(true), loadApprovals()])
+  await Promise.all([loadAssets(true), loadOperations?.(true), loadApprovals()])
 }
 const openManagerTab = (tab: ManagerTab): void => {
   if (activeTab.value === tab && (tab !== 'workspace' || workspacePanel.value === 'menu')) return
@@ -207,11 +308,178 @@ const openWorkspacePanel = (panel: Exclude<ManagerWorkspacePanel, 'menu'>): void
       assetStatusFilterLabel.value = ''
     }
     if (panel === 'receive-return') operation.value = 'receive'
-    if (panel === 'borrow-return') operation.value = 'borrow'
+    if (panel === 'borrow') operation.value = 'borrow'
+    if (panel === 'borrow-return') operation.value = 'borrow-return'
     if (panel === 'handover') operation.value = 'handover'
   })
   if (panel === 'stocktake' && typeof loadBusiness === 'function') void loadBusiness(true)
   if (panel === 'disposals') void loadDisposals(true).catch(() => undefined)
+}
+const operationPanels: Record<ManagerAssetOperation, ManagerOperationPanel> = {
+  receive: 'receive-return',
+  return: 'receive-return',
+  borrow: 'borrow',
+  'borrow-return': 'borrow-return',
+  handover: 'handover',
+  'borrow-delay': 'borrow-return'
+}
+const operationPanel = (next: ManagerAssetOperation): ManagerOperationPanel => operationPanels[next]
+const openWorkspaceOperation = (next: ManagerAssetOperation): void => {
+  if (!canRunOperation(next)) {
+    ElMessage.warning('当前 ECP 账号没有该资产操作权限')
+    return
+  }
+  navigateManager(() => {
+    activeTab.value = 'workspace'
+    workspacePanel.value = operationPanel(next)
+    operation.value = next
+    operationAsset.value = null
+    operationQuery.value = ''
+  })
+  if (next === 'return' || next === 'borrow-return' || next === 'handover') void loadOperations?.(true)
+}
+const openReceiveRequest = (): void => {
+  if (!can('asset:request:create')) {
+    ElMessage.warning('当前 ECP 账号没有新增领用单权限')
+    return
+  }
+  navigateManager(() => {
+    receiveRequestOpen.value = true
+    receiveRequestAssetPickerOpen.value = false
+  })
+}
+const openReturnForAsset = (asset: AssetRecord): void => {
+  if (!canRunOperation('return')) return
+  navigateManager(() => {
+    operation.value = 'return'
+    resetOperationDraft(asset)
+    operationAsset.value = asset
+  })
+}
+const setReceiveRequestOpen = (value: boolean): void => {
+  if (value) {
+    receiveRequestOpen.value = true
+    return
+  }
+  if (receiveRequestOpen.value) closeCurrentLayer()
+}
+const setReceiveRequestAssetPickerOpen = (value: boolean): void => {
+  if (value) {
+    navigateManager(() => { receiveRequestAssetPickerOpen.value = true })
+    return
+  }
+  if (receiveRequestAssetPickerOpen.value) closeCurrentLayer()
+}
+const reloadAfterReceiveRequest = (): void => {
+  void loadManagerData()
+}
+const openBorrowRequest = (): void => {
+  if (!can('asset:request:create')) {
+    ElMessage.warning('当前 ECP 账号没有新增借用单权限')
+    return
+  }
+  navigateManager(() => {
+    borrowRequestOpen.value = true
+    borrowRequestAssetPickerOpen.value = false
+  })
+}
+const setBorrowRequestOpen = (value: boolean): void => {
+  if (value) {
+    borrowRequestOpen.value = true
+    return
+  }
+  if (borrowRequestOpen.value) closeCurrentLayer()
+}
+const setBorrowRequestAssetPickerOpen = (value: boolean): void => {
+  if (value) {
+    navigateManager(() => { borrowRequestAssetPickerOpen.value = true })
+    return
+  }
+  if (borrowRequestAssetPickerOpen.value) closeCurrentLayer()
+}
+const reloadAfterBorrowRequest = (): void => {
+  void loadManagerData()
+}
+const openGiveBackRequest = (): void => {
+  if (!can('asset:request:create')) {
+    ElMessage.warning('当前 ECP 账号没有新增归还单权限')
+    return
+  }
+  navigateManager(() => {
+    giveBackRequestOpen.value = true
+    giveBackRequestAssetPickerOpen.value = false
+  })
+}
+const setGiveBackRequestOpen = (value: boolean): void => {
+  if (value) {
+    giveBackRequestOpen.value = true
+    return
+  }
+  if (giveBackRequestOpen.value) closeCurrentLayer()
+}
+const setGiveBackRequestAssetPickerOpen = (value: boolean): void => {
+  if (value) {
+    navigateManager(() => { giveBackRequestAssetPickerOpen.value = true })
+    return
+  }
+  if (giveBackRequestAssetPickerOpen.value) closeCurrentLayer()
+}
+const reloadAfterGiveBackRequest = (): void => {
+  void loadManagerData()
+}
+const openReturnRequest = (): void => {
+  if (!can('asset:request:create')) {
+    ElMessage.warning('当前 ECP 账号没有新增退库单权限')
+    return
+  }
+  navigateManager(() => {
+    returnRequestOpen.value = true
+    returnRequestAssetPickerOpen.value = false
+  })
+}
+const setReturnRequestOpen = (value: boolean): void => {
+  if (value) {
+    returnRequestOpen.value = true
+    return
+  }
+  if (returnRequestOpen.value) closeCurrentLayer()
+}
+const setReturnRequestAssetPickerOpen = (value: boolean): void => {
+  if (value) {
+    navigateManager(() => { returnRequestAssetPickerOpen.value = true })
+    return
+  }
+  if (returnRequestAssetPickerOpen.value) closeCurrentLayer()
+}
+const reloadAfterReturnRequest = (): void => {
+  void loadManagerData()
+}
+const openHandoverRequest = (): void => {
+  if (!can('asset:request:create')) {
+    ElMessage.warning('当前 ECP 账号没有新增交接单权限')
+    return
+  }
+  navigateManager(() => {
+    handoverRequestOpen.value = true
+    handoverRequestAssetPickerOpen.value = false
+  })
+}
+const setHandoverRequestOpen = (value: boolean): void => {
+  if (value) {
+    handoverRequestOpen.value = true
+    return
+  }
+  if (handoverRequestOpen.value) closeCurrentLayer()
+}
+const setHandoverRequestAssetPickerOpen = (value: boolean): void => {
+  if (value) {
+    navigateManager(() => { handoverRequestAssetPickerOpen.value = true })
+    return
+  }
+  if (handoverRequestAssetPickerOpen.value) closeCurrentLayer()
+}
+const reloadAfterHandoverRequest = (): void => {
+  void loadManagerData()
 }
 const openAssetLedgerForStatus = (item: ManagerDashboardStat): void => {
   if (!can('asset:item:view')) {
@@ -476,7 +744,7 @@ const submitDecision = async (): Promise<void> => {
 }
 
 watch(() => props.user.account, () => { void loadManagerData() }, { immediate: true })
-watch([activeTab, workspacePanel, query, assetStatusFilter, assetStatusFilterLabel, detail, decisionItem, decision, decisionReason, operation, operationAsset], () => {
+watch([activeTab, workspacePanel, query, assetStatusFilter, assetStatusFilterLabel, detail, decisionItem, decision, decisionReason, operation, operationAsset, receiveRequestOpen, receiveRequestAssetPickerOpen, borrowRequestOpen, borrowRequestAssetPickerOpen, giveBackRequestOpen, giveBackRequestAssetPickerOpen, returnRequestOpen, returnRequestAssetPickerOpen, handoverRequestOpen, handoverRequestAssetPickerOpen], () => {
   if (!restoringHistory.value) replaceManagerHistory()
 })
 onMounted(() => {
@@ -510,15 +778,25 @@ onBeforeUnmount(() => {
 
     <section v-else-if="activeTab === 'workspace'" class="manager-mobile-workspace">
       <template v-if="workspacePanel === 'menu'">
-        <section class="manager-mobile-workspace-section" aria-labelledby="manager-workspace-assets"><h2 id="manager-workspace-assets">资产管理</h2><div class="manager-mobile-workspace-grid">
-          <button v-if="can('asset:item:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--blue" @click="openWorkspacePanel('assets')"><span><el-icon><Box /></el-icon></span><strong>资产台账</strong></button>
-          <button v-if="can('asset:inbound:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--teal" @click="openWorkspacePanel('inbound')"><span><el-icon><DocumentAdd /></el-icon></span><strong>资产入库</strong></button>
-          <button v-if="can('asset:receive_return:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--amber" @click="openWorkspacePanel('receive-return')"><span><el-icon><RefreshLeft /></el-icon></span><strong>领用退库</strong></button>
-          <button v-if="can('asset:borrow_return:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--violet" @click="openWorkspacePanel('borrow-return')"><span><el-icon><Switch /></el-icon></span><strong>借用归还</strong></button>
-          <button v-if="can('asset:receive_return:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--coral" @click="openWorkspacePanel('handover')"><span><el-icon><Connection /></el-icon></span><strong>资产交接</strong></button>
-          <button v-if="can('asset:stocktake:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--sky" @click="openWorkspacePanel('stocktake')"><span><el-icon><DataAnalysis /></el-icon></span><strong>资产盘点</strong></button>
-          <button v-if="can('asset:disposal:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--slate" @click="openWorkspacePanel('disposals')"><span><el-icon><Close /></el-icon></span><strong>资产处置</strong></button>
-        </div></section>
+        <section class="manager-mobile-workspace-section" aria-labelledby="manager-workspace-assets">
+          <h2 id="manager-workspace-assets">资产管理</h2>
+          <div class="manager-mobile-workspace-grid">
+            <button v-if="can('asset:item:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--blue" @click="openWorkspacePanel('assets')"><span><el-icon><Box /></el-icon></span><strong>资产清单</strong></button>
+            <button v-if="can('asset:inbound:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--teal" @click="openWorkspacePanel('inbound')"><span><el-icon><DocumentAdd /></el-icon></span><strong>资产入库</strong></button>
+            <button v-if="can('asset:stocktake:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--sky" @click="openWorkspacePanel('stocktake')"><span><el-icon><DataAnalysis /></el-icon></span><strong>资产盘点</strong></button>
+            <button v-if="can('asset:disposal:view')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--slate" @click="openWorkspacePanel('disposals')"><span><el-icon><Close /></el-icon></span><strong>资产处置</strong></button>
+          </div>
+        </section>
+        <section v-if="canRunOperation('receive') || canRunOperation('return') || canRunOperation('handover') || canRunOperation('borrow') || canRunOperation('borrow-return')" class="manager-mobile-workspace-section manager-mobile-workspace-section--spaced" aria-labelledby="manager-workspace-allocation">
+          <h2 id="manager-workspace-allocation">资产分配</h2>
+          <div class="manager-mobile-workspace-grid">
+            <button v-if="canRunOperation('receive')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--amber" @click="openWorkspaceOperation('receive')"><span><el-icon><DocumentAdd /></el-icon></span><strong>领用</strong></button>
+            <button v-if="canRunOperation('return')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--teal" @click="openWorkspaceOperation('return')"><span><el-icon><RefreshLeft /></el-icon></span><strong>领用退库</strong></button>
+            <button v-if="canRunOperation('handover')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--coral" @click="openWorkspaceOperation('handover')"><span><el-icon><Connection /></el-icon></span><strong>交接</strong></button>
+            <button v-if="canRunOperation('borrow')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--violet" @click="openWorkspaceOperation('borrow')"><span><el-icon><Switch /></el-icon></span><strong>借用</strong></button>
+            <button v-if="canRunOperation('borrow-return')" type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--blue" @click="openWorkspaceOperation('borrow-return')"><span><el-icon><RefreshLeft /></el-icon></span><strong>借用归还</strong></button>
+          </div>
+        </section>
         <section v-if="can('asset:request:view') || canReview" class="manager-mobile-workspace-section manager-mobile-workspace-section--spaced" aria-labelledby="manager-workspace-approvals"><h2 id="manager-workspace-approvals">业务处理</h2><div class="manager-mobile-workspace-grid"><button type="button" class="manager-mobile-workspace-action manager-mobile-workspace-action--amber" @click="openWorkspacePanel('approvals')"><span><el-icon><Tickets /></el-icon></span><strong>审批处理</strong><b v-if="pendingApprovals.length">{{ pendingApprovals.length > 9 ? '9+' : pendingApprovals.length }}</b></button></div></section>
       </template>
       <section v-else-if="workspacePanel === 'assets'" class="manager-mobile-content">
@@ -531,8 +809,43 @@ onBeforeUnmount(() => {
         <p v-if="!can('asset:item:create')" class="manager-mobile-notice">当前 ECP 账号可查看入库台账，没有新建资产权限。</p>
         <template v-else><label>资产名称<input v-model="inboundDraft.name" maxlength="255" placeholder="请输入资产名称"></label><label>资产分类<input v-model="inboundDraft.category" list="manager-category-options" maxlength="128" placeholder="请选择或输入已有分类"></label><label>所在位置<input v-model="inboundDraft.location" list="manager-location-options" maxlength="255" placeholder="请选择或输入已有位置"></label><div class="manager-mobile-form-grid"><label>品牌<input v-model="inboundDraft.brand" maxlength="128" placeholder="选填"></label><label>型号<input v-model="inboundDraft.model" maxlength="128" placeholder="选填"></label></div><label>入库日期<input v-model="inboundDraft.purchaseDate" type="date"></label><datalist id="manager-category-options"><option v-for="item in categoryOptions" :key="item" :value="item" /></datalist><datalist id="manager-location-options"><option v-for="item in locationOptions" :key="item" :value="item" /></datalist><button class="manager-mobile-submit" type="button" :disabled="inboundSubmitting" @click="submitInbound">{{ inboundSubmitting ? '正在入库' : '确认入库' }}</button></template>
       </section>
+      <section v-else-if="workspacePanel === 'receive-return' && operation === 'receive'" class="manager-mobile-content manager-mobile-receive-page">
+        <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="operationQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索已领用资产"></label>
+        <p class="manager-mobile-count">当前已领用 {{ receivedAssets.length }} 项资产</p>
+        <div v-if="receivedAssets.length" class="manager-mobile-received-list"><article v-for="asset in receivedAssets" :key="asset.id" class="manager-mobile-received-card"><button type="button" class="manager-mobile-received-detail" @click="openDetail(asset)"><span><el-icon><Box /></el-icon></span><div><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.location || '未设置位置' }}</small><small>当前使用人：{{ displayAssetOwner(asset) || '未分配' }}</small></div></button><button v-if="canRunOperation('return')" type="button" class="manager-mobile-received-return" @click="openReturnForAsset(asset)">退库</button></article></div>
+        <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>{{ operationQuery ? '未找到匹配的已领用资产' : '暂无已领用资产' }}</span></div>
+        <button v-if="can('asset:request:create')" type="button" class="manager-mobile-receive-create" @click="openReceiveRequest"><el-icon><DocumentAdd /></el-icon>新增</button>
+      </section>
+      <section v-else-if="workspacePanel === 'receive-return' && operation === 'return'" class="manager-mobile-content manager-mobile-return-page">
+        <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="operationQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索已退库资产"></label>
+        <p class="manager-mobile-count">当前已退库 {{ returnedAssets.length }} 项资产</p>
+        <div v-if="returnedAssets.length" class="manager-mobile-returned-list"><article v-for="record in returnedAssets" :key="record.id" class="manager-mobile-returned-card"><div class="manager-mobile-returned-main"><span><el-icon><Box /></el-icon></span><div><strong>{{ returnRecordName(record) }}</strong><small>{{ returnRecordCode(record) }} · {{ returnRecordCategory(record) }}</small><small>退库人：{{ record.party || '未填写' }}</small></div></div><span class="manager-mobile-returned-status">{{ record.status || '已退库' }}</span><footer><span>退库单：{{ record.id }}</span><span>{{ record.date || record.createdAt || '-' }}</span></footer></article></div>
+        <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>{{ operationQuery ? '未找到匹配的已退库资产' : '暂无已退库资产' }}</span></div>
+        <button v-if="can('asset:request:create')" type="button" class="manager-mobile-return-create" @click="openReturnRequest"><el-icon><DocumentAdd /></el-icon>新增</button>
+      </section>
+      <section v-else-if="workspacePanel === 'borrow' && operation === 'borrow'" class="manager-mobile-content manager-mobile-borrow-page">
+        <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="operationQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索已借用资产"></label>
+        <p class="manager-mobile-count">当前已借用 {{ borrowedAssets.length }} 项资产</p>
+        <div v-if="borrowedAssets.length" class="manager-mobile-borrowed-list"><article v-for="asset in borrowedAssets" :key="asset.id" class="manager-mobile-borrowed-card"><button type="button" class="manager-mobile-borrowed-detail" @click="openDetail(asset)"><span><el-icon><Box /></el-icon></span><div><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.location || '未设置位置' }}</small><small>当前借用人：{{ displayAssetOwner(asset) || '未分配' }}</small></div></button></article></div>
+        <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>{{ operationQuery ? '未找到匹配的已借用资产' : '暂无已借用资产' }}</span></div>
+        <button v-if="can('asset:request:create')" type="button" class="manager-mobile-borrow-create" @click="openBorrowRequest"><el-icon><DocumentAdd /></el-icon>新增</button>
+      </section>
+      <section v-else-if="workspacePanel === 'borrow-return' && operation === 'borrow-return'" class="manager-mobile-content manager-mobile-borrow-return-page">
+        <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="operationQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索已归还资产"></label>
+        <p class="manager-mobile-count">已归还 {{ returnedBorrowAssets.length }} 项资产</p>
+        <div v-if="returnedBorrowAssets.length" class="manager-mobile-borrow-return-list"><article v-for="record in returnedBorrowAssets" :key="record.id" class="manager-mobile-borrow-return-card"><div class="manager-mobile-borrow-return-main"><span><el-icon><Box /></el-icon></span><div><strong>{{ returnRecordName(record) }}</strong><small>{{ returnRecordCode(record) }} · {{ returnRecordCategory(record) }}</small><small>归还人：{{ record.party || '未填写' }}</small></div></div><span class="manager-mobile-borrow-return-status">{{ record.status }}</span><footer><span>归还单：{{ record.id }}</span><span>{{ record.date || record.createdAt || '-' }}</span></footer></article></div>
+        <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>{{ operationQuery ? '未找到匹配的已归还资产' : '暂无已归还资产' }}</span></div>
+        <button v-if="can('asset:request:create')" type="button" class="manager-mobile-borrow-return-create" @click="openGiveBackRequest"><el-icon><DocumentAdd /></el-icon>新增</button>
+      </section>
+      <section v-else-if="workspacePanel === 'handover' && operation === 'handover'" class="manager-mobile-content manager-mobile-handover-page">
+        <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="operationQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索已完成交接资产"></label>
+        <p class="manager-mobile-count">已完成交接 {{ handoverAssets.length }} 项资产</p>
+        <div v-if="handoverAssets.length" class="manager-mobile-handover-list"><article v-for="record in handoverAssets" :key="record.id" class="manager-mobile-handover-card"><div class="manager-mobile-handover-main"><span><el-icon><Box /></el-icon></span><div><strong>{{ handoverRecordName(record) }}</strong><small>{{ handoverRecordCode(record) }} · {{ handoverRecordCategory(record) }}</small><small>接收人：{{ record.party || '未填写' }}</small></div></div><span class="manager-mobile-handover-status">{{ record.status || '已交接' }}</span><footer><span>交接单：{{ record.id }}</span><span>{{ record.date || record.createdAt || '-' }}</span></footer></article></div>
+        <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>{{ operationQuery ? '未找到匹配的已完成交接资产' : '暂无已完成交接资产' }}</span></div>
+        <button v-if="can('asset:request:create')" type="button" class="manager-mobile-handover-create" @click="openHandoverRequest"><el-icon><DocumentAdd /></el-icon>新增</button>
+      </section>
       <section v-else-if="isOperationPanel" class="manager-mobile-content manager-mobile-operation-page">
-        <div class="manager-mobile-operation-tabs" role="tablist" :aria-label="`${managerHeader}操作`"><button v-if="workspacePanel === 'receive-return' && canRunOperation('receive')" type="button" :class="{ active: operation === 'receive' }" @click="selectOperation('receive')">领用</button><button v-if="workspacePanel === 'receive-return' && canRunOperation('return')" type="button" :class="{ active: operation === 'return' }" @click="selectOperation('return')">退库</button><button v-if="workspacePanel === 'borrow-return' && canRunOperation('borrow')" type="button" :class="{ active: operation === 'borrow' }" @click="selectOperation('borrow')">借用</button><button v-if="workspacePanel === 'borrow-return' && canRunOperation('borrow-return')" type="button" :class="{ active: operation === 'borrow-return' }" @click="selectOperation('borrow-return')">归还</button><button v-if="workspacePanel === 'borrow-return' && canRunOperation('borrow-delay')" type="button" :class="{ active: operation === 'borrow-delay' }" @click="selectOperation('borrow-delay')">延期</button><button v-if="workspacePanel === 'handover' && canRunOperation('handover')" type="button" :class="{ active: operation === 'handover' }" @click="selectOperation('handover')">发起交接</button></div>
+        <div class="manager-mobile-operation-tabs" role="tablist" :aria-label="`${managerHeader}操作`"><button v-if="workspacePanel === 'borrow-return' && canRunOperation('borrow-return')" type="button" :class="{ active: operation === 'borrow-return' }" @click="selectOperation('borrow-return')">归还</button><button v-if="workspacePanel === 'borrow-return' && canRunOperation('borrow-delay')" type="button" :class="{ active: operation === 'borrow-delay' }" @click="selectOperation('borrow-delay')">延期</button></div>
         <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="operationQuery" type="search" inputmode="search" autocomplete="off" :placeholder="`搜索可${operationLabel}的资产`"></label>
         <p class="manager-mobile-count">共 {{ operationAssets.length }} 项可操作资产</p>
         <div v-if="operationAssets.length" class="manager-mobile-operation-list"><button v-for="asset in operationAssets" :key="asset.id" type="button" @click="openOperation(asset)"><span><el-icon><Box /></el-icon></span><div><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.location || '未设置位置' }}</small><small>当前使用人：{{ displayAssetOwner(asset) || '未分配' }}</small></div><em>{{ operationLabel }}</em></button></div>
@@ -561,6 +874,11 @@ onBeforeUnmount(() => {
 
     <nav class="manager-mobile-nav" aria-label="管理端导航"><button type="button" :class="{ active: activeTab === 'home' }" @click="openManagerTab('home')"><el-icon><House /></el-icon><span>首页</span></button><button type="button" :class="{ active: activeTab === 'workspace' }" @click="openManagerTab('workspace')"><el-icon><Box /></el-icon><span>工作台</span></button><button type="button" :class="{ active: activeTab === 'messages' }" @click="openManagerTab('messages')"><el-icon><Tickets /></el-icon><span>消息</span></button><button type="button" :class="{ active: activeTab === 'profile' }" @click="openManagerTab('profile')"><el-icon><User /></el-icon><span>我的</span></button></nav>
 
+    <AssetRequestDialog :model-value="receiveRequestOpen" type="资产领用" mobile :asset-picker-open="receiveRequestAssetPickerOpen" @update:model-value="setReceiveRequestOpen" @update:asset-picker-open="setReceiveRequestAssetPickerOpen" @submitted="reloadAfterReceiveRequest" />
+    <AssetRequestDialog :model-value="borrowRequestOpen" type="资产借用" mobile :asset-picker-open="borrowRequestAssetPickerOpen" @update:model-value="setBorrowRequestOpen" @update:asset-picker-open="setBorrowRequestAssetPickerOpen" @submitted="reloadAfterBorrowRequest" />
+    <AssetRequestDialog :model-value="giveBackRequestOpen" type="资产归还" mobile manager-give-back :asset-picker-open="giveBackRequestAssetPickerOpen" @update:model-value="setGiveBackRequestOpen" @update:asset-picker-open="setGiveBackRequestAssetPickerOpen" @submitted="reloadAfterGiveBackRequest" />
+    <AssetRequestDialog :model-value="returnRequestOpen" type="资产退还" mobile mobile-title="新增退库单" manager-return :asset-picker-open="returnRequestAssetPickerOpen" @update:model-value="setReturnRequestOpen" @update:asset-picker-open="setReturnRequestAssetPickerOpen" @submitted="reloadAfterReturnRequest" />
+    <AssetRequestDialog :model-value="handoverRequestOpen" type="资产交接" mobile mobile-title="新增交接单" manager-handover :asset-picker-open="handoverRequestAssetPickerOpen" @update:model-value="setHandoverRequestOpen" @update:asset-picker-open="setHandoverRequestAssetPickerOpen" @submitted="reloadAfterHandoverRequest" />
     <div v-if="detail" class="manager-mobile-backdrop" @click.self="closeCurrentLayer"><section class="manager-mobile-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><header><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></header><div class="manager-mobile-code">{{ displayAssetCode(detail) }}<span :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div></dl></section></div>
     <div v-if="operationAsset" class="manager-mobile-backdrop" @click.self="closeCurrentLayer"><section class="manager-mobile-sheet manager-mobile-operation-sheet" role="dialog" aria-modal="true" :aria-label="operationLabel"><header><h2>{{ operationLabel }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></header><p>{{ operationAsset.name || '未命名资产' }} · {{ displayAssetCode(operationAsset) }}</p><div v-if="operation === 'handover'" class="manager-mobile-operation-tabs"><button type="button" :class="{ active: operationDraft.handoverType === 'personal' }" @click="operationDraft.handoverType = 'personal'">员工交接</button><button type="button" :class="{ active: operationDraft.handoverType === 'public' }" @click="operationDraft.handoverType = 'public'">公共交接</button></div><label v-if="needsOperationPerson">接收人<input v-model="operationDraft.person" type="search" autocomplete="off" placeholder="搜索姓名、工号、邮箱或手机号" @input="lookupOperationPeople"></label><div v-if="operationPeopleLoading || operationPeople.length" class="manager-mobile-person-options"><small v-if="operationPeopleLoading">正在搜索人员</small><button v-for="person in operationPeople" :key="person.subject" type="button" @click="selectOperationPerson(person)"><strong>{{ person.name }}</strong><span>{{ person.account }} · {{ person.department || person.company || '-' }}</span></button></div><label v-if="needsOperationPerson">所属公司<input v-model="operationDraft.company" maxlength="128" placeholder="请选择人员后自动带入"></label><label v-if="needsOperationPerson">所属部门<input v-model="operationDraft.department" maxlength="128" placeholder="请选择人员后自动带入"></label><label>资产位置<input v-model="operationDraft.location" list="manager-operation-location-options" maxlength="255" placeholder="请输入资产位置"></label><datalist id="manager-operation-location-options"><option v-for="item in locationOptions" :key="item" :value="item" /></datalist><label>办理日期<input v-model="operationDraft.date" type="date"></label><label v-if="operation === 'borrow' || operation === 'borrow-delay'">预计归还日期<input v-model="operationDraft.expectedReturnDate" type="date"></label><label>备注<textarea v-model="operationDraft.note" rows="3" maxlength="1000" placeholder="选填"></textarea></label><button class="manager-mobile-submit" type="button" :disabled="operationSubmitting" @click="submitOperation">{{ operationSubmitting ? '正在提交' : `确认${operationLabel}` }}</button></section></div>
     <div v-if="stocktakeEditing" class="manager-mobile-backdrop" @click.self="closeStocktakeEditor"><section class="manager-mobile-sheet manager-mobile-stocktake-sheet" role="dialog" aria-modal="true" :aria-label="stocktakeEditing.id ? '更新盘点进度' : '新建盘点'"><header><h2>{{ stocktakeEditing.id ? '更新盘点进度' : '新建盘点' }}</h2><button type="button" aria-label="关闭" @click="closeStocktakeEditor">×</button></header><template v-if="stocktakeEditing.id"><p>{{ stocktakeEditing.name || stocktakeEditing.id }}</p><label>应盘数量<input :value="stocktakeDraft.total" type="number" readonly></label><label>已盘数量<input v-model.number="stocktakeDraft.checked" type="number" min="0" :max="stocktakeDraft.total"></label><label>差异数量<input v-model.number="stocktakeDraft.diff" type="number" min="0" :max="stocktakeDraft.checked"></label></template><template v-else><label>任务名称<input v-model="stocktakeDraft.name" maxlength="255" placeholder="请输入盘点任务名称"></label><label>盘点范围<input v-model="stocktakeDraft.scope" maxlength="255"></label><label>应盘数量<input v-model.number="stocktakeDraft.total" type="number" min="1"></label><label>计划日期<input v-model="stocktakeDraft.date" type="date"></label></template><button class="manager-mobile-submit" type="button" :disabled="stocktakeSubmitting" @click="submitStocktake">{{ stocktakeSubmitting ? '正在保存' : '保存盘点任务' }}</button></section></div>
@@ -602,8 +920,33 @@ body:has(.manager-mobile-app) { overflow: auto; background: #f4f7fb; } body:has(
 .manager-mobile-data-card span { font-size: 12px; white-space: nowrap; }.manager-mobile-data-card strong { color: #182033; font-size: 22px; font-weight: 500; line-height: 1; }
 .manager-mobile-profile-page { display: grid; gap: 12px; padding-top: 14px; }.manager-mobile-profile-card, .manager-mobile-profile-switch { border: 1px solid #e3eaf2; border-radius: 9px; padding: 14px; display: flex; align-items: center; gap: 11px; color: #243b55; background: #fff; text-align: left; }.manager-mobile-profile-card > span { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: #257ec1; background: #eaf5ff; font-size: 21px; }.manager-mobile-profile-card div { min-width: 0; display: grid; gap: 4px; }.manager-mobile-profile-card strong { font-size: 15px; }.manager-mobile-profile-card small { overflow: hidden; color: #8796a7; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }.manager-mobile-profile-switch { justify-content: flex-start; border: 0; width: 100%; font: inherit; }.manager-mobile-profile-switch .el-icon { color: #2584cf; font-size: 19px; }
 .manager-mobile-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); min-height: 60px; padding-top: 6px; border-top-color: #e7ebef; box-shadow: 0 -3px 12px rgba(35,63,92,.06); }.manager-mobile-nav button { font-size: 11px; }.manager-mobile-nav button.active { color: #2b8bd7; }.manager-mobile-nav .el-icon { font-size: 21px; }
-.manager-mobile-workspace { margin: 0 -16px; padding-top: 8px; background: #f1f3f6; }.manager-mobile-workspace-section { padding: 15px 16px 18px; background: #fff; }.manager-mobile-workspace-section h2 { margin: 0 0 14px; color: #1b2b42; font-size: 18px; }.manager-mobile-workspace-section--spaced { margin-top: 8px; }.manager-mobile-workspace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }.manager-mobile-workspace-action { min-height: 94px; position: relative; border: 1px solid #e8eef4; border-radius: 8px; padding: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 10px; color: #1c304a; background: #fff; text-align: left; }.manager-mobile-workspace-action > span { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 21px; }.manager-mobile-workspace-action strong { overflow-wrap: anywhere; font-size: 14px; font-weight: 500; }.manager-mobile-workspace-action b { position: absolute; top: 8px; right: 8px; min-width: 16px; border-radius: 8px; padding: 1px 4px; color: #fff; background: #e55757; font-size: 10px; text-align: center; }.manager-mobile-workspace-action--blue > span { background: #358ee6; }.manager-mobile-workspace-action--amber > span { background: #f3a933; }.manager-mobile-workspace-action--teal > span { background: #1d9b8c; }.manager-mobile-workspace-action--violet > span { background: #7664c5; }.manager-mobile-workspace-action--coral > span { background: #d87061; }.manager-mobile-workspace-action--sky > span { background: #5b9ed0; }.manager-mobile-workspace-action--slate > span { background: #68788c; }.manager-mobile-message-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-system-message { min-height: 58px; padding: 4px 0; display: flex; align-items: center; gap: 12px; color: #243b55; }.manager-mobile-system-message > span { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 8px; display: grid; place-items: center; color: #2584cf; background: #eaf5ff; font-size: 21px; }.manager-mobile-system-message div { min-width: 0; display: grid; gap: 4px; }.manager-mobile-system-message strong { font-size: 14px; }.manager-mobile-system-message p { margin: 0; color: #8190a1; font-size: 12px; line-height: 1.45; }
+.manager-mobile-workspace { margin: 0 -16px; padding-top: 8px; background: #f1f3f6; }.manager-mobile-workspace-section { padding: 15px 16px 18px; background: #fff; }.manager-mobile-workspace-section h2 { margin: 0 0 14px; color: #1b2b42; font-size: 18px; }.manager-mobile-workspace-section--spaced { margin-top: 8px; }.manager-mobile-workspace-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 8px; }.manager-mobile-workspace-action { min-height: 92px; position: relative; border: 0; border-radius: 0; padding: 0; display: grid; grid-template-rows: 54px minmax(20px, auto); align-content: start; justify-items: center; gap: 8px; color: #1c304a; background: transparent; text-align: center; }.manager-mobile-workspace-action > span { width: 54px; height: 54px; border-radius: 12px; display: grid; place-items: center; color: #fff; font-size: 27px; box-shadow: 0 3px 7px rgba(35, 76, 115, .14); }.manager-mobile-workspace-action strong { min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; line-height: 1.35; }.manager-mobile-workspace-action b { position: absolute; top: -5px; right: 1px; min-width: 16px; border-radius: 8px; padding: 1px 4px; color: #fff; background: #e55757; font-size: 10px; text-align: center; }.manager-mobile-workspace-action--blue > span { background: #358ee6; }.manager-mobile-workspace-action--amber > span { background: #f3a933; }.manager-mobile-workspace-action--teal > span { background: #1d9b8c; }.manager-mobile-workspace-action--violet > span { background: #7664c5; }.manager-mobile-workspace-action--coral > span { background: #d87061; }.manager-mobile-workspace-action--sky > span { background: #5b9ed0; }.manager-mobile-workspace-action--slate > span { background: #68788c; }.manager-mobile-message-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-system-message { min-height: 58px; padding: 4px 0; display: flex; align-items: center; gap: 12px; color: #243b55; }.manager-mobile-system-message > span { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 8px; display: grid; place-items: center; color: #2584cf; background: #eaf5ff; font-size: 21px; }.manager-mobile-system-message div { min-width: 0; display: grid; gap: 4px; }.manager-mobile-system-message strong { font-size: 14px; }.manager-mobile-system-message p { margin: 0; color: #8190a1; font-size: 12px; line-height: 1.45; }
 .manager-mobile-workspace-form { display: grid; gap: 12px; }.manager-mobile-workspace-form label, .manager-mobile-operation-sheet label, .manager-mobile-stocktake-sheet label { display: grid; gap: 6px; margin: 0; color: #556a80; font-size: 13px; }.manager-mobile-workspace-form input, .manager-mobile-workspace-form select, .manager-mobile-workspace-form textarea, .manager-mobile-operation-sheet input, .manager-mobile-operation-sheet textarea, .manager-mobile-stocktake-sheet input { min-width: 0; box-sizing: border-box; width: 100%; border: 1px solid #d4e0ea; border-radius: 7px; padding: 10px; color: #24394f; background: #fff; font: inherit; }.manager-mobile-workspace-form textarea, .manager-mobile-operation-sheet textarea { resize: vertical; line-height: 1.5; }.manager-mobile-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }.manager-mobile-operation-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-operation-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; overflow-x: auto; border-bottom: 1px solid #e5ebf1; }.manager-mobile-operation-tabs button { min-height: 40px; border: 0; border-bottom: 2px solid transparent; color: #738396; background: transparent; white-space: nowrap; font-size: 13px; }.manager-mobile-operation-tabs button.active { border-bottom-color: #2b8bd7; color: #2374b2; font-weight: 600; }.manager-mobile-operation-list, .manager-mobile-stocktake-list, .manager-mobile-disposal-list { display: grid; gap: 9px; }.manager-mobile-operation-list > button, .manager-mobile-stocktake-list article, .manager-mobile-disposal-list article { width: 100%; box-sizing: border-box; border: 1px solid #e1e8ef; border-radius: 8px; padding: 12px; display: grid; color: #263b54; background: #fff; text-align: left; }.manager-mobile-operation-list > button { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }.manager-mobile-operation-list > button > span { width: 35px; height: 35px; border-radius: 8px; display: grid; place-items: center; color: #1674ac; background: #eaf5fb; }.manager-mobile-operation-list > button > div, .manager-mobile-stocktake-list article > div:first-child, .manager-mobile-disposal-list article > div:first-child { min-width: 0; display: grid; gap: 4px; }.manager-mobile-operation-list strong, .manager-mobile-stocktake-list strong, .manager-mobile-disposal-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }.manager-mobile-operation-list small, .manager-mobile-stocktake-list small, .manager-mobile-disposal-list small { overflow: hidden; color: #8190a1; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }.manager-mobile-operation-list em { border-radius: 5px; padding: 4px 7px; color: #2265ae; background: #eaf3ff; font-style: normal; font-size: 11px; white-space: nowrap; }.manager-mobile-inline-primary { min-height: 42px; border: 0; border-radius: 7px; color: #fff; background: #2b8bd7; font-size: 14px; }.manager-mobile-stocktake-list article, .manager-mobile-disposal-list article { grid-template-columns: minmax(0, 1fr) auto; gap: 9px; align-items: start; }.manager-mobile-stocktake-list article > span, .manager-mobile-disposal-list article > span { border-radius: 5px; padding: 4px 7px; color: #2869a8; background: #eaf3ff; font-size: 11px; white-space: nowrap; }.manager-mobile-stocktake-actions, .manager-mobile-disposal-actions { grid-column: 1 / -1; display: flex; gap: 9px; }.manager-mobile-stocktake-actions button, .manager-mobile-disposal-actions button { min-height: 34px; border: 1px solid #d3e1ed; border-radius: 6px; padding: 0 10px; color: #246ca8; background: #fff; font-size: 12px; }.manager-mobile-disposal-actions button:last-child, .manager-mobile-stocktake-actions button:last-child { color: #ad4d4d; border-color: #efc9c9; }.manager-mobile-disposals-page { margin: 0 -16px; padding: 12px 16px; background: #fff; }.manager-mobile-disposals-page form { margin-bottom: 14px; }.manager-mobile-workspace-form fieldset { min-width: 0; margin: 0; border: 1px solid #dce6ef; border-radius: 8px; padding: 10px; }.manager-mobile-workspace-form legend { padding: 0 4px; color: #526b83; font-size: 12px; }.manager-mobile-disposal-asset { grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: 8px 0; border-bottom: 1px solid #eef2f5; }.manager-mobile-disposal-asset:last-of-type { border-bottom: 0; }.manager-mobile-disposal-asset input { width: auto; }.manager-mobile-disposal-asset span { min-width: 0; display: grid; gap: 3px; }.manager-mobile-disposal-asset strong { overflow: hidden; color: #31475f; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }.manager-mobile-disposal-asset small { color: #8493a3; font-size: 11px; }.manager-mobile-person-options { max-height: 150px; overflow: auto; border: 1px solid #dce6ef; border-radius: 7px; background: #fff; }.manager-mobile-person-options small { display: block; padding: 9px 10px; color: #7b8b9c; font-size: 12px; }.manager-mobile-person-options button { width: 100%; border: 0; border-bottom: 1px solid #edf1f5; padding: 9px 10px; display: grid; gap: 3px; color: #263b54; background: #fff; text-align: left; }.manager-mobile-person-options button:last-child { border-bottom: 0; }.manager-mobile-person-options strong { font-size: 13px; }.manager-mobile-person-options span { overflow: hidden; color: #8292a5; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }.manager-mobile-operation-sheet, .manager-mobile-stocktake-sheet { display: grid; gap: 12px; }.manager-mobile-operation-sheet header, .manager-mobile-stocktake-sheet header { margin-bottom: 0; }.manager-mobile-operation-sheet p, .manager-mobile-stocktake-sheet p { margin: 0; }.manager-mobile-operation-sheet .manager-mobile-operation-tabs { margin: 0 -2px; }.manager-mobile-operation-sheet .manager-mobile-operation-tabs button { min-height: 37px; }.manager-mobile-operation-sheet .manager-mobile-submit, .manager-mobile-stocktake-sheet .manager-mobile-submit { margin-top: 2px; }
 .manager-mobile-count { min-height: 20px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .manager-mobile-count button { border: 0; padding: 2px 0; color: #2b8bd7; background: transparent; font: inherit; font-size: 12px; white-space: nowrap; }
+.manager-mobile-receive-page, .manager-mobile-borrow-page { min-height: calc(100dvh - 150px); padding-bottom: 76px; }
+.manager-mobile-received-list, .manager-mobile-borrowed-list { display: grid; gap: 9px; }
+.manager-mobile-received-card, .manager-mobile-borrowed-card { box-sizing: border-box; min-height: 108px; border: 1px solid #e1e8ef; border-radius: 8px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(54px, auto) auto; column-gap: 12px; row-gap: 9px; color: #263b54; background: #fff; }
+.manager-mobile-received-detail, .manager-mobile-borrowed-detail { grid-column: 1 / -1; width: 100%; min-width: 0; border: 0; padding: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; color: inherit; background: transparent; font: inherit; text-align: left; }
+.manager-mobile-received-detail > span, .manager-mobile-borrowed-detail > span { width: 35px; height: 35px; border-radius: 8px; display: grid; place-items: center; color: #1674ac; background: #eaf5fb; }
+.manager-mobile-borrowed-detail > span { color: #7461bf; background: #efedff; }
+.manager-mobile-received-detail > div, .manager-mobile-borrowed-detail > div { min-width: 0; display: grid; gap: 4px; }
+.manager-mobile-received-detail strong, .manager-mobile-borrowed-detail strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.manager-mobile-received-detail small, .manager-mobile-borrowed-detail small { overflow: hidden; color: #8190a1; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.manager-mobile-received-return { grid-column: 2; min-width: 54px; min-height: 30px; border: 1px solid #c8dff5; border-radius: 5px; padding: 0 10px; color: #246ca8; background: #eaf3ff; font: inherit; font-size: 12px; }
+.manager-mobile-return-page, .manager-mobile-borrow-return-page, .manager-mobile-handover-page { min-height: calc(100dvh - 150px); padding-bottom: 76px; }
+.manager-mobile-returned-list, .manager-mobile-borrow-return-list, .manager-mobile-handover-list { display: grid; gap: 9px; }
+.manager-mobile-returned-card, .manager-mobile-borrow-return-card, .manager-mobile-handover-card { min-height: 108px; box-sizing: border-box; border: 1px solid #e1e8ef; border-radius: 8px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px 10px; color: #263b54; background: #fff; }
+.manager-mobile-returned-main, .manager-mobile-borrow-return-main, .manager-mobile-handover-main { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.manager-mobile-returned-main > span, .manager-mobile-borrow-return-main > span, .manager-mobile-handover-main > span { width: 35px; height: 35px; border-radius: 8px; display: grid; place-items: center; color: #197e70; background: #e6f6f3; }
+.manager-mobile-borrow-return-main > span { color: #7461bf; background: #efedff; }
+.manager-mobile-handover-main > span { color: #a85e4f; background: #fff0ed; }
+.manager-mobile-returned-main > div, .manager-mobile-borrow-return-main > div, .manager-mobile-handover-main > div { min-width: 0; display: grid; gap: 4px; }
+.manager-mobile-returned-main strong, .manager-mobile-borrow-return-main strong, .manager-mobile-handover-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.manager-mobile-returned-main small, .manager-mobile-borrow-return-main small, .manager-mobile-handover-main small { overflow: hidden; color: #8190a1; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.manager-mobile-returned-status, .manager-mobile-borrow-return-status, .manager-mobile-handover-status { align-self: start; border-radius: 5px; padding: 4px 7px; color: #197e70; background: #e6f6f3; font-size: 11px; white-space: nowrap; }
+.manager-mobile-borrow-return-status { color: #7461bf; background: #efedff; }
+.manager-mobile-handover-status { color: #a85e4f; background: #fff0ed; }
+.manager-mobile-returned-card footer, .manager-mobile-borrow-return-card footer, .manager-mobile-handover-card footer { grid-column: 1 / -1; padding-top: 8px; border-top: 1px solid #eef2f5; display: flex; justify-content: space-between; gap: 10px; color: #8190a1; font-size: 11px; }
+.manager-mobile-receive-create, .manager-mobile-borrow-create, .manager-mobile-return-create, .manager-mobile-borrow-return-create, .manager-mobile-handover-create { width: min(528px, calc(100% - 32px)); min-height: 48px; position: fixed; z-index: 15; right: 50%; bottom: calc(72px + env(safe-area-inset-bottom)); transform: translateX(50%); border: 0; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 7px; color: #fff; background: #2b8bd7; box-shadow: 0 5px 12px rgba(35, 118, 183, .22); font: inherit; font-size: 15px; font-weight: 600; }.manager-mobile-receive-create .el-icon, .manager-mobile-borrow-create .el-icon, .manager-mobile-return-create .el-icon, .manager-mobile-borrow-return-create .el-icon, .manager-mobile-handover-create .el-icon { font-size: 18px; }
 </style>

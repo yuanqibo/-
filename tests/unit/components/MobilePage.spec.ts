@@ -344,6 +344,7 @@ describe('MobilePage ECP session gate', () => {
 
   it('shows the ECP-authorized asset ledger and pending approvals to a manager, then uses the existing decision action', async () => {
     const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadOperations = vi.fn().mockResolvedValue(undefined)
     const loadApprovals = vi.fn().mockResolvedValue(undefined)
     const decide = vi.fn().mockResolvedValue(undefined)
     mocks.usePortalSession.mockReturnValue({
@@ -352,7 +353,8 @@ describe('MobilePage ECP session gate', () => {
         name: '资产管理员', externalSubject: 'ecp:manager-1', managerRoleCode: 'admin',
         permissionCodes: [
           'asset:item:view', 'asset:inbound:view', 'asset:receive_return:view', 'asset:borrow_return:view',
-          'asset:stocktake:view', 'asset:disposal:view', 'asset:request:view', 'asset:request:review'
+          'asset:stocktake:view', 'asset:disposal:view', 'asset:request:view', 'asset:request:create', 'asset:request:review',
+          'asset:item:receive', 'asset:item:return', 'asset:item:handover', 'asset:item:borrow', 'asset:item:borrowReturn'
         ]
       }),
       errorMessage: ref('')
@@ -361,10 +363,18 @@ describe('MobilePage ECP session gate', () => {
       state: { loading: false },
       assets: ref([
         { id: 'AST-MINE', name: '管理员自己的资产', status: '领用', owner: '资产管理员', ownerSubject: 'manager-1', model: '', category: '电脑' },
-        { id: 'AST-OTHER', name: '其他同事的资产', status: '空闲', owner: '李四', ownerSubject: 'user-2', model: '', category: '电脑' }
+        { id: 'AST-OTHER', name: '其他同事的资产', status: '空闲', owner: '李四', ownerSubject: 'user-2', model: '', category: '电脑' },
+        { id: 'AST-BORROWED', name: '正在借用的投影仪', status: '借用中', owner: '王五', ownerSubject: 'user-3', model: '', category: '投影仪' }
+      ]),
+      operations: ref([
+        { id: 'TK-MOBILE-001', type: 'RETURN', assetId: 'AST-OTHER', assetName: '已退库显示器', assetCode: 'RET-001', assetCategory: '电脑', status: '已完成', date: '2026-09-05', party: '李四', location: '杭州仓库' },
+        { id: 'JJ-MOBILE-001', type: 'HANDOVER', assetId: 'AST-MINE', assetName: '已交接笔记本', assetCode: 'HANDOVER-001', assetCategory: '电脑', status: '已完成', date: '2026-09-06', party: '王五', location: '杭州仓库' },
+        { id: 'JJ-PENDING-001', type: 'HANDOVER', assetId: 'AST-MINE', assetName: '待签字笔记本', assetCode: 'HANDOVER-PENDING', assetCategory: '电脑', status: '待签字', date: '2026-09-07', party: '赵六', location: '杭州仓库' },
+        { id: 'GH-MOBILE-001', type: 'BORROW_RETURN', assetId: 'AST-BORROWED', assetName: '已归还投影仪', assetCode: 'BORROW-RETURN-001', assetCategory: '投影仪', status: '已完成', date: '2026-09-08', party: '王五', location: '杭州仓库' }
       ]),
       disposedCount: ref(3),
-      loadAssets
+      loadAssets,
+      loadOperations
     })
     mocks.useApprovals.mockReturnValue({
       rows: ref([{ id: 'REQ-MOBILE-001', type: '资产领用', applicant: '李四', asset: '其他同事的资产', status: '待审批', date: '2026-09-04' }]),
@@ -379,7 +389,7 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.find('.manager-mobile-home-approvals').exists()).toBe(true)
     expect(wrapper.find('.manager-mobile-home').text().indexOf('待处理审批')).toBeLessThan(wrapper.find('.manager-mobile-home').text().indexOf('我的数据'))
     expect(wrapper.find('.manager-mobile-home-approval-list').text()).toContain('REQ-MOBILE-001')
-    expect(wrapper.findAll('.manager-mobile-data-card')).toHaveLength(4)
+    expect(wrapper.findAll('.manager-mobile-data-card')).toHaveLength(5)
     expect(wrapper.find('.manager-mobile-home').text()).toContain('资产总数')
     expect(wrapper.find('.manager-mobile-home').text()).toContain('领用')
     expect(wrapper.find('.manager-mobile-home').text()).toContain('已处置')
@@ -390,14 +400,82 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.find('.manager-mobile-asset-list').text()).toContain('管理员自己的资产')
     expect(wrapper.find('.manager-mobile-asset-list').text()).not.toContain('其他同事的资产')
     await wrapper.find('.manager-mobile-count button').trigger('click')
-    expect(wrapper.find('.manager-mobile-count').text()).toContain('共 2 项资产')
+    expect(wrapper.find('.manager-mobile-count').text()).toContain('共 3 项资产')
     const workspaceButton = wrapper.findAll('button').find((button) => button.text().trim() === '工作台')
     await workspaceButton?.trigger('click')
-    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(8)
-    for (const label of ['资产台账', '资产入库', '领用退库', '借用归还', '资产交接', '资产盘点', '资产处置', '审批处理']) {
+    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10)
+    expect(wrapper.get('#manager-workspace-assets').text()).toBe('资产管理')
+    expect(wrapper.get('#manager-workspace-allocation').text()).toBe('资产分配')
+    for (const label of ['资产清单', '资产入库', '资产盘点', '资产处置', '领用', '领用退库', '交接', '借用', '借用归还', '审批处理']) {
       expect(wrapper.text()).toContain(label)
     }
-    const ledgerButton = wrapper.findAll('button').find((button) => button.text().includes('资产台账'))
+    const receiveButton = wrapper.findAll('button').find((button) => button.text().trim() === '领用')
+    await receiveButton?.trigger('click')
+    expect(wrapper.find('.manager-mobile-receive-page').exists()).toBe(true)
+    expect(wrapper.find('.manager-mobile-received-list').text()).toContain('管理员自己的资产')
+    expect(wrapper.find('.manager-mobile-received-return').text()).toBe('退库')
+    await wrapper.findAll('button').find((button) => button.text().trim() === '新增')?.trigger('click')
+    expect(wrapper.find('.request-dialog-stub').exists()).toBe(true)
+    await wrapper.find('.request-dialog-stub button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.manager-mobile-receive-page').exists()).toBe(true))
+    await wrapper.find('nav[aria-label="管理端导航"] button:nth-child(2)').trigger('click')
+    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10)
+    const returnButton = wrapper.findAll('button').find((button) => button.text().trim() === '领用退库')
+    await returnButton?.trigger('click')
+    expect(wrapper.find('.manager-mobile-return-page').exists()).toBe(true)
+    expect(wrapper.find('.manager-mobile-return-page').text()).toContain('当前已退库 1 项资产')
+    expect(wrapper.find('.manager-mobile-returned-list').text()).toContain('已退库显示器')
+    expect(wrapper.find('.manager-mobile-returned-list').text()).toContain('TK-MOBILE-001')
+    expect(wrapper.find('.manager-mobile-operation-tabs').exists()).toBe(false)
+    expect(wrapper.find('.manager-mobile-return-create').exists()).toBe(true)
+    await wrapper.findAll('button').find((button) => button.text().trim() === '新增')?.trigger('click')
+    expect(wrapper.find('.request-dialog-stub').exists()).toBe(true)
+    await wrapper.find('.request-dialog-stub button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.manager-mobile-return-page').exists()).toBe(true))
+    await wrapper.find('nav[aria-label="管理端导航"] button:nth-child(2)').trigger('click')
+    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10)
+    const handoverButton = wrapper.findAll('button').find((button) => button.text().trim() === '交接')
+    await handoverButton?.trigger('click')
+    expect(wrapper.find('.manager-mobile-handover-page').exists()).toBe(true)
+    expect(wrapper.find('.manager-mobile-handover-page').text()).toContain('已完成交接 1 项资产')
+    expect(wrapper.find('.manager-mobile-handover-list').text()).toContain('已交接笔记本')
+    expect(wrapper.find('.manager-mobile-handover-list').text()).toContain('JJ-MOBILE-001')
+    expect(wrapper.find('.manager-mobile-handover-list').text()).not.toContain('待签字笔记本')
+    expect(wrapper.find('.manager-mobile-operation-tabs').exists()).toBe(false)
+    expect(wrapper.find('.manager-mobile-handover-create').exists()).toBe(true)
+    await wrapper.findAll('button').find((button) => button.text().trim() === '新增')?.trigger('click')
+    expect(wrapper.find('.request-dialog-stub').exists()).toBe(true)
+    await wrapper.find('.request-dialog-stub button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.manager-mobile-handover-page').exists()).toBe(true))
+    await wrapper.find('nav[aria-label="管理端导航"] button:nth-child(2)').trigger('click')
+    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10)
+    const borrowButton = wrapper.findAll('button').find((button) => button.text().trim() === '借用')
+    await borrowButton?.trigger('click')
+    expect(wrapper.find('.manager-mobile-borrow-page').exists()).toBe(true)
+    expect(wrapper.find('.manager-mobile-borrow-page').text()).toContain('当前已借用 1 项资产')
+    expect(wrapper.find('.manager-mobile-borrowed-list').text()).toContain('正在借用的投影仪')
+    expect(wrapper.find('.manager-mobile-borrow-create').exists()).toBe(true)
+    await wrapper.findAll('button').find((button) => button.text().trim() === '新增')?.trigger('click')
+    expect(wrapper.find('.request-dialog-stub').exists()).toBe(true)
+    await wrapper.find('.request-dialog-stub button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.manager-mobile-borrow-page').exists()).toBe(true))
+    await wrapper.find('nav[aria-label="管理端导航"] button:nth-child(2)').trigger('click')
+    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10)
+    const borrowReturnButton = wrapper.findAll('button').find((button) => button.text().trim() === '借用归还')
+    await borrowReturnButton?.trigger('click')
+    expect(wrapper.find('.manager-mobile-borrow-return-page').exists()).toBe(true)
+    expect(wrapper.find('.manager-mobile-borrow-return-page').text()).toContain('已归还 1 项资产')
+    expect(wrapper.find('.manager-mobile-borrow-return-list').text()).toContain('已归还投影仪')
+    expect(wrapper.find('.manager-mobile-borrow-return-list').text()).toContain('GH-MOBILE-001')
+    expect(wrapper.find('.manager-mobile-operation-tabs').exists()).toBe(false)
+    expect(wrapper.find('.manager-mobile-borrow-return-create').exists()).toBe(true)
+    await wrapper.findAll('button').find((button) => button.text().trim() === '新增')?.trigger('click')
+    expect(wrapper.find('.request-dialog-stub').exists()).toBe(true)
+    await wrapper.find('.request-dialog-stub button').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.manager-mobile-borrow-return-page').exists()).toBe(true))
+    await wrapper.find('nav[aria-label="管理端导航"] button:nth-child(2)').trigger('click')
+    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10)
+    const ledgerButton = wrapper.findAll('button').find((button) => button.text().includes('资产清单'))
     await ledgerButton?.trigger('click')
     expect(wrapper.text()).toContain('其他同事的资产')
     await wrapper.find('.manager-mobile-asset-list button').trigger('click')
@@ -406,7 +484,7 @@ describe('MobilePage ECP session gate', () => {
     await vi.waitFor(() => expect(wrapper.find('[aria-label="资产详情"]').exists()).toBe(false))
     expect(wrapper.find('.manager-mobile-asset-list').exists()).toBe(true)
     window.history.back()
-    await vi.waitFor(() => expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(8))
+    await vi.waitFor(() => expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10))
 
     await wrapper.findAll('button').find((button) => button.text().trim() === '工作台')?.trigger('click')
     const approvalsButton = wrapper.findAll('button').find((button) => button.text().includes('审批处理'))
@@ -448,7 +526,7 @@ describe('MobilePage ECP session gate', () => {
 
     const wrapper = mountPage()
     await wrapper.findAll('button').find((button) => button.text().trim() === '工作台')?.trigger('click')
-    await wrapper.findAll('button').find((button) => button.text().includes('资产台账'))?.trigger('click')
+    await wrapper.findAll('button').find((button) => button.text().includes('资产清单'))?.trigger('click')
     await wrapper.vm.$nextTick()
 
     const toolbar = wrapper.find('.manager-mobile-assets-toolbar')

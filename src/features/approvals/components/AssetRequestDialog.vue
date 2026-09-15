@@ -8,7 +8,7 @@ import { fetchSelfServiceAssets, searchDirectoryPeople } from '../../assets/api/
 import { useAssets } from '../../assets/composables/useAssets'
 import { extractScannedAssetCode } from '../../assets/composables/assetScan'
 import type { ApprovalRecord } from '../types/approval'
-import { displayAssetCode, type AssetRecord, type CatalogNode, type DirectoryPerson } from '../../assets/types/assets'
+import { displayAssetCode, displayAssetStatus, type AssetRecord, type CatalogNode, type DirectoryPerson } from '../../assets/types/assets'
 import { fetchRequestOperators, type RequestOperator } from '../api/approvals.api'
 import { useApprovals } from '../composables/useApprovals'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
@@ -35,8 +35,12 @@ const props = withDefaults(defineProps<{
   type?: string
   preselectedAssetId?: string
   mobile?: boolean
+  mobileTitle?: string
+  managerReturn?: boolean
+  managerGiveBack?: boolean
+  managerHandover?: boolean
   assetPickerOpen?: boolean
-}>(), { type: '资产领用', preselectedAssetId: '', mobile: false, assetPickerOpen: false })
+}>(), { type: '资产领用', preselectedAssetId: '', mobile: false, mobileTitle: '', managerReturn: false, managerGiveBack: false, managerHandover: false, assetPickerOpen: false })
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   'update:asset-picker-open': [value: boolean]
@@ -204,9 +208,11 @@ const requestAssets = computed(() => assets.value.filter((item) => {
     return selfServiceAssets.value.some((candidate) => candidate.id === item.id)
       && item.status === '空闲'
   }
-  if (isSelfGiveBack.value) return ['借用', '借用中'].includes(item.status) && belongsToCurrentEmployee(item)
-  if (isSelfReturn.value) return item.status === '领用' && belongsToCurrentEmployee(item)
-  if (isHandover.value) return ['领用', '借用', '借用中'].includes(item.status) && belongsToCurrentEmployee(item)
+  if (isSelfGiveBack.value) return displayAssetStatus(item) === '借用'
+    && (props.managerGiveBack || belongsToCurrentEmployee(item))
+  if (isSelfReturn.value) return displayAssetStatus(item) === '领用' && (props.managerReturn || belongsToCurrentEmployee(item))
+  if (isHandover.value) return ['领用', '借用'].includes(displayAssetStatus(item))
+    && (props.managerHandover || belongsToCurrentEmployee(item))
   return item.status === '空闲'
 }))
 const filteredRequestAssets = computed(() => {
@@ -263,12 +269,15 @@ const mobileAssetsEmptyMessage = computed(() => {
   if (isSelfReceive.value) return '当前没有可领用的空闲资产'
   if (isSelfBorrow.value) return '当前没有可借用的空闲资产'
   if (isSelfReturn.value) return '没有可退还的本人领用资产'
-  if (isSelfGiveBack.value) return '没有可归还的本人借用资产'
-  return '没有可交接的本人资产'
+  if (isSelfGiveBack.value) return props.managerGiveBack ? '当前没有可归还的借用资产' : '没有可归还的本人借用资产'
+  return props.managerHandover ? '当前没有可交接的领用或借用资产' : '没有可交接的本人资产'
 })
+const mobileAssetListTitle = computed(() => isHandover.value ? '可交接资产' : '资产列表')
+const mobileAssetPickerTitle = computed(() => isHandover.value ? '选择可交接资产' : '选择资产')
 const mobileRequestTitle = computed(() => props.assetPickerOpen
-  ? '选择资产'
-  : isHandover.value
+  ? mobileAssetPickerTitle.value
+  : props.mobileTitle.trim()
+    || (isHandover.value
     ? '资产交接'
     : isSelfReturn.value
       ? '资产退还'
@@ -276,7 +285,7 @@ const mobileRequestTitle = computed(() => props.assetPickerOpen
         ? '资产归还'
         : isSelfBorrow.value
           ? '资产借用'
-          : '资产领用')
+          : '资产领用'))
 const mobilePickerTitle = computed(() => ({
   location: '选择所在位置',
   operator: '选择经办人',
@@ -607,12 +616,12 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
   <template v-if="isMobileAssetRequest">
     <section v-if="modelValue" class="mobile-self-service-page" :class="{ 'mobile-self-service-page--picker': props.assetPickerOpen }" :aria-label="mobileRequestTitle">
       <template v-if="props.assetPickerOpen">
-        <section class="mobile-request-asset-page" aria-label="选择资产">
+        <section class="mobile-request-asset-page" :aria-label="mobileAssetPickerTitle">
           <div class="mobile-request-asset-toolbar">
             <label class="mobile-request-asset-search"><el-icon><Search /></el-icon><input v-model="assetQuery" type="search" inputmode="search" autocomplete="off" placeholder="请输入关键词搜索" @keyup.enter="selectAssetFromSearch"></label>
             <button type="button" class="mobile-request-asset-scan" aria-label="飞书扫码选择资产" :disabled="mobileScanBusy" @click="scanMobileAsset"><el-icon><FullScreen /></el-icon></button>
           </div>
-          <div class="mobile-request-asset-count">资产数量：<strong>{{ mobilePickerAssets.length }}</strong></div>
+          <div class="mobile-request-asset-count">{{ isHandover ? '可交接资产' : '资产数量' }}：<strong>{{ mobilePickerAssets.length }}</strong></div>
           <div v-if="isAvailableSelfService && !selfServiceAssetsLoaded" class="mobile-request-asset-empty">正在加载可用资产</div>
           <div v-else-if="mobilePickerAssets.length" class="mobile-request-asset-list">
             <label v-for="item in mobilePickerAssets" :key="item.id" class="mobile-request-asset-card" :class="{ selected: form.assetIds.includes(item.id) }">
@@ -681,8 +690,8 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <span class="mobile-self-service-label">操作备注</span>
             <textarea v-model="form.reason" rows="2" maxlength="500" placeholder="请输入"></textarea>
           </label>
-          <section class="mobile-request-selected-assets" aria-label="资产列表">
-            <div class="mobile-request-selected-assets-head"><strong>资产列表</strong><button type="button" aria-label="添加资产" :disabled="!mobileEligibleAssetCount" @click="emit('update:asset-picker-open', true)"><el-icon><Plus /></el-icon></button></div>
+          <section class="mobile-request-selected-assets" :aria-label="mobileAssetListTitle">
+            <div class="mobile-request-selected-assets-head"><strong>{{ mobileAssetListTitle }}</strong><button type="button" aria-label="添加资产" :disabled="!mobileEligibleAssetCount" @click="emit('update:asset-picker-open', true)"><el-icon><Plus /></el-icon></button></div>
             <div v-if="selectedAssets.length" class="mobile-request-selected-list">
               <article v-for="item in selectedAssets" :key="item.id" class="mobile-request-selected-card"><div><strong>{{ displayAssetCode(item) }}</strong><span>{{ item.name || '-' }}</span></div><button type="button" :aria-label="`移除资产 ${displayAssetCode(item)}`" @click="setAssetSelected(item.id, false)"><el-icon><Close /></el-icon></button></article>
             </div>
@@ -791,7 +800,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
               <el-checkbox :model-value="form.assetIds.includes(item.id)" :aria-label="`选择资产 ${displayAssetCode(item)}`" @change="setAssetSelected(item.id, Boolean($event))" />
               <span><strong class="asset-code-text">{{ displayAssetCode(item) }}</strong><em>{{ item.name }}</em><small>{{ assetMeta(item) }}</small></span>
             </label>
-            <div v-if="!filteredRequestAssets.length" class="handover-asset-empty">{{ selfServiceAssetsError || (isAvailableSelfService && (!selectedCategory || selectedCategoryIsParent) ? '请选择子分类查看资产' : isSelfReceive ? '当前分类没有可领用的空闲资产' : isSelfBorrow ? '当前分类没有可借用的空闲资产' : isSelfGiveBack ? '没有可归还的本人借用资产' : isSelfReturn ? '没有可退还的本人领用资产' : '没有符合条件的本人资产') }}</div>
+            <div v-if="!filteredRequestAssets.length" class="handover-asset-empty">{{ selfServiceAssetsError || (isAvailableSelfService && (!selectedCategory || selectedCategoryIsParent) ? '请选择子分类查看资产' : isSelfReceive ? '当前分类没有可领用的空闲资产' : isSelfBorrow ? '当前分类没有可借用的空闲资产' : isSelfGiveBack ? (managerGiveBack ? '当前没有可归还的借用资产' : '没有可归还的本人借用资产') : isSelfReturn ? '没有可退还的本人领用资产' : '没有符合条件的本人资产') }}</div>
           </div>
         </div>
         <div class="handover-asset-column selected-column">

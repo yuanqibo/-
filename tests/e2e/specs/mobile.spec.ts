@@ -137,11 +137,23 @@ test.describe('移动资产工作台', () => {
     test.skip(!isMobile, '仅在移动端项目执行')
     await installApiMocks(page, {
       assets: [{
-        id: 'MOB-001', name: '移动端测试笔记本', status: '退库审批中', category: 'IT设备', type: '设备',
+        id: 'MOB-001', name: '移动端测试笔记本', status: '领用', category: 'IT设备', type: '设备',
         owner: '测试管理员', ownerSubject: 'E2E001', department: '研发部', company: '示例公司',
         location: '杭州仓库', custodian: '管理员', model: 'M-1', brand: '测试品牌', sn: 'MOB-SN-001',
         assetTag: '', supplier: '测试供应商', price: 5000, purchaseDate: '2026-07-01',
         warrantyDate: '2029-07-01', note: '', lifecycle: []
+      }, {
+        id: 'MOB-RETURN-OTHER', name: '同事领用显示器', status: '领用', category: '显示器', type: '设备',
+        owner: '其他同事', ownerSubject: 'E2E002', department: '产品部', company: '示例公司',
+        location: '上海办公室', custodian: '管理员', model: 'M-2', brand: '测试品牌', sn: 'MOB-SN-RETURN-OTHER',
+        assetTag: '', supplier: '测试供应商', price: 2400, purchaseDate: '2026-07-02',
+        warrantyDate: '2029-07-02', note: '', lifecycle: []
+      }, {
+        id: 'MOB-BORROWED-001', name: '移动端借用投影仪', status: '借用中', category: '投影仪', type: '设备',
+        owner: '借用员工', ownerSubject: 'E2E003', department: '产品部', company: '示例公司',
+        location: '上海办公室', custodian: '管理员', model: 'P-1', brand: '测试品牌', sn: 'MOB-SN-BORROWED',
+        assetTag: '', supplier: '测试供应商', price: 3800, purchaseDate: '2026-07-03',
+        warrantyDate: '2029-07-03', note: '', lifecycle: []
       }],
       disposedCount: 2,
       approvals: [{
@@ -161,14 +173,14 @@ test.describe('移动资产工作台', () => {
     const [approvalBox, dataBox] = await Promise.all([approvalHeading.boundingBox(), dataHeading.boundingBox()])
     expect(approvalBox?.y).toBeLessThan(dataBox?.y || Number.POSITIVE_INFINITY)
     await expect(page.locator('.manager-mobile-home-approval-list')).toContainText('MOB-REQ-001')
-    await expect(page.locator('.manager-mobile-data-card').filter({ hasText: '资产总数' })).toContainText('1')
-    await expect(page.locator('.manager-mobile-data-card').filter({ hasText: '领用' })).toContainText('1')
+    await expect(page.locator('.manager-mobile-data-card').filter({ hasText: '资产总数' })).toContainText('3')
+    await expect(page.locator('.manager-mobile-data-card').filter({ hasText: '领用' })).toContainText('2')
     await expect(page.locator('.manager-mobile-data-card').filter({ hasText: '已处置' })).toContainText('2')
     await page.locator('.manager-mobile-data-card').filter({ hasText: '领用' }).click()
     await expect(page.locator('.manager-mobile-asset-list')).toContainText('移动端测试笔记本')
-    await expect(page.locator('.manager-mobile-count')).toContainText('共 1 项领用资产')
+    await expect(page.locator('.manager-mobile-count')).toContainText('共 2 项领用资产')
     await page.getByRole('button', { name: '清除筛选', exact: true }).click()
-    await expect(page.locator('.manager-mobile-count')).toContainText('共 1 项资产')
+    await expect(page.locator('.manager-mobile-count')).toContainText('共 3 项资产')
     const scanAlignment = await page.getByRole('button', { name: '飞书扫码查资产', exact: true }).evaluate((button) => {
       const buttonBox = button.getBoundingClientRect()
       const iconBox = button.querySelector('.el-icon')?.getBoundingClientRect()
@@ -186,10 +198,82 @@ test.describe('移动资产工作台', () => {
     await page.getByRole('button', { name: '切换至管理端', exact: true }).click()
     await expect(page.locator('.manager-mobile-app')).toBeVisible()
     await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
-    for (const label of ['资产台账', '资产入库', '领用退库', '借用归还', '资产交接', '资产盘点', '资产处置', '审批处理']) {
+    await expect(page.getByRole('heading', { name: '资产分配', exact: true })).toBeVisible()
+    for (const label of ['资产清单', '资产入库', '资产盘点', '资产处置', '领用', '领用退库', '交接', '借用', '借用归还', '审批处理']) {
       await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible()
     }
-    await page.getByRole('button', { name: '资产台账', exact: true }).click()
+    await page.getByRole('button', { name: '领用', exact: true }).click()
+    await expect(page.locator('.manager-mobile-receive-page')).toContainText('移动端测试笔记本')
+    await expect(page.locator('.manager-mobile-received-return')).toBeVisible()
+    await page.getByRole('button', { name: '新增', exact: true }).click()
+    await expect(page.locator('.mobile-self-service-page')).toBeVisible()
+    await expect(page.locator('.mobile-self-service-page').getByText('领用人', { exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '新增', exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '资产清单', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '领用退库', exact: true }).click()
+    await expect(page.locator('.manager-mobile-return-page')).toContainText('当前已退库 1 项资产')
+    await expect(page.locator('.manager-mobile-returned-list')).toContainText('TK-001')
+    await expect(page.locator('.manager-mobile-operation-tabs')).toHaveCount(0)
+    await page.getByRole('button', { name: '新增', exact: true }).click()
+    await expect(page.locator('.mobile-self-service-page')).toBeVisible()
+    await expect(page.locator('.mobile-self-service-page')).toHaveAttribute('aria-label', '新增退库单')
+    await expect(page.locator('.mobile-self-service-page').getByText('退库人', { exact: true })).toBeVisible()
+    await page.locator('.mobile-self-service-page').getByRole('button', { name: '添加资产', exact: true }).click()
+    await expect(page.getByText('资产编码：MOB-001', { exact: true })).toBeVisible()
+    await expect(page.getByText('资产编码：MOB-RETURN-OTHER', { exact: true })).toBeVisible()
+    await page.locator('.mobile-self-service-page').getByRole('button', { name: '确定', exact: true }).click()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '新增', exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '资产清单', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '交接', exact: true }).click()
+    await expect(page.locator('.manager-mobile-handover-page')).toContainText('已完成交接 1 项资产')
+    await expect(page.locator('.manager-mobile-handover-list')).toContainText('JJ-001')
+    await expect(page.locator('.manager-mobile-operation-tabs')).toHaveCount(0)
+    await page.getByRole('button', { name: '新增', exact: true }).click()
+    await expect(page.locator('.mobile-self-service-page')).toHaveAttribute('aria-label', '新增交接单')
+    await expect(page.locator('.mobile-self-service-page').getByText('可交接资产', { exact: true })).toBeVisible()
+    await page.locator('.mobile-self-service-page').getByRole('button', { name: '添加资产', exact: true }).click()
+    await expect(page.locator('.mobile-request-asset-page')).toHaveAttribute('aria-label', '选择可交接资产')
+    await expect(page.getByText('可交接资产：3', { exact: true })).toBeVisible()
+    await expect(page.getByText('资产编码：MOB-001', { exact: true })).toBeVisible()
+    await expect(page.getByText('资产编码：MOB-RETURN-OTHER', { exact: true })).toBeVisible()
+    await expect(page.getByText('资产编码：MOB-BORROWED-001', { exact: true })).toBeVisible()
+    await page.locator('.mobile-self-service-page').getByRole('button', { name: '确定', exact: true }).click()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '新增', exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '资产清单', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '借用', exact: true }).click()
+    await expect(page.locator('.manager-mobile-borrow-page')).toContainText('当前已借用 1 项资产')
+    await expect(page.locator('.manager-mobile-borrowed-list')).toContainText('移动端借用投影仪')
+    await expect(page.locator('.manager-mobile-borrow-create')).toBeVisible()
+    await page.getByRole('button', { name: '新增', exact: true }).click()
+    await expect(page.locator('.mobile-self-service-page')).toHaveAttribute('aria-label', '资产借用')
+    await expect(page.locator('.mobile-self-service-page').getByText('借用人', { exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '新增', exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '资产清单', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '借用归还', exact: true }).click()
+    await expect(page.locator('.manager-mobile-borrow-return-page')).toContainText('已归还 1 项资产')
+    await expect(page.locator('.manager-mobile-borrow-return-list')).toContainText('GH-002')
+    await expect(page.locator('.manager-mobile-operation-tabs')).toHaveCount(0)
+    await page.getByRole('button', { name: '新增', exact: true }).click()
+    await expect(page.locator('.mobile-self-service-page')).toHaveAttribute('aria-label', '资产归还')
+    await expect(page.locator('.mobile-self-service-page').getByText('归还人', { exact: true })).toBeVisible()
+    await page.locator('.mobile-self-service-page').getByRole('button', { name: '添加资产', exact: true }).click()
+    await expect(page.getByText('资产编码：MOB-BORROWED-001', { exact: true })).toBeVisible()
+    await expect(page.getByText('资产编码：MOB-001', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('资产编码：MOB-RETURN-OTHER', { exact: true })).toHaveCount(0)
+    await page.locator('.mobile-self-service-page').getByRole('button', { name: '确定', exact: true }).click()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '新增', exact: true })).toBeVisible()
+    await page.goBack()
+    await expect(page.getByRole('button', { name: '资产清单', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '资产清单', exact: true }).click()
     await expect(page.getByText('移动端测试笔记本', { exact: true })).toBeVisible()
     await expect(page.getByRole('navigation', { name: '管理端导航' })).toBeVisible()
     await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
