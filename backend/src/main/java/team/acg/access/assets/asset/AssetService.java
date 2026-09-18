@@ -1163,7 +1163,10 @@ public class AssetService {
     }
 
     private void normalizeUnassignedUsage(JsonNode source) {
-        if (source == null || !source.isObject() || !UNASSIGNED.contains(source.path("status").asText())) return;
+        if (source == null || !source.isObject()) return;
+        String status = source.path("status").asText();
+        boolean disposalAsset = Set.of("处置中", "已处置").contains(status);
+        if (!UNASSIGNED.contains(status) && !disposalAsset) return;
         ObjectNode asset = (ObjectNode) source;
         asset.put("owner", "未分配");
         CURRENT_USAGE_FIELDS.forEach(field -> asset.put(field, ""));
@@ -1276,9 +1279,10 @@ public class AssetService {
         if (!allowedLocations.contains(location)) {
             throw new IllegalArgumentException("Asset location is not present in the server catalog: " + location);
         }
-        String owner = asset.path("owner").asText("").trim();
-        if (!owner.isBlank() && !"未分配".equals(owner)) requiredText(asset, "ownerSubject", 191);
         String status = requiredText(asset, "status", 32);
+        String owner = asset.path("owner").asText("").trim();
+        boolean usageStatus = !UNASSIGNED.contains(status) && !Set.of("处置中", "已处置").contains(status);
+        if (usageStatus && !owner.isBlank() && !"未分配".equals(owner)) requiredText(asset, "ownerSubject", 191);
         if (!ids.add(id)) throw new IllegalArgumentException("Duplicate asset id: " + id);
         if (!id.matches("[A-Za-z0-9._:/-]+")) throw new IllegalArgumentException("Invalid asset id: " + id);
         if (!ALLOWED_STATUS.contains(status)) throw new IllegalArgumentException("Unsupported asset status: " + status);

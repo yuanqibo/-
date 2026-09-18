@@ -9942,7 +9942,8 @@ td .link {
 .disposal-create-form .el-form-item__content { min-width: 0; }
 .disposal-create-form .el-input__wrapper,
 .disposal-create-form .el-select__wrapper { min-height: 34px; }
-.disposal-create-form .el-input-number .el-input__inner { text-align: left; }
+.disposal-create-form .el-input-number input.el-input__inner,
+.disposal-create-form .el-input-number .el-input__inner { text-align: left !important; text-align-last: left; }
 .disposal-form-wide { grid-column: 1 / -1; }
 .disposal-description-field { align-items: flex-start !important; }
 .disposal-description-field .el-textarea__inner { min-height: 78px !important; padding: 8px 11px; }
