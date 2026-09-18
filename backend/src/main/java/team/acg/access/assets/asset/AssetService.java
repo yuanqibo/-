@@ -44,6 +44,8 @@ public class AssetService {
         "处置中", "已处置", "已报废");
     private static final Set<String> UNASSIGNED = Set.of("空闲", "闲置", "上架", "待验收");
     private static final Set<String> ASSIGNABLE = Set.of("空闲");
+    private static final Set<String> LOCAL_DISPOSAL_WORKFLOW_ACTIONS = Set.of(
+        "disposal-start", "disposal-complete", "disposal-cancel");
     private static final Set<String> PENDING_SIGNATURE_STATUSES = Set.of("领用待签字", "借用待签字", "交接待签字");
     private static final Set<String> CURRENT_USAGE_FIELDS = Set.of(
         "ownerSubject", "company", "companyUnionId", "department", "departmentUnionId",
@@ -248,7 +250,17 @@ public class AssetService {
 
     @Transactional
     public Instant replaceAll(List<JsonNode> assets) {
-        assertWritable();
+        return replaceAll(assets, true);
+    }
+
+    /**
+     * Persists an asset snapshot after a lifecycle command. Disposal is a local
+     * business workflow while the legacy operation proxy is enabled: AMS does
+     * not expose a disposal command, so the catalog guard must not reject the
+     * workflow state transition itself.
+     */
+    private Instant replaceAll(List<JsonNode> assets, boolean enforceWritable) {
+        if (enforceWritable) assertWritable();
         if (assets == null || assets.size() > MAX_ASSETS) {
             throw new IllegalArgumentException("Asset snapshot exceeds the 5000 record limit");
         }
@@ -362,7 +374,8 @@ public class AssetService {
     public List<JsonNode> execute(String action, List<String> assetIds, JsonNode fields) {
         if (action == null || action.isBlank()) throw new IllegalArgumentException("Asset action is required");
         boolean delegated = legacyOperationGateway != null && legacyOperationGateway.supports(action);
-        if (!delegated) assertWritable();
+        boolean localDisposalWorkflow = isLocalDisposalWorkflow(action);
+        if (!delegated && !localDisposalWorkflow) assertWritable();
         int maximum = isImportAction(action) ? MAX_ASSETS : 500;
         if (assetIds == null || assetIds.isEmpty() || assetIds.size() > maximum) {
             throw new IllegalArgumentException("Asset command requires between 1 and " + maximum + " asset ids");
@@ -412,9 +425,14 @@ public class AssetService {
             .filter(asset -> !"cancel-inbound".equals(action) || !selected.containsKey(asset.path("id").asText()))
             .map(asset -> (JsonNode) selected.getOrDefault(asset.path("id").asText(), (ObjectNode) asset))
             .toList();
-        replaceAll(updated);
+        replaceAll(updated, !localDisposalWorkflow);
         recordCommandOperations(action, selected, before, fields, importOperations);
         return selected.values().stream().map(JsonNode.class::cast).toList();
+    }
+
+    private boolean isLocalDisposalWorkflow(String action) {
+        return legacySyncEnabled && legacySyncReadOnly && legacyOperationGateway != null
+            && LOCAL_DISPOSAL_WORKFLOW_ACTIONS.contains(action);
     }
 
     @Transactional
