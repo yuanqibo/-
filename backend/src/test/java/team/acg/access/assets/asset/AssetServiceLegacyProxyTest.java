@@ -96,6 +96,46 @@ class AssetServiceLegacyProxyTest {
             .hasMessageContaining("Asset catalog is read-only while legacy AMS is the source of truth");
     }
 
+    @Test
+    void disposalDoesNotValidateOwnerSubjectsOnUnrelatedLegacyAssets() throws Exception {
+        AssetRepository repository = mock(AssetRepository.class);
+        AssetOperationRepository operations = mock(AssetOperationRepository.class);
+        PortalReferenceCatalog references = mock(PortalReferenceCatalog.class);
+        LegacyAssetOperationGateway gateway = mock(LegacyAssetOperationGateway.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<LegacyAssetOperationGateway> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(gateway);
+        when(gateway.supports(any())).thenReturn(false);
+        when(references.categories()).thenReturn(Set.of("电脑"));
+        when(references.locations()).thenReturn(Set.of("总部"));
+
+        ObjectNode disposalTarget = mapper.createObjectNode().put("id", "legacy-asset-9")
+            .put("name", "待处置电脑").put("category", "电脑").put("location", "总部")
+            .put("owner", "历史责任人").put("ownerSubject", "").put("status", "空闲");
+        disposalTarget.putArray("lifecycle");
+        ObjectNode unrelatedLegacyAsset = mapper.createObjectNode().put("id", "legacy-asset-10")
+            .put("name", "历史领用电脑").put("category", "电脑").put("location", "总部")
+            .put("owner", "历史用户").put("ownerSubject", "").put("status", "领用");
+        unrelatedLegacyAsset.putArray("lifecycle");
+        when(repository.findAll()).thenReturn(List.of(disposalTarget, unrelatedLegacyAsset));
+        when(repository.findAllRecords()).thenReturn(Map.of(
+            "legacy-asset-9", new AssetRepository.AssetRecord(disposalTarget, 1L),
+            "legacy-asset-10", new AssetRepository.AssetRecord(unrelatedLegacyAsset, 1L)));
+
+        AssetService service = new AssetService(repository, mapper, references, mock(AssetCodeGenerator.class),
+            mock(AssetWorkflowPolicy.class), operations, mock(SelfServiceAssetScopeService.class), provider);
+        setBoolean(service, "legacySyncEnabled", true);
+        setBoolean(service, "legacySyncReadOnly", true);
+
+        List<JsonNode> result = service.execute("disposal-start", List.of("legacy-asset-9"),
+            mapper.createObjectNode().put("date", "2026-09-18")
+                .put("disposalId", "CZ202609180002").put("operator", "管理员"));
+
+        assertThat(result).singleElement().extracting(asset -> asset.path("status").asText())
+            .isEqualTo("处置中");
+        verify(repository).replaceAll(any(), any(), any());
+    }
+
     private void setBoolean(AssetService service, String fieldName, boolean value) throws Exception {
         Field field = AssetService.class.getDeclaredField(fieldName);
         field.setAccessible(true);

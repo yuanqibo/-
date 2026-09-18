@@ -260,6 +260,15 @@ public class AssetService {
      * workflow state transition itself.
      */
     private Instant replaceAll(List<JsonNode> assets, boolean enforceWritable) {
+        return replaceAll(assets, enforceWritable, true);
+    }
+
+    /**
+     * Local disposal only changes the selected asset status. Legacy AMS rows
+     * may have an owner name without an ECP owner subject, so that unrelated
+     * historical data must not block this local status transition.
+     */
+    private Instant replaceAll(List<JsonNode> assets, boolean enforceWritable, boolean validateOwnerSubjects) {
         if (enforceWritable) assertWritable();
         if (assets == null || assets.size() > MAX_ASSETS) {
             throw new IllegalArgumentException("Asset snapshot exceeds the 5000 record limit");
@@ -273,7 +282,7 @@ public class AssetService {
         Set<String> ids = new HashSet<>();
         assets.forEach(this::normalizeUnassignedUsage);
         assets.forEach(asset -> validate(asset, existing.get(asset.path("id").asText()), ids,
-            allowedCategories, allowedLocations));
+            allowedCategories, allowedLocations, validateOwnerSubjects));
         existing.forEach((id, asset) -> {
             if (!ids.contains(id) && !UNASSIGNED.contains(asset.path("status").asText())) {
                 throw new IllegalArgumentException("Only available assets can be deleted: " + id);
@@ -360,7 +369,7 @@ public class AssetService {
         }
 
         Set<String> validatedIds = new HashSet<>();
-        replacement.forEach(asset -> validate(asset, null, validatedIds, allowedCategories, allowedLocations));
+        replacement.forEach(asset -> validate(asset, null, validatedIds, allowedCategories, allowedLocations, true));
         Instant now = Instant.now();
         repository.replaceAll(replacement, existingRecords, now);
         auditChanges(existing, replacement, now);
@@ -425,7 +434,7 @@ public class AssetService {
             .filter(asset -> !"cancel-inbound".equals(action) || !selected.containsKey(asset.path("id").asText()))
             .map(asset -> (JsonNode) selected.getOrDefault(asset.path("id").asText(), (ObjectNode) asset))
             .toList();
-        replaceAll(updated, !localDisposalWorkflow);
+        replaceAll(updated, !localDisposalWorkflow, !localDisposalWorkflow);
         recordCommandOperations(action, selected, before, fields, importOperations);
         return selected.values().stream().map(JsonNode.class::cast).toList();
     }
@@ -1267,7 +1276,8 @@ public class AssetService {
     }
 
     private void validate(JsonNode asset, JsonNode existing, Set<String> ids,
-                          Set<String> allowedCategories, Set<String> allowedLocations) {
+                          Set<String> allowedCategories, Set<String> allowedLocations,
+                          boolean validateOwnerSubjects) {
         if (asset == null || !asset.isObject()) throw new IllegalArgumentException("Every asset must be an object");
         String id = requiredText(asset, "id", 191);
         requiredText(asset, "name", 255);
@@ -1282,7 +1292,9 @@ public class AssetService {
         String status = requiredText(asset, "status", 32);
         String owner = asset.path("owner").asText("").trim();
         boolean usageStatus = !UNASSIGNED.contains(status) && !Set.of("处置中", "已处置").contains(status);
-        if (usageStatus && !owner.isBlank() && !"未分配".equals(owner)) requiredText(asset, "ownerSubject", 191);
+        if (validateOwnerSubjects && usageStatus && !owner.isBlank() && !"未分配".equals(owner)) {
+            requiredText(asset, "ownerSubject", 191);
+        }
         if (!ids.add(id)) throw new IllegalArgumentException("Duplicate asset id: " + id);
         if (!id.matches("[A-Za-z0-9._:/-]+")) throw new IllegalArgumentException("Invalid asset id: " + id);
         if (!ALLOWED_STATUS.contains(status)) throw new IllegalArgumentException("Unsupported asset status: " + status);
