@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/asset-disposals")
@@ -82,7 +83,10 @@ public class AssetDisposalController {
         ObjectNode fields = actorFields(request, operator);
         fields.put("date", LocalDate.now().toString());
         fields.put("disposalId", id);
-        assetService.execute("disposal-start", assetIds, fields);
+        List<JsonNode> transitionedAssets = assetService.execute("disposal-start", assetIds, fields);
+        Map<String, JsonNode> transitionedById = transitionedAssets.stream()
+            .collect(Collectors.toMap(asset -> asset.path("id").asText(), asset -> asset,
+                (left, right) -> left, LinkedHashMap::new));
 
         ObjectNode item = mapper.createObjectNode();
         item.put("id", id);
@@ -99,7 +103,7 @@ public class AssetDisposalController {
 
         ArrayNode lines = mapper.createArrayNode();
         assetIds.forEach(assetId -> {
-            JsonNode asset = byId.get(assetId);
+            JsonNode asset = transitionedById.getOrDefault(assetId, byId.get(assetId));
             ObjectNode line = asset.deepCopy();
             line.put("assetId", assetId);
             line.put("status", "待处置");

@@ -148,9 +148,24 @@ const actionStatuses: Partial<Record<AssetCommand, string[]>> = {
   'borrow-return': ['借用', '借用中'],
   handover: ['领用', '借用', '借用中']
 }
+/**
+ * AMS can expose a completed assignment as a workflow label while the local
+ * read model stores the generic `流程中` status. Treat only the verified
+ * receive/borrow labels as their actionable lifecycle state; other workflows
+ * remain blocked until they finish.
+ */
+const actionStatus = (item: AssetRecord): string => {
+  const status = String(item.status || '').trim()
+  if (status === '领用中' || status === '借用中') return status === '领用中' ? '领用' : '借用'
+  if (status !== '流程中') return status
+  const legacyStatus = String(item.legacyStatusDisplay || '').trim().replace(/（.*$/, '')
+  if (legacyStatus === '领用中') return '领用'
+  if (legacyStatus === '借用中') return '借用'
+  return status
+}
 const assetsAllowAction = (items: AssetRecord[], action: AssetCommand): boolean => {
   const allowed = actionStatuses[action]
-  return !allowed || items.every((item) => allowed.includes(item.status))
+  return !allowed || items.every((item) => allowed.includes(actionStatus(item)))
 }
 const actionStatusWarning = (action: AssetCommand): string => ({
   receive: '领用只能选择空闲资产',
@@ -396,10 +411,11 @@ const dateInRange = (value: unknown, range: DateRange): boolean => {
 const filteredAssets = computed(() => {
   const keyword = query.value
   return assets.value.filter((item) => {
+    const currentStatus = actionStatus(item)
     const modeMatch = isReceiveFlowMode.value
-      ? ['闲置', '空闲', '领用', '领用中'].includes(item.status)
+      ? ['闲置', '空闲', '领用'].includes(currentStatus)
       : props.mode === 'borrow-return'
-        ? ['闲置', '空闲', '借用', '借用中'].includes(item.status)
+        ? ['闲置', '空闲', '借用'].includes(currentStatus)
         : true
     return modeMatch
       && (!isOffboardedOwnerFilterActive.value || isOffboardedAssetOwner(item))
@@ -687,10 +703,11 @@ const operationId = (item: AssetRecord, prefix: string): string => String(
 )
 const receiveAction = computed<AssetCommand>(() => receiveReturnTab.value === 'return' ? 'return' : receiveReturnTab.value === 'handover' ? 'handover' : 'receive')
 const pickerCandidates = computed(() => assets.value.filter((item) => {
-  if (pickerAction.value === 'receive' || pickerAction.value === 'borrow') return item.status === '空闲'
-  if (pickerAction.value === 'return') return ['领用', '领用中'].includes(item.status)
-  if (pickerAction.value === 'handover') return ['领用', '借用', '借用中', '交接待签字'].includes(item.status)
-  if (pickerAction.value === 'borrow-return') return ['借用', '借用中'].includes(item.status)
+  const currentStatus = actionStatus(item)
+  if (pickerAction.value === 'receive' || pickerAction.value === 'borrow') return currentStatus === '空闲'
+  if (pickerAction.value === 'return') return currentStatus === '领用'
+  if (pickerAction.value === 'handover') return ['领用', '借用', '交接待签字'].includes(currentStatus)
+  if (pickerAction.value === 'borrow-return') return currentStatus === '借用'
   return false
 }))
 const confirmAssetPicker = (): void => {

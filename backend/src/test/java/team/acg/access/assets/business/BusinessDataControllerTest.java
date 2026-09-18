@@ -200,6 +200,8 @@ class BusinessDataControllerTest {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.item.disposalType").value("变卖"))
             .andExpect(jsonPath("$.item.status").value("待处置"))
+            .andExpect(jsonPath("$.item.assets[0].owner").value("未分配"))
+            .andExpect(jsonPath("$.item.assets[0].ownerSubject").value(""))
             .andExpect(jsonPath("$.item.integrationRequired").doesNotExist())
             .andExpect(jsonPath("$.item.lingxiongAssetIds").doesNotExist())
             .andExpect(jsonPath("$.item.syncStatus").doesNotExist())
@@ -297,7 +299,7 @@ class BusinessDataControllerTest {
         asset.put("category", "笔记本电脑");
         asset.put("type", "笔记本电脑");
         asset.put("location", "杭州公司 / 19幢1楼");
-        asset.put("owner", "未分配");
+        asset.put("owner", "历史使用人");
         asset.put("ownerSubject", "");
         asset.put("company", "示例公司");
         asset.put("supplier", supplier);
