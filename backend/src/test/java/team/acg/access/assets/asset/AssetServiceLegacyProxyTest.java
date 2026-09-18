@@ -71,7 +71,7 @@ class AssetServiceLegacyProxyTest {
 
         ObjectNode before = mapper.createObjectNode().put("id", "legacy-asset-8")
             .put("name", "待处置电脑").put("category", "电脑").put("location", "总部")
-            .put("owner", "未分配").put("ownerSubject", "").put("status", "空闲");
+            .put("owner", "周洲").put("ownerSubject", "").put("status", "空闲");
         before.putArray("lifecycle");
         when(repository.findAll()).thenReturn(List.of(before));
         when(repository.findAllRecords()).thenReturn(Map.of(
@@ -88,6 +88,8 @@ class AssetServiceLegacyProxyTest {
 
         assertThat(result).singleElement().extracting(asset -> asset.path("status").asText())
             .isEqualTo("处置中");
+        assertThat(result).singleElement().extracting(asset -> asset.path("owner").asText())
+            .isEqualTo("未分配");
         verify(repository).replaceAll(any(), any(), any());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.execute("receive",
                 List.of("legacy-asset-8"), mapper.createObjectNode()))

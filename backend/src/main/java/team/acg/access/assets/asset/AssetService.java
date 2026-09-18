@@ -666,6 +666,11 @@ public class AssetService {
             }
             case "disposal-start" -> {
                 requireStatus(asset, ASSIGNABLE);
+                // Legacy AMS may retain an employee name on an idle asset
+                // without an ECP owner subject. Normalize it before the
+                // status changes to disposal-in-progress so validation does
+                // not reject the disposal workflow.
+                normalizeUnassignedUsage(asset);
                 asset.put("disposalPreviousStatus", asset.path("status").asText("空闲"));
                 asset.put("disposalId", requiredField(fields, "disposalId"));
                 asset.put("status", "处置中");
