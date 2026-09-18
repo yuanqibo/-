@@ -91,4 +91,30 @@ describe('asset directory render smoke', () => {
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
     wrapper.unmount()
   })
+
+  it('clears prior selections when the asset search changes', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: assets }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:item:advancedSearch', 'asset:item:columnSettings'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = mount(AssetDirectoryView, {
+      props: { mode: 'list' },
+      global: {
+        stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: true, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+        directives: { loading: {}, 'resizable-columns': {} }
+      }
+    })
+
+    await wrapper.get('input[aria-label="选择AST-2"]').setValue(true)
+    await wrapper.get('input[aria-label="搜索资产"]').setValue('张三')
+    await wrapper.vm.$nextTick()
+
+    const selected = (wrapper.vm as unknown as { $: { setupState: { selected: unknown[] } } }).$.setupState.selected
+    expect(selected).toEqual([])
+    wrapper.unmount()
+  })
 })

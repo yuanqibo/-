@@ -565,7 +565,11 @@ const paginationItems = computed<Array<number | 'ellipsis'>>(() => {
   return pages.flatMap((item, index) => index && item - pages[index - 1] > 1 ? ['ellipsis' as const, item] : [item])
 })
 const jumpPage = ref<number | undefined>()
-watch([query, status, category], () => { page.value = 1 })
+watch([query, status, category], () => {
+  // A changed result set must not retain hidden rows from a previous search.
+  page.value = 1
+  selected.value = []
+})
 watch([modeRows, pageSize], () => { page.value = Math.min(page.value, pageCount.value) })
 watch([receiveReturnTab, borrowReturnTab], () => { page.value = 1; selected.value = [] })
 
@@ -773,6 +777,7 @@ const applyAdvanced = (): void => {
   else Object.assign(borrowAdvanced, borrowAdvancedDraft, { borrowDateRange: cloneDateRange(borrowAdvancedDraft.borrowDateRange), expectedReturnDateRange: cloneDateRange(borrowAdvancedDraft.expectedReturnDateRange) })
   advancedOpen.value = false
   page.value = 1
+  selected.value = []
 }
 const clearAdvanced = (): void => {
   if (props.mode === 'list') { Object.assign(assetAdvanced, defaultAssetAdvanced()); Object.assign(assetAdvancedDraft, defaultAssetAdvanced()) }
@@ -780,6 +785,7 @@ const clearAdvanced = (): void => {
   else if (isReceiveFlowMode.value) { Object.assign(receiveAdvanced, defaultReceiveAdvanced()); Object.assign(receiveAdvancedDraft, defaultReceiveAdvanced()) }
   else { Object.assign(borrowAdvanced, defaultBorrowAdvanced()); Object.assign(borrowAdvancedDraft, defaultBorrowAdvanced()) }
   page.value = 1
+  selected.value = []
   advancedOpen.value = false
 }
 
