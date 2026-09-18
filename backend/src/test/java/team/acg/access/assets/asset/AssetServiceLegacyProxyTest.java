@@ -114,7 +114,7 @@ class AssetServiceLegacyProxyTest {
             .put("owner", "历史责任人").put("ownerSubject", "").put("status", "空闲");
         disposalTarget.putArray("lifecycle");
         ObjectNode unrelatedLegacyAsset = mapper.createObjectNode().put("id", "legacy-asset-10")
-            .put("name", "历史领用电脑").put("category", "电脑").put("location", "总部")
+            .put("name", "历史领用电脑").put("category", "电脑").put("location", "新加坡")
             .put("owner", "历史用户").put("ownerSubject", "").put("status", "领用");
         unrelatedLegacyAsset.putArray("lifecycle");
         when(repository.findAll()).thenReturn(List.of(disposalTarget, unrelatedLegacyAsset));
