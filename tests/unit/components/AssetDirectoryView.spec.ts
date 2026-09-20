@@ -82,7 +82,12 @@ describe('asset directory render smoke', () => {
     await wrapper.vm.$nextTick()
     const headers = wrapper.find('table.asset-list-table').findAll('thead th').map((header) => header.text()).slice(1)
     expect(headers).toEqual(['资产状态', '资产编码', '资产名称', '资产分类', '品牌', '型号', '设备序列号', '所在位置', '使用人'])
-    const setupState = (wrapper.vm as unknown as { $: { setupState: { listVisibleColumns: string[]; toggleListColumn: (key: string, checked: boolean) => void } } }).$.setupState
+    const setupState = (wrapper.vm as unknown as { $: { setupState: {
+      listVisibleColumns: string[]
+      toggleListColumn: (key: string, checked: boolean) => void
+      assetAdvanced: { status: string[] }
+      removeAssetStatusFilter: (status: string) => void
+    } } }).$.setupState
     setupState.toggleListColumn('status', false)
     expect(setupState.listVisibleColumns).toEqual(['status', 'code', 'name', 'category', 'brand', 'model', 'sn', 'location', 'owner'])
     setupState.toggleListColumn('email', true)
@@ -93,6 +98,15 @@ describe('asset directory render smoke', () => {
     expect(selectedHeaders).toContain('电子邮箱')
     expect(wrapper.text()).toContain('zhangsan@example.com')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+
+    setupState.assetAdvanced.status = ['领用', '空闲']
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('[data-filter-kind="asset-status"]')).toHaveLength(2)
+    expect(wrapper.get('button[aria-label="清除资产状态领用筛选"]').text()).toBe('×')
+    setupState.removeAssetStatusFilter('领用')
+    await wrapper.vm.$nextTick()
+    expect(setupState.assetAdvanced.status).toEqual(['空闲'])
+    expect(wrapper.findAll('[data-filter-kind="asset-status"]')).toHaveLength(1)
     wrapper.unmount()
   })
 

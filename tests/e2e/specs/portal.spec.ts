@@ -1420,6 +1420,16 @@ test.describe('登录后门户质量回归', () => {
     await page.locator('.asset-table-actions .link').filter({ hasText: '高级搜索' }).click()
     await advancedDrawer.getByRole('button', { name: '重置', exact: true }).click()
     await expect(page.getByText('测试笔记本', { exact: true })).toBeVisible()
+
+    await page.locator('.asset-table-actions .link').filter({ hasText: '高级搜索' }).click()
+    const statusSelect = advancedDrawer.locator('.advanced-filter-field').filter({ hasText: '资产状态' }).locator('.el-select')
+    await choosePortalSelectOption(page, statusSelect, '闲置')
+    await advancedDrawer.getByRole('button', { name: '查询', exact: true }).click()
+    const statusFilter = page.locator('[data-filter-kind="asset-status"]')
+    await expect(statusFilter).toHaveText('资产状态：闲置×')
+    await statusFilter.getByRole('button', { name: '清除资产状态闲置筛选', exact: true }).click()
+    await expect(statusFilter).toHaveCount(0)
+    await expect(page.getByText('测试笔记本', { exact: true })).toBeVisible()
   })
 
   test('各资产单据板块使用各自的高级搜索字段', async ({ page, isMobile }) => {
