@@ -86,7 +86,7 @@ describe('asset directory render smoke', () => {
       listVisibleColumns: string[]
       toggleListColumn: (key: string, checked: boolean) => void
       assetAdvanced: { status: string[] }
-      removeAssetStatusFilter: (status: string) => void
+      clearAssetStatusFilters: () => void
     } } }).$.setupState
     setupState.toggleListColumn('status', false)
     expect(setupState.listVisibleColumns).toEqual(['status', 'code', 'name', 'category', 'brand', 'model', 'sn', 'location', 'owner'])
@@ -101,12 +101,13 @@ describe('asset directory render smoke', () => {
 
     setupState.assetAdvanced.status = ['领用', '空闲']
     await wrapper.vm.$nextTick()
-    expect(wrapper.findAll('[data-filter-kind="asset-status"]')).toHaveLength(2)
-    expect(wrapper.get('button[aria-label="清除资产状态领用筛选"]').text()).toBe('×')
-    setupState.removeAssetStatusFilter('领用')
+    const statusFilter = wrapper.get('[data-filter-kind="asset-status"]')
+    expect(statusFilter.text()).toBe('资产状态：领用，空闲×')
+    expect(statusFilter.get('button[aria-label="清除资产状态筛选"]').text()).toBe('×')
+    setupState.clearAssetStatusFilters()
     await wrapper.vm.$nextTick()
-    expect(setupState.assetAdvanced.status).toEqual(['空闲'])
-    expect(wrapper.findAll('[data-filter-kind="asset-status"]')).toHaveLength(1)
+    expect(setupState.assetAdvanced.status).toEqual([])
+    expect(wrapper.findAll('[data-filter-kind="asset-status"]')).toHaveLength(0)
     wrapper.unmount()
   })
 

@@ -10314,8 +10314,10 @@ td .link {
 .asset-list-filter-summary {
   display: inline-flex;
   align-items: center;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
   min-height: 22px;
   margin-right: auto;
   padding: 0;
@@ -10328,6 +10330,8 @@ td .link {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  max-width: 100%;
+  min-width: 0;
   min-height: 22px;
   padding: 0 6px;
   border-radius: 11px;
@@ -10335,8 +10339,10 @@ td .link {
 }
 
 .asset-list-filter-summary strong {
+  min-width: 0;
   color: #188ec7;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .asset-list-filter-summary button {

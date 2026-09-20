@@ -449,10 +449,9 @@ const clearOffboardedOwnerFilter = (): void => {
 const selectedAssetStatuses = computed(() => assetAdvanced.status
   .map((item) => String(item || '').trim())
   .filter(Boolean))
-const removeAssetStatusFilter = (statusToRemove: string): void => {
-  const statuses = selectedAssetStatuses.value.filter((status) => status !== statusToRemove)
-  assetAdvanced.status = statuses
-  assetAdvancedDraft.status = [...statuses]
+const clearAssetStatusFilters = (): void => {
+  assetAdvanced.status = []
+  assetAdvancedDraft.status = []
   page.value = 1
   selected.value = []
 }
@@ -1594,7 +1593,7 @@ onMounted(() => {
       <div v-loading="state.loading" class="asset-table-shell" :class="`density-${listDensity}`">
         <div class="asset-table-actions">
           <div v-if="selectedAssetStatuses.length || isOffboardedOwnerFilterActive" class="asset-list-filter-summary" role="status">
-            <span v-for="selectedStatus in selectedAssetStatuses" :key="selectedStatus" data-filter-kind="asset-status">资产状态：<strong>{{ assetStatusLabel(selectedStatus) }}</strong><button type="button" :aria-label="`清除资产状态${assetStatusLabel(selectedStatus)}筛选`" @click="removeAssetStatusFilter(selectedStatus)">×</button></span>
+            <span v-if="selectedAssetStatuses.length" data-filter-kind="asset-status">资产状态：<strong>{{ selectedAssetStatuses.map(assetStatusLabel).join('，') }}</strong><button type="button" aria-label="清除资产状态筛选" @click="clearAssetStatusFilters">×</button></span>
             <span v-if="isOffboardedOwnerFilterActive" data-filter-kind="owner-status">使用人状态：<strong>离职</strong><button type="button" aria-label="清除使用人状态离职筛选" @click="clearOffboardedOwnerFilter">×</button></span>
           </div>
           <button v-if="can('asset:item:advancedSearch')" class="link" type="button" @click="openAdvancedSearch">高级搜索</button>

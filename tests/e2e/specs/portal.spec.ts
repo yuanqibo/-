@@ -1427,7 +1427,7 @@ test.describe('登录后门户质量回归', () => {
     await advancedDrawer.getByRole('button', { name: '查询', exact: true }).click()
     const statusFilter = page.locator('[data-filter-kind="asset-status"]')
     await expect(statusFilter).toHaveText('资产状态：闲置×')
-    await statusFilter.getByRole('button', { name: '清除资产状态闲置筛选', exact: true }).click()
+    await statusFilter.getByRole('button', { name: '清除资产状态筛选', exact: true }).click()
     await expect(statusFilter).toHaveCount(0)
     await expect(page.getByText('测试笔记本', { exact: true })).toBeVisible()
   })
