@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -57,7 +58,7 @@ class AssetServiceLegacyProxyTest {
     }
 
     @Test
-    void keepsDisposalWorkflowAvailableWhenLegacyAmsOwnsTheCatalog() throws Exception {
+    void blocksDisposalStartWhenLegacyAmsOwnsTheCatalogButDoesNotExposeDisposalOperations() throws Exception {
         AssetRepository repository = mock(AssetRepository.class);
         AssetOperationRepository operations = mock(AssetOperationRepository.class);
         PortalReferenceCatalog references = mock(PortalReferenceCatalog.class);
@@ -82,22 +83,18 @@ class AssetServiceLegacyProxyTest {
         setBoolean(service, "legacySyncEnabled", true);
         setBoolean(service, "legacySyncReadOnly", true);
 
-        List<JsonNode> result = service.execute("disposal-start", List.of("legacy-asset-8"),
-            mapper.createObjectNode().put("date", "2026-09-18")
-                .put("disposalId", "CZ202609180001").put("operator", "管理员"));
-
-        assertThat(result).singleElement().extracting(asset -> asset.path("status").asText())
-            .isEqualTo("处置中");
-        assertThat(result).singleElement().extracting(asset -> asset.path("owner").asText())
-            .isEqualTo("未分配");
-        verify(repository).replaceAll(any(), any(), any());
+        assertThatThrownBy(() -> service.execute("disposal-start", List.of("legacy-asset-8"),
+                mapper.createObjectNode().put("date", "2026-09-18")
+                    .put("disposalId", "CZ202609180001").put("operator", "管理员")))
+            .hasMessageContaining("does not expose a disposal API");
+        verify(repository, never()).replaceAll(any(), any(), any());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.execute("receive",
                 List.of("legacy-asset-8"), mapper.createObjectNode()))
             .hasMessageContaining("Asset catalog is read-only while legacy AMS is the source of truth");
     }
 
     @Test
-    void disposalDoesNotValidateOwnerSubjectsOnUnrelatedLegacyAssets() throws Exception {
+    void cancellationDoesNotValidateOwnerSubjectsOnUnrelatedLegacyAssets() throws Exception {
         AssetRepository repository = mock(AssetRepository.class);
         AssetOperationRepository operations = mock(AssetOperationRepository.class);
         PortalReferenceCatalog references = mock(PortalReferenceCatalog.class);
@@ -111,7 +108,8 @@ class AssetServiceLegacyProxyTest {
 
         ObjectNode disposalTarget = mapper.createObjectNode().put("id", "legacy-asset-9")
             .put("name", "待处置电脑").put("category", "电脑").put("location", "总部")
-            .put("owner", "历史责任人").put("ownerSubject", "").put("status", "空闲");
+            .put("owner", "历史责任人").put("ownerSubject", "").put("status", "处置中")
+            .put("disposalPreviousStatus", "空闲").put("disposalId", "CZ202609180002");
         disposalTarget.putArray("lifecycle");
         ObjectNode unrelatedLegacyAsset = mapper.createObjectNode().put("id", "legacy-asset-10")
             .put("name", "历史领用电脑").put("category", "电脑").put("location", "新加坡")
@@ -127,12 +125,12 @@ class AssetServiceLegacyProxyTest {
         setBoolean(service, "legacySyncEnabled", true);
         setBoolean(service, "legacySyncReadOnly", true);
 
-        List<JsonNode> result = service.execute("disposal-start", List.of("legacy-asset-9"),
+        List<JsonNode> result = service.execute("disposal-cancel", List.of("legacy-asset-9"),
             mapper.createObjectNode().put("date", "2026-09-18")
                 .put("disposalId", "CZ202609180002").put("operator", "管理员"));
 
         assertThat(result).singleElement().extracting(asset -> asset.path("status").asText())
-            .isEqualTo("处置中");
+            .isEqualTo("空闲");
         verify(repository).replaceAll(any(), any(), any());
     }
 

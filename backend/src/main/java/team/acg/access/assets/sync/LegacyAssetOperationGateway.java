@@ -75,35 +75,36 @@ public class LegacyAssetOperationGateway {
             putEmployee(param, fields, action);
         }
         putIfPresent(param, "remark", fields.path("note").asText(""));
+        String operatorAccount = fields.path("operatorAccount").asText("").trim();
 
         switch (action) {
             case "receive" -> {
                 param.put("lastClaimTime", date);
-                client.useAssets(param);
+                client.useAssets(param, operatorAccount);
             }
             case "borrow" -> {
                 param.put("lastClaimTime", date);
                 param.put("expectedReturnTime", required(fields, "expectedReturnDate"));
-                client.borrowAssets(param);
+                client.borrowAssets(param, operatorAccount);
             }
             case "return" -> {
                 param.put("returnTime", date);
                 param.put("isSubmit", 1);
                 param.put("isLeaveEmployee", fields.path("isLeaveEmployee").asInt(0));
                 putReturnCompany(param, fields, assetIds);
-                client.returnUsedAssets(param);
+                client.returnUsedAssets(param, operatorAccount);
             }
             case "borrow-return" -> {
                 param.remove("assetIdList");
                 ArrayNode returns = param.putArray("assetReturnTimeList");
                 sourceIds.forEach(id -> returns.addObject().put("assetId", id).put("returnTime", date));
                 param.put("isLeaveEmployee", fields.path("isLeaveEmployee").asInt(0));
-                client.returnBorrowedAssets(param);
+                client.returnBorrowedAssets(param, operatorAccount);
             }
             case "handover" -> {
                 param.put("lastClaimTime", date);
                 param.put("isLeaveEmployee", fields.path("isLeaveEmployee").asInt(0));
-                client.changeAssetUser(param);
+                client.changeAssetUser(param, operatorAccount);
             }
             default -> throw new IllegalArgumentException("Unsupported AMS asset operation: " + action);
         }

@@ -95,30 +95,54 @@ public class LegacyAmsClient {
         return post("/openApi/asset/useAsset", param);
     }
 
+    JsonNode useAssets(ObjectNode param, String operatorAccount) {
+        return post("/openApi/asset/useAsset", param, operatorAccount);
+    }
+
     JsonNode borrowAssets(ObjectNode param) {
         return post("/openApi/asset/borrowAsset", param);
+    }
+
+    JsonNode borrowAssets(ObjectNode param, String operatorAccount) {
+        return post("/openApi/asset/borrowAsset", param, operatorAccount);
     }
 
     JsonNode returnUsedAssets(ObjectNode param) {
         return post("/openApi/asset/useReturnAsset", param);
     }
 
+    JsonNode returnUsedAssets(ObjectNode param, String operatorAccount) {
+        return post("/openApi/asset/useReturnAsset", param, operatorAccount);
+    }
+
     JsonNode returnBorrowedAssets(ObjectNode param) {
         return post("/openApi/asset/borrowReturnAsset", param);
+    }
+
+    JsonNode returnBorrowedAssets(ObjectNode param, String operatorAccount) {
+        return post("/openApi/asset/borrowReturnAsset", param, operatorAccount);
     }
 
     JsonNode changeAssetUser(ObjectNode param) {
         return post("/openApi/asset/changeUserAsset", param);
     }
 
+    JsonNode changeAssetUser(ObjectNode param, String operatorAccount) {
+        return post("/openApi/asset/changeUserAsset", param, operatorAccount);
+    }
+
     private JsonNode post(String path, ObjectNode param) {
-        String accessToken = accessToken();
+        return post(path, param, "");
+    }
+
+    private JsonNode post(String path, ObjectNode param, String operatorAccount) {
+        String accessToken = accessToken(operatorAccount);
         try {
             return postWithToken(path, param, accessToken);
         } catch (LegacyAmsException error) {
             if (!"J30002".equals(error.code())) throw error;
             invalidateToken(accessToken);
-            return postWithToken(path, param, accessToken());
+            return postWithToken(path, param, accessToken(operatorAccount));
         }
     }
 
@@ -150,22 +174,37 @@ public class LegacyAmsClient {
         synchronized (this) {
             current = token;
             if (current != null && current.expiresAt().isAfter(Instant.now().plusSeconds(30))) return current.value();
-            String appId = text(properties.getAppId());
-            String appSecret = text(properties.getAppSecret());
-            if (appId.isEmpty() || appSecret.isEmpty()) throw new LegacyAmsException("Legacy AMS appId/appSecret is not configured");
-            String username = text(properties.getUsername());
-            ObjectNode body = mapper.createObjectNode().put("appId", appId).put("appSecret", appSecret);
-            String tokenPath = "/openApi/getOpenToken";
-            if (!username.isEmpty()) {
-                tokenPath = "/openApi/getAuthOpenToken";
-                body.put("userName", username);
-            }
-            JsonNode response = send(tokenPath, body);
-            String value = response.asText("").trim();
-            if (value.isEmpty()) throw new LegacyAmsException("Legacy AMS returned an empty token");
-            token = new Token(value, Instant.now().plus(Duration.ofHours(11)));
-            return value;
+            token = new Token(requestToken(text(properties.getUsername())), Instant.now().plus(Duration.ofHours(11)));
+            return token.value();
         }
+    }
+
+    private String accessToken(String operatorAccount) {
+        String operator = text(operatorAccount);
+        String fallback = text(properties.getUsername());
+        if (operator.isEmpty() || operator.equals(fallback)) return accessToken();
+        try {
+            return requestToken(operator);
+        } catch (LegacyAmsException error) {
+            if (fallback.isEmpty()) throw error;
+            return accessToken();
+        }
+    }
+
+    private String requestToken(String username) {
+        String appId = text(properties.getAppId());
+        String appSecret = text(properties.getAppSecret());
+        if (appId.isEmpty() || appSecret.isEmpty()) throw new LegacyAmsException("Legacy AMS appId/appSecret is not configured");
+        ObjectNode body = mapper.createObjectNode().put("appId", appId).put("appSecret", appSecret);
+        String tokenPath = "/openApi/getOpenToken";
+        if (!username.isEmpty()) {
+            tokenPath = "/openApi/getAuthOpenToken";
+            body.put("userName", username);
+        }
+        JsonNode response = send(tokenPath, body);
+        String value = response.asText("").trim();
+        if (value.isEmpty()) throw new LegacyAmsException("Legacy AMS returned an empty token");
+        return value;
     }
 
     private JsonNode send(String path, ObjectNode body) {

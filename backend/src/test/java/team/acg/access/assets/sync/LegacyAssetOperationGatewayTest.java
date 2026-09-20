@@ -31,7 +31,7 @@ class LegacyAssetOperationGatewayTest {
         ObjectNode fields = mapper.createObjectNode()
             .put("receiver", "李雷").put("receiverSubject", "user-1")
             .put("employeeCode", "E001").put("location", "总部")
-            .put("date", "2026-09-07").put("note", "入职领用");
+            .put("date", "2026-09-07").put("note", "入职领用").put("operatorAccount", "zhouzhou");
         ObjectNode snapshot = mapper.createObjectNode().put("assetId", 7);
         ObjectNode refreshed = mapper.createObjectNode().put("id", "legacy-asset-7").put("status", "领用");
         when(client.queryAssetSnapshot(7)).thenReturn(snapshot);
@@ -42,7 +42,7 @@ class LegacyAssetOperationGatewayTest {
                 assertThat(asset.path("ownerSubject").asText()).isEqualTo("user-1"));
 
         var request = org.mockito.ArgumentCaptor.forClass(ObjectNode.class);
-        verify(client).useAssets(request.capture());
+        verify(client).useAssets(request.capture(), eq("zhouzhou"));
         assertThat(request.getValue().path("assetIdList").get(0).asLong()).isEqualTo(7);
         assertThat(request.getValue().path("employeeCode").asText()).isEqualTo("E001");
         assertThat(request.getValue().path("placeName").asText()).isEqualTo("总部");
@@ -66,7 +66,7 @@ class LegacyAssetOperationGatewayTest {
         gateway.execute("borrow-return", List.of("legacy-asset-8"), fields);
 
         var request = org.mockito.ArgumentCaptor.forClass(ObjectNode.class);
-        verify(client).returnBorrowedAssets(request.capture());
+        verify(client).returnBorrowedAssets(request.capture(), eq(""));
         assertThat(request.getValue().path("assetReturnTimeList").get(0).path("assetId").asLong()).isEqualTo(8);
         assertThat(request.getValue().path("assetReturnTimeList").get(0).path("returnTime").asText())
             .isEqualTo("2026-09-08");
@@ -102,7 +102,7 @@ class LegacyAssetOperationGatewayTest {
         gateway.execute("return", List.of("legacy-asset-11"), fields);
 
         var request = org.mockito.ArgumentCaptor.forClass(ObjectNode.class);
-        verify(client).returnUsedAssets(request.capture());
+        verify(client).returnUsedAssets(request.capture(), eq(""));
         assertThat(request.getValue().path("useCompany").asText()).isEqualTo("7659");
         assertThat(request.getValue().path("useCompanyName").asText()).isEqualTo("默认公司");
         assertThat(request.getValue().path("companyName").asText()).isEqualTo("默认公司");
@@ -132,7 +132,7 @@ class LegacyAssetOperationGatewayTest {
         gateway.execute("receive", List.of("legacy-asset-7"), fields);
 
         var request = org.mockito.ArgumentCaptor.forClass(ObjectNode.class);
-        verify(client).useAssets(request.capture());
+        verify(client).useAssets(request.capture(), eq(""));
         assertThat(request.getValue().path("email").asText()).isEqualTo("lilei@example.com");
         verifyNoInteractions(parties);
     }

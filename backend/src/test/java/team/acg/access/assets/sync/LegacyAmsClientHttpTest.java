@@ -14,6 +14,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +28,8 @@ class LegacyAmsClientHttpTest {
     private final AtomicInteger changeRequests = new AtomicInteger();
     private final AtomicInteger detailRequests = new AtomicInteger();
     private final AtomicInteger pageRequests = new AtomicInteger();
+    private final AtomicInteger useAssetRequests = new AtomicInteger();
+    private final List<String> authTokenUsernames = new CopyOnWriteArrayList<>();
     private HttpServer server;
     private LegacyAssetSyncProperties properties;
     private LegacyAmsClient client;
@@ -37,8 +41,15 @@ class LegacyAmsClientHttpTest {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
         server.createContext("/openApi/getOpenToken", exchange -> respond(exchange,
             envelope(mapper.valueToTree("token-" + tokenRequests.incrementAndGet()))));
-        server.createContext("/openApi/getAuthOpenToken", exchange -> respond(exchange,
-            envelope(mapper.valueToTree("auth-token-" + authTokenRequests.incrementAndGet()))));
+        server.createContext("/openApi/getAuthOpenToken", exchange -> {
+            String username = readBody(exchange).path("userName").asText();
+            authTokenUsernames.add(username);
+            if (username.equals(unavailableOperatorAccount)) {
+                respond(exchange, error("J40401", "legacy account was not found"));
+                return;
+            }
+            respond(exchange, envelope(mapper.valueToTree("auth-token-" + authTokenRequests.incrementAndGet())));
+        });
         server.createContext("/openApi/asset/queryAssetChange", exchange -> {
             JsonNode body = readBody(exchange);
             if (changeRequests.incrementAndGet() == 1 && expireFirstChange) {
@@ -68,6 +79,10 @@ class LegacyAmsClientHttpTest {
             lastPageBody = readBody(exchange);
             respond(exchange, envelope(data));
         });
+        server.createContext("/openApi/asset/useAsset", exchange -> {
+            useAssetRequests.incrementAndGet();
+            respond(exchange, envelope(mapper.nullNode()));
+        });
         server.start();
         properties = new LegacyAssetSyncProperties();
         properties.setBaseUrl("http://localhost:" + server.getAddress().getPort());
@@ -80,10 +95,13 @@ class LegacyAmsClientHttpTest {
         lastPageBody = null;
         expireFirstChange = false;
         rejectNextPageRequest = false;
+        unavailableOperatorAccount = "";
+        authTokenUsernames.clear();
     }
 
     private JsonNode lastChangeBody;
     private JsonNode lastPageBody;
+    private volatile String unavailableOperatorAccount;
 
     @AfterEach
     void stopServer() {
@@ -129,6 +147,31 @@ class LegacyAmsClientHttpTest {
         assertThat(client.queryAssetChanges(Instant.now().minusSeconds(60), Instant.now())).hasSize(1);
         assertThat(authTokenRequests).hasValue(1);
         assertThat(tokenRequests).hasValue(0);
+    }
+
+    @Test
+    void usesTheCurrentOperatorAccountForAssetCommands() {
+        ObjectNode command = mapper.createObjectNode();
+        command.putArray("assetIdList").add(7);
+        client.useAssets(command, "zhouzhou");
+
+        assertThat(authTokenUsernames).containsExactly("zhouzhou");
+        assertThat(tokenRequests).hasValue(0);
+        assertThat(useAssetRequests).hasValue(1);
+    }
+
+    @Test
+    void fallsBackToTheConfiguredAccountWhenTheOperatorDoesNotExistInAms() {
+        properties.setUsername("fallback-admin");
+        unavailableOperatorAccount = "missing-user";
+        client = new LegacyAmsClient(mapper, properties);
+
+        ObjectNode command = mapper.createObjectNode();
+        command.putArray("assetIdList").add(7);
+        client.useAssets(command, "missing-user");
+
+        assertThat(authTokenUsernames).containsExactly("missing-user", "fallback-admin");
+        assertThat(useAssetRequests).hasValue(1);
     }
 
     @Test
