@@ -20,7 +20,7 @@ const AssetDisposalCreateDrawer = defineAsyncComponent(() => import('../../dispo
 
 type Mode = 'list' | 'inbound' | 'receive-return' | 'borrow-return' | 'handover'
 type ColumnKey = 'id' | 'name' | 'category' | 'status' | 'owner' | 'department' | 'location' | 'brand' | 'model' | 'sn' | 'supplier' | 'price' | 'purchaseDate'
-type ListColumnKey = 'status' | 'code' | 'name' | 'category' | 'brand' | 'model' | 'sn' | 'phone' | 'email' | 'date' | 'location' | 'department' | 'price' | 'purchase' | 'rent' | 'supplier' | 'owner'
+type ListColumnKey = 'status' | 'code' | 'name' | 'category' | 'brand' | 'model' | 'sn' | 'location' | 'owner' | 'department' | 'employeeCode' | 'email' | 'phone' | 'price' | 'purchase' | 'rent' | 'supplier' | 'date'
 type HandoverDocumentColumnKey = 'status' | 'order' | 'operator' | 'receiver' | 'receiverCompany' | 'receiverDepartment' | 'date' | 'handoverType' | 'targetLocation' | 'note' | 'signer' | 'signatureImage' | 'actions'
 type HandoverAssetColumnKey = 'assetImage' | 'assetId' | 'assetCategory' | 'assetName' | 'assetBrand' | 'assetModel' | 'assetSn' | 'assetOwnerCompany' | 'assetLocation' | 'handoverPerson' | 'handoverCompany' | 'handoverDepartment'
 type HandoverColumnKey = HandoverDocumentColumnKey | HandoverAssetColumnKey
@@ -199,28 +199,38 @@ const visibleColumns = ref<ColumnKey[]>(parseStoredColumns())
 const hasColumn = (key: ColumnKey): boolean => visibleColumns.value.includes(key)
 watch(visibleColumns, (value) => localStorage.setItem(`asset-table-columns:${props.mode}`, JSON.stringify(value)), { deep: true })
 
-const listColumns: Array<{ key: ListColumnKey; label: string; width: number }> = [
-  { key: 'status', label: '资产状态', width: 86 }, { key: 'code', label: '资产编码', width: 112 },
-  { key: 'name', label: '资产名称', width: 118 }, { key: 'category', label: '资产分类', width: 92 },
-  { key: 'brand', label: '品牌', width: 82 }, { key: 'model', label: '型号', width: 112 },
-  { key: 'sn', label: '设备序列号', width: 126 },
-  { key: 'phone', label: '手机号', width: 92 }, { key: 'location', label: '所在位置', width: 92 },
-  { key: 'department', label: '使用部门', width: 120 },
+type ListColumnOption = { key: ListColumnKey; label: string; width: number; required?: boolean }
+const listColumns: ListColumnOption[] = [
+  { key: 'status', label: '资产状态', width: 86, required: true }, { key: 'code', label: '资产编码', width: 112, required: true },
+  { key: 'name', label: '资产名称', width: 118, required: true }, { key: 'category', label: '资产分类', width: 92, required: true },
+  { key: 'brand', label: '品牌', width: 82, required: true }, { key: 'model', label: '型号', width: 112, required: true },
+  { key: 'sn', label: '设备序列号', width: 126, required: true }, { key: 'location', label: '所在位置', width: 92, required: true },
+  { key: 'owner', label: '使用人', width: 78, required: true },
+  { key: 'department', label: '部门', width: 120 }, { key: 'employeeCode', label: '工号', width: 92 },
+  { key: 'email', label: '电子邮箱', width: 118 }, { key: 'phone', label: '手机号', width: 92 },
   { key: 'price', label: '金额', width: 64 }, { key: 'purchase', label: '购置方式', width: 82 },
   { key: 'rent', label: '租金', width: 56 }, { key: 'supplier', label: '供应商', width: 104 },
-  { key: 'owner', label: '使用人', width: 78 }, { key: 'email', label: '电子邮箱', width: 118 },
   { key: 'date', label: '领用日期', width: 90 }
 ]
 const listColumnKeys = listColumns.map((item) => item.key)
+const requiredListColumnKeys = listColumns.filter((item) => item.required).map((item) => item.key)
+const listSettingsVersion = 'locked-default-v3'
+const normalizeListColumns = (columns: ListColumnKey[]): ListColumnKey[] => {
+  const selected = new Set(columns)
+  return listColumnKeys.filter((key) => requiredListColumnKeys.includes(key) || selected.has(key))
+}
 const parseListSettings = (): { columns: ListColumnKey[]; density: TableDensity } => {
   try {
-    const value = JSON.parse(localStorage.getItem('assetListSettings') || '{}') as { visibleColumns?: unknown; density?: unknown }
-    const columns = Array.isArray(value.visibleColumns)
+    const value = JSON.parse(localStorage.getItem('assetListSettings') || '{}') as { visibleColumns?: unknown; density?: unknown; columnLayoutVersion?: unknown }
+    const storedColumns = Array.isArray(value.visibleColumns)
       ? value.visibleColumns.filter((item): item is ListColumnKey => listColumnKeys.includes(item as ListColumnKey))
-      : listColumnKeys
+      : []
+    const columns = value.columnLayoutVersion === listSettingsVersion
+      ? normalizeListColumns(storedColumns)
+      : [...requiredListColumnKeys]
     const density = ['compact', 'standard', 'roomy'].includes(String(value.density)) ? value.density as TableDensity : 'compact'
-    return { columns: columns.length ? columns : listColumnKeys, density }
-  } catch { return { columns: listColumnKeys, density: 'compact' } }
+    return { columns, density }
+  } catch { return { columns: [...requiredListColumnKeys], density: 'compact' } }
 }
 const listSettings = parseListSettings()
 const listVisibleColumns = ref<ListColumnKey[]>(listSettings.columns)
@@ -230,17 +240,18 @@ const listTableMinWidth = computed(() => 36 + listDisplayedColumns.value.reduce(
 const saveListSettings = (): void => localStorage.setItem('assetListSettings', JSON.stringify({
   visibleColumns: listVisibleColumns.value,
   density: listDensity.value,
-  columnLayoutVersion: 'compact-v2',
+  columnLayoutVersion: listSettingsVersion,
   columnWidths: {}
 }))
 watch([listVisibleColumns, listDensity], saveListSettings, { deep: true })
 const toggleListColumn = (key: ListColumnKey, checked: boolean): void => {
+  if (requiredListColumnKeys.includes(key)) return
   const columns = new Set(listVisibleColumns.value)
   if (checked) columns.add(key)
-  else if (columns.size > 1) columns.delete(key)
-  listVisibleColumns.value = listColumnKeys.filter((item) => columns.has(item))
+  else columns.delete(key)
+  listVisibleColumns.value = normalizeListColumns([...columns])
 }
-const resetListSettings = (): void => { listVisibleColumns.value = [...listColumnKeys]; listDensity.value = 'compact' }
+const resetListSettings = (): void => { listVisibleColumns.value = [...requiredListColumnKeys]; listDensity.value = 'compact' }
 
 const handoverDocumentColumns: HandoverColumnOption[] = [
   { key: 'status', label: '交接状态', width: 92, required: true, defaultVisible: true },
@@ -768,7 +779,7 @@ const selectAdvancedTab = (tab: AdvancedPanelTab): void => {
 }
 const setAllListColumns = (checked: boolean): void => {
   if (checked) listVisibleColumns.value = [...listColumnKeys]
-  else listVisibleColumns.value = [listColumnKeys[0]]
+  else listVisibleColumns.value = [...requiredListColumnKeys]
 }
 const applyAdvanced = (): void => {
   if (props.mode === 'list') Object.assign(assetAdvanced, assetAdvancedDraft, { status: [...assetAdvancedDraft.status] })
@@ -1760,7 +1771,7 @@ onMounted(() => {
           <div v-if="mode === 'list'" class="custom-column-panel">
             <p class="advanced-search-hint">对资产进行列设置，根据实际情况勾选关键信息展示资产列表。</p>
             <div class="custom-column-toolbar"><label><input type="checkbox" :checked="allListColumnsSelected" @change="setAllListColumns(($event.target as HTMLInputElement).checked)"> 全选</label><span>({{ listVisibleColumns.length }}/{{ listColumnKeys.length }})</span><button type="button" @click="resetListSettings">重置</button></div>
-            <div class="custom-column-list"><label v-for="item in listColumns" :key="item.key"><input type="checkbox" :checked="listVisibleColumns.includes(item.key)" @change="toggleListColumn(item.key, ($event.target as HTMLInputElement).checked)"> {{ item.label }}</label></div>
+            <div class="custom-column-list"><label v-for="item in listColumns" :key="item.key"><input type="checkbox" :checked="listVisibleColumns.includes(item.key)" :disabled="item.required" @change="toggleListColumn(item.key, ($event.target as HTMLInputElement).checked)"> {{ item.label }}</label></div>
             <div class="list-setting-section compact-setting"><h3>表格密度</h3><div class="density-options"><button v-for="item in ([['compact','紧凑'],['standard','标准'],['roomy','宽松']] as const)" :key="item[0]" type="button" :class="{ active: listDensity === item[0] }" @click="listDensity = item[0]">{{ item[1] }}</button></div></div>
           </div>
           <div v-else-if="mode === 'handover'" class="custom-column-panel handover-custom-column-panel">

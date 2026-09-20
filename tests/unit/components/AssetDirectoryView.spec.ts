@@ -22,7 +22,7 @@ const assets = Array.from({ length: 1832 }, (_, index) => ({
   name: `资产${index + 1}`,
   status: index % 5 === 0 ? '领用' : '空闲',
   category: 'IT设备', type: '设备', owner: index % 5 === 0 ? '张三' : '未分配', ownerSubject: '',
-  department: index === 0 ? '研发部' : '', email: index === 0 ? 'zhangsan@example.com' : '', company: '示例公司', location: '仓库', custodian: '管理员', model: 'M1', brand: '品牌', sn: `SN-${index + 1}`,
+  department: index === 0 ? '研发部' : '', employeeCode: index === 0 ? 'A-001' : '', email: index === 0 ? 'zhangsan@example.com' : '', company: '示例公司', location: '仓库', custodian: '管理员', model: 'M1', brand: '品牌', sn: `SN-${index + 1}`,
   assetTag: '', supplier: '', price: 1, purchaseDate: '2026-08-01', warrantyDate: '', note: ''
 }))
 
@@ -63,7 +63,7 @@ describe('asset directory render smoke', () => {
     expect(errors.filter((args) => Array.isArray(args) && String(args[0]).includes('[Vue warn]')).length).toBe(0)
   })
 
-  it('shows the email and department columns and filters by an owner email', async () => {
+  it('locks the nine default columns and shows optional columns only when selected', async () => {
     Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
     useAssetsMock.mockReturnValue({
       state: { loading: false, errorMessage: '' }, assets: { value: assets }, operations: { value: [] },
@@ -79,15 +79,19 @@ describe('asset directory render smoke', () => {
         directives: { loading: {}, 'resizable-columns': {} }
       }
     })
+    await wrapper.vm.$nextTick()
+    const headers = wrapper.find('table.asset-list-table').findAll('thead th').map((header) => header.text()).slice(1)
+    expect(headers).toEqual(['资产状态', '资产编码', '资产名称', '资产分类', '品牌', '型号', '设备序列号', '所在位置', '使用人'])
+    const setupState = (wrapper.vm as unknown as { $: { setupState: { listVisibleColumns: string[]; toggleListColumn: (key: string, checked: boolean) => void } } }).$.setupState
+    setupState.toggleListColumn('status', false)
+    expect(setupState.listVisibleColumns).toEqual(['status', 'code', 'name', 'category', 'brand', 'model', 'sn', 'location', 'owner'])
+    setupState.toggleListColumn('email', true)
+    await wrapper.vm.$nextTick()
     await wrapper.find('input[aria-label="搜索资产"]').setValue('zhangsan@example.com')
     await wrapper.vm.$nextTick()
-    const headers = wrapper.find('table.asset-list-table').findAll('thead th').map((header) => header.text())
-    expect(headers.indexOf('电子邮箱')).toBe(headers.indexOf('使用人') + 1)
-    expect(headers.indexOf('领用日期')).toBe(headers.indexOf('电子邮箱') + 1)
-    expect(wrapper.text()).toContain('电子邮箱')
-    expect(wrapper.text()).toContain('使用部门')
+    const selectedHeaders = wrapper.find('table.asset-list-table').findAll('thead th').map((header) => header.text())
+    expect(selectedHeaders).toContain('电子邮箱')
     expect(wrapper.text()).toContain('zhangsan@example.com')
-    expect(wrapper.text()).toContain('研发部')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
     wrapper.unmount()
   })

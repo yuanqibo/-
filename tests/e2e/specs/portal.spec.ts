@@ -1352,7 +1352,7 @@ test.describe('登录后门户质量回归', () => {
   test('资产搜索、分页、详情和高级筛选可用', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '密集表格业务流在桌面项目执行，移动项目负责布局回归')
     await openApp(page, '/assets')
-    for (const text of ['＋ 新增', '操作', '编辑', '导入/导出', '打印标签', '资产状态', '品牌', '型号', '设备序列号', '手机号', '电子邮箱', '领用日期', '购置方式', '使用信息']) {
+    for (const text of ['＋ 新增', '操作', '编辑', '导入/导出', '打印标签', '资产状态', '资产编码', '资产名称', '资产分类', '品牌', '型号', '设备序列号', '所在位置', '使用人', '使用信息']) {
       await expect(page.getByText(text, { exact: true }).first()).toBeVisible()
     }
     const search = page.getByPlaceholder('搜索', { exact: true })
@@ -1398,10 +1398,17 @@ test.describe('登录后门户质量回归', () => {
     await advancedDrawer.getByRole('button', { name: '自定义列', exact: true }).click()
     await expect(advancedDrawer.getByRole('heading', { name: '自定义列', exact: true })).toBeVisible()
     await expect(advancedDrawer.getByText('表格密度', { exact: true })).toBeVisible()
-    for (const label of ['品牌', '型号', '设备序列号']) {
+    for (const label of ['资产状态', '资产编码', '资产名称', '资产分类', '品牌', '型号', '设备序列号', '所在位置', '使用人']) {
       const option = advancedDrawer.locator('.custom-column-list label').filter({ hasText: label })
       await expect(option).toBeVisible()
       await expect(option.locator('input[type="checkbox"]')).toBeChecked()
+      await expect(option.locator('input[type="checkbox"]')).toBeDisabled()
+    }
+    for (const label of ['部门', '工号', '电子邮箱']) {
+      const option = advancedDrawer.locator('.custom-column-list label').filter({ hasText: label })
+      await expect(option).toBeVisible()
+      await expect(option.locator('input[type="checkbox"]')).not.toBeChecked()
+      await expect(option.locator('input[type="checkbox"]')).toBeEnabled()
     }
     await advancedDrawer.getByRole('button', { name: '高级搜索', exact: true }).click()
     const categorySelect = advancedDrawer.locator('.advanced-filter-field').filter({ hasText: '资产分类' }).locator('.el-select')
