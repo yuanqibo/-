@@ -63,6 +63,7 @@ public class BusinessDataController {
     private final ApprovedAssetRequestExecutor requestExecutor;
     private final PortalReferenceCatalog referenceCatalog;
     private final ObjectProvider<EcpRequestOperatorService> requestOperators;
+    private final StocktakeService stocktakeService;
 
     public BusinessDataController(BusinessDataRepository repository, ApprovalRequestRepository approvalRequests,
                                   ObjectMapper mapper,
@@ -73,7 +74,8 @@ public class BusinessDataController {
                                   ApprovalRequestStateService approvalState,
                                   ApprovedAssetRequestExecutor requestExecutor,
                                   PortalReferenceCatalog referenceCatalog,
-                                  ObjectProvider<EcpRequestOperatorService> requestOperators) {
+                                  ObjectProvider<EcpRequestOperatorService> requestOperators,
+                                  StocktakeService stocktakeService) {
         this.repository = repository;
         this.approvalRequests = approvalRequests;
         this.mapper = mapper;
@@ -85,6 +87,7 @@ public class BusinessDataController {
         this.requestExecutor = requestExecutor;
         this.referenceCatalog = referenceCatalog;
         this.requestOperators = requestOperators;
+        this.stocktakeService = stocktakeService;
     }
 
     @GetMapping
@@ -113,6 +116,10 @@ public class BusinessDataController {
         repository.findAll().forEach((type, snapshot) -> {
             if (visibleTypes.contains(type) && !"requests".equals(type)) {
                 JsonNode document = snapshot.document();
+                if ("stocktakes".equals(type) && identity.isPresent()
+                    && !identity.get().manager() && !identity.get().hasPermission("asset:stocktake:update")) {
+                    document = stocktakeService.visibleForEmployee(document, identity.get());
+                }
                 values.put(type, document);
                 versions.put(type, snapshot.version());
             }
@@ -274,30 +281,24 @@ public class BusinessDataController {
 
     @PostMapping("/stocktakes")
     @RequirePermission(permissions = "asset:stocktake:create")
-    public ResponseEntity<?> createStocktake(@RequestBody CreateStocktake command) {
-        requireText(command.name(), "Stocktake name is required");
-        requireText(command.scope(), "Stocktake scope is required");
-        requireText(command.owner(), "Stocktake owner is required");
-        if (command.total() <= 0) throw new IllegalArgumentException("Stocktake total must be positive");
-        ObjectNode item = mapper.createObjectNode();
-        item.put("id", id("STK"));
-        item.put("name", command.name().trim());
-        item.put("scope", command.scope().trim());
-        item.put("owner", command.owner().trim());
-        item.put("progress", "未开始");
-        item.put("total", command.total());
-        item.put("checked", 0);
-        item.put("diff", 0);
-        item.put("date", command.date() == null || command.date().isBlank() ? java.time.LocalDate.now().toString() : command.date().trim());
-        return append("stocktakes", item);
+    public ResponseEntity<?> createStocktake(@RequestBody CreateStocktake command, HttpServletRequest request) {
+        RequestIdentityService.Identity actor = identityService.current(request).orElse(null);
+        ObjectNode item = stocktakeService.create(new StocktakeService.CreateCommand(
+            command.name(), command.type(), command.manager() == null ? command.owner() : command.manager(), command.managerSubject(),
+            command.reviewer(), command.reviewerSubject(), command.plannedStart() == null ? command.date() : command.plannedStart(),
+            command.plannedEnd(), command.total(), command.scope(), command.settings()), actor);
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("item", item));
     }
 
     @PatchMapping("/stocktakes/{id}")
     @RequirePermission(permissions = "asset:stocktake:update")
     public ResponseEntity<?> updateStocktake(@PathVariable String id, @RequestBody UpdateStocktake command) {
         return updateItem("stocktakes", id, item -> {
-            if (Set.of("已完成", "已撤回").contains(item.path("progress").asText())) {
+            if (Set.of("待盈亏处理", "已完成", "已归档", "已撤回").contains(item.path("progress").asText())) {
                 throw new IllegalArgumentException("Completed or withdrawn stocktake cannot be updated");
+            }
+            if (item.path("items").isArray() && item.path("items").size() > 0) {
+                throw new IllegalArgumentException("Detailed stocktakes must be updated through asset count, review, and settlement actions");
             }
             int total = item.path("total").asInt();
             int checked = command.checked() == null ? item.path("checked").asInt() : command.checked();
@@ -316,7 +317,7 @@ public class BusinessDataController {
     public ResponseEntity<?> withdrawStocktake(@PathVariable String id, HttpServletRequest request) {
         return updateItem("stocktakes", id, item -> {
             String progress = item.path("progress").asText("未开始");
-            if (Set.of("已完成", "已撤回").contains(progress)) {
+            if (Set.of("待盈亏处理", "已完成", "已归档", "已撤回").contains(progress)) {
                 throw new IllegalArgumentException("Completed or withdrawn stocktake cannot be withdrawn");
             }
             item.put("progress", "已撤回");
@@ -327,6 +328,58 @@ public class BusinessDataController {
             if (!actor.path("operatorSubject").asText().isBlank()) item.put("withdrawnBySubject", actor.path("operatorSubject").asText());
             return item;
         });
+    }
+
+    @PostMapping("/stocktakes/{id}/items/{assetId}/count")
+    @RequirePermission(permissions = "asset:stocktake:count")
+    public ResponseEntity<?> countStocktakeAsset(@PathVariable String id, @PathVariable String assetId,
+                                                  @RequestBody StocktakeCount command, HttpServletRequest request) {
+        var mutation = stocktakeService.count(id, assetId,
+            new StocktakeService.CountCommand(command.result(), command.note(), command.photo(), command.scanCode(), command.fields()),
+            identityService.current(request).orElse(null));
+        return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
+    }
+
+    @PostMapping("/stocktakes/{id}/items/{assetId}/exception/resolve")
+    @RequirePermission(permissions = "asset:stocktake:update")
+    public ResponseEntity<?> resolveStocktakeException(@PathVariable String id, @PathVariable String assetId,
+                                                        @RequestBody StocktakeException command, HttpServletRequest request) {
+        var mutation = stocktakeService.resolveException(id, assetId, command.note(), identityService.current(request).orElse(null));
+        return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
+    }
+
+    @PostMapping("/stocktakes/{id}/gains")
+    @RequirePermission(permissions = "asset:stocktake:count")
+    public ResponseEntity<?> addStocktakeGain(@PathVariable String id, @RequestBody StocktakeGain command,
+                                               HttpServletRequest request) {
+        var mutation = stocktakeService.addGain(id,
+            new StocktakeService.GainCommand(command.note(), command.fields()),
+            identityService.current(request).orElse(null));
+        return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
+    }
+
+    @PostMapping("/stocktakes/{id}/items/{assetId}/review")
+    @RequirePermission(permissions = "asset:stocktake:update")
+    public ResponseEntity<?> reviewStocktakeAsset(@PathVariable String id, @PathVariable String assetId,
+                                                   @RequestBody StocktakeReview command, HttpServletRequest request) {
+        var mutation = stocktakeService.review(id,
+            new StocktakeService.ReviewCommand(assetId, command.decision(), command.reason()),
+            identityService.current(request).orElse(null));
+        return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
+    }
+
+    @PostMapping("/stocktakes/{id}/complete")
+    @RequirePermission(permissions = "asset:stocktake:update")
+    public ResponseEntity<?> completeStocktake(@PathVariable String id, HttpServletRequest request) {
+        var mutation = stocktakeService.complete(id, identityService.current(request).orElse(null));
+        return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
+    }
+
+    @PostMapping("/stocktakes/{id}/settle")
+    @RequirePermission(permissions = "asset:stocktake:update")
+    public ResponseEntity<?> settleStocktake(@PathVariable String id, HttpServletRequest request) {
+        var mutation = stocktakeService.settle(id, identityService.current(request).orElse(null));
+        return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
     }
 
     @PostMapping("/consumables")
@@ -532,8 +585,14 @@ public class BusinessDataController {
 
     public record CreateRequest(String type, String applicant, String asset, String reason, JsonNode details) {}
     public record RequestDecision(String decision, String operator, String reason) {}
-    public record CreateStocktake(String name, String scope, String owner, int total, String date) {}
+    public record CreateStocktake(String name, String type, String owner, String manager, String managerSubject, String reviewer,
+                                  String reviewerSubject, Integer total,
+                                  String date, String plannedStart, String plannedEnd, JsonNode scope, JsonNode settings) {}
     public record UpdateStocktake(Integer checked, Integer diff) {}
+    public record StocktakeCount(String result, String note, String photo, String scanCode, JsonNode fields) {}
+    public record StocktakeGain(String note, JsonNode fields) {}
+    public record StocktakeException(String note) {}
+    public record StocktakeReview(String decision, String reason) {}
     public record CreateConsumable(String name, String model, int quantity, int minimum, String warehouse) {}
     public record AdjustStock(int quantity, String reason) {}
     public record CreateRepair(String asset, String description, String reporter) {}

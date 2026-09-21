@@ -1,0 +1,625 @@
+package team.acg.access.assets.business;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import team.acg.access.assets.asset.AssetService;
+import team.acg.access.assets.auth.RequestIdentityService;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+
+/** Domain rules for the stocktake lifecycle described by the operation manual. */
+@Service
+public class StocktakeService {
+    private static final int MAX_NAME = 128;
+    private static final int MAX_NOTE = 4_000;
+    private static final Set<String> RESULTS = Set.of("FOUND", "SUSPECT", "LOSS");
+    private static final Set<String> EMPLOYEE_CONFIGURABLE_FIELDS = Set.of("location", "condition", "note");
+    private static final Set<String> CORRECTABLE_FIELDS = Set.of(
+        "name", "category", "type", "model", "brand", "sn", "assetTag", "location", "company", "department",
+        "ownerCompany", "custodian", "condition", "note", "image", "purchaseMethod", "purchaseDate", "price", "rent");
+
+    private final BusinessDataRepository repository;
+    private final ObjectMapper mapper;
+    private final AssetService assetService;
+
+    public StocktakeService(BusinessDataRepository repository, ObjectMapper mapper, AssetService assetService) {
+        this.repository = repository;
+        this.mapper = mapper;
+        this.assetService = assetService;
+    }
+
+    @Transactional
+    public ObjectNode create(CreateCommand command, RequestIdentityService.Identity actor) {
+        String name = required(command.name(), MAX_NAME, "Stocktake name is required");
+        String type = normalizeType(command.type());
+        String manager = text(command.manager());
+        if (manager.isBlank() && actor != null) manager = actor.name();
+        manager = required(manager, 191, "Stocktake manager is required");
+        String reviewer = text(command.reviewer());
+        if (reviewer.isBlank()) reviewer = manager;
+        reviewer = required(reviewer, 191, "Stocktake reviewer is required");
+        String managerSubject = text(command.managerSubject());
+        String reviewerSubject = text(command.reviewerSubject());
+        JsonNode scope = command.scope() == null || !command.scope().isObject()
+            ? mapper.createObjectNode() : command.scope().deepCopy();
+        JsonNode settings = command.settings() == null || !command.settings().isObject()
+            ? mapper.createObjectNode() : command.settings().deepCopy();
+        // A string scope denotes the pre-snapshot mobile payload. Keep it on the
+        // compatibility counter path; object scopes opt into the detailed rules.
+        boolean detailed = command.scope() != null && command.scope().isObject();
+        if (detailed && actor != null && (managerSubject.isBlank() || reviewerSubject.isBlank())) {
+            throw new IllegalArgumentException("Stocktake manager and reviewer must be selected from the directory");
+        }
+        List<JsonNode> selected = detailed
+            ? assetService.list().stream().filter(asset -> matchesScope(asset, scope)).toList()
+            : List.of();
+        ObjectNode item = mapper.createObjectNode();
+        item.put("id", "STK-" + java.util.UUID.randomUUID());
+        item.put("name", name);
+        item.put("type", type);
+        item.put("manager", manager);
+        item.put("managerSubject", managerSubject);
+        item.put("owner", manager); // backwards-compatible summary field
+        item.put("reviewer", reviewer);
+        item.put("reviewerSubject", reviewerSubject);
+        item.put("plannedStart", text(command.plannedStart()));
+        item.put("plannedEnd", text(command.plannedEnd()));
+        item.put("date", text(command.plannedStart()).isBlank() ? LocalDate.now().toString() : text(command.plannedStart()));
+        item.set("scope", scope);
+        item.put("scopeSummary", scopeSummary(scope));
+        item.set("settings", settings);
+        item.put("progress", "未开始");
+        item.put("settlementStatus", "PENDING");
+        ArrayNode rows = mapper.createArrayNode();
+        selected.forEach(asset -> rows.add(snapshot(asset)));
+        item.set("items", rows);
+        item.put("total", rows.isEmpty() && command.total() != null && command.total() > 0 ? command.total() : rows.size());
+        recalculate(item);
+        validateSize(item);
+        repository.create("stocktakes", mapper.createArrayNode().add(item));
+        return item;
+    }
+
+    /** Limits employee self-service reads to the assets assigned to the current employee. */
+    public JsonNode visibleForEmployee(JsonNode document, RequestIdentityService.Identity actor) {
+        if (document == null || !document.isArray() || actor == null) return mapper.createArrayNode();
+        ArrayNode visible = mapper.createArrayNode();
+        for (JsonNode value : document) {
+            if (!value.isObject() || !"EMPLOYEE".equals(value.path("type").asText())) continue;
+            ObjectNode task = (ObjectNode) value.deepCopy();
+            ArrayNode filtered = mapper.createArrayNode();
+            boolean allowUnassigned = task.path("settings").path("allowUnassignedEmployee").asBoolean(false);
+            if (task.path("items").isArray()) {
+                for (JsonNode row : task.path("items")) {
+                    String subject = row.path("ownerSubject").asText();
+                    boolean ownedByEmployee = !subject.isBlank()
+                        && (subject.equals(actor.subject()) || subject.equals(actor.directorySubject()));
+                    boolean addedByEmployee = row.path("createdAsGain").asBoolean(false)
+                        && (row.path("createdBySubject").asText().equals(actor.subject())
+                            || row.path("createdByDirectorySubject").asText().equals(actor.directorySubject()));
+                    if (ownedByEmployee || addedByEmployee || (subject.isBlank() && allowUnassigned)) filtered.add(row);
+                }
+            }
+            // An employee who has no assigned snapshot may still need this task
+            // when the manager allows surplus records or unassigned assets.
+            if (filtered.isEmpty() && !allowUnassigned
+                && !task.path("settings").path("allowEmployeeAdd").asBoolean(false)) continue;
+            task.set("items", filtered);
+            recalculate(task);
+            visible.add(task);
+        }
+        return visible;
+    }
+
+    @Transactional
+    public Mutation count(String id, String assetId, CountCommand command, RequestIdentityService.Identity actor) {
+        String result = command.result() == null ? "FOUND" : command.result().trim().toUpperCase(Locale.ROOT);
+        if (!RESULTS.contains(result)) throw new IllegalArgumentException("Unsupported stocktake result");
+        String note = bounded(command.note(), MAX_NOTE, "Stocktake note is too long");
+        return mutate(id, task -> {
+            ensureOpen(task);
+            ObjectNode row = findRow(task, assetId);
+            enforceCountScope(task, row, actor);
+            enforceScanRequirement(task, row, command.scanCode(), actor);
+            enforcePhotoRequirement(task, command.photo(), actor);
+            row.put("result", result);
+            row.put("reviewStatus", "PENDING");
+            row.put("exceptionResolved", false);
+            row.put("countedAt", Instant.now().toString());
+            row.put("countedBy", actor == null ? "系统" : actor.name());
+            if (!note.isBlank()) row.put("note", note); else row.remove("note");
+            if (command.photo() != null && !command.photo().isBlank()) {
+                if (command.photo().length() > 700_000 || !command.photo().matches("^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$")) {
+                    throw new IllegalArgumentException("Stocktake photo must be a PNG or JPEG smaller than 700KB");
+                }
+                row.put("photo", command.photo());
+            }
+            ObjectNode changes = mapper.createObjectNode();
+            if (command.fields() != null && command.fields().isObject()) {
+                command.fields().fields().forEachRemaining(entry -> {
+                    if (CORRECTABLE_FIELDS.contains(entry.getKey())) changes.set(entry.getKey(), entry.getValue());
+                });
+            }
+            // The count note belongs to the stocktake row and must not silently
+            // become an asset-master-data change.
+            changes.remove("note");
+            // Asset images can only be changed from the validated photo payload.
+            changes.remove("image");
+            if (actor != null && "EMPLOYEE".equals(task.path("type").asText())
+                && !isAssigned(task, "managerSubject", actor)) {
+                List<String> unsupported = new ArrayList<>();
+                changes.fieldNames().forEachRemaining(field -> {
+                    if (!EMPLOYEE_CONFIGURABLE_FIELDS.contains(field)) unsupported.add(field);
+                });
+                if (!unsupported.isEmpty()) {
+                    throw new IllegalArgumentException("Employee cannot modify stocktake fields: " + unsupported);
+                }
+            }
+            enforceEmployeeFieldPolicy(task, changes, note, row, actor);
+            if (task.path("settings").path("overwriteAssetImage").asBoolean(false)
+                && command.photo() != null && !command.photo().isBlank()) {
+                changes.put("image", command.photo());
+            }
+            row.set("changes", changes);
+            if ("GAIN".equals(result)) {
+                if (!changes.hasNonNull("name") || !changes.hasNonNull("category") || !changes.hasNonNull("location")) {
+                    throw new IllegalArgumentException("Gain asset details are required");
+                }
+                row.set("assetDraft", changes.deepCopy());
+            }
+            recalculate(task);
+            return task;
+        });
+    }
+
+    @Transactional
+    public Mutation review(String id, ReviewCommand command, RequestIdentityService.Identity actor) {
+        String decision = text(command.decision()).toUpperCase(Locale.ROOT);
+        if (!Set.of("APPROVED", "REJECTED").contains(decision)) throw new IllegalArgumentException("Unsupported stocktake review decision");
+        Mutation mutation = mutate(id, task -> {
+            ensureOpen(task);
+            enforceReviewer(task, actor);
+            ObjectNode row = findRow(task, command.assetId());
+            if ("PENDING".equals(row.path("result").asText())) throw new IllegalArgumentException("Asset has not been counted");
+            if ("SUSPECT".equals(row.path("result").asText()) && !row.path("exceptionResolved").asBoolean(false)) {
+                throw new IllegalArgumentException("Stocktake exception must be resolved before review");
+            }
+            row.put("reviewStatus", decision);
+            row.put("reviewedAt", Instant.now().toString());
+            row.put("reviewedBy", actor == null ? "系统" : actor.name());
+            String reason = bounded(command.reason(), MAX_NOTE, "Review reason is too long");
+            if (!reason.isBlank()) row.put("reviewReason", reason);
+            recalculate(task);
+            return task;
+        });
+        if (!"APPROVED".equals(decision)) return mutation;
+        ObjectNode row = findRow(mutation.item(), command.assetId());
+        if (Set.of("FOUND", "SUSPECT").contains(row.path("result").asText())) {
+            applyAssetCorrection(mutation.item(), row, actor);
+            return mutate(id, task -> {
+                ObjectNode approved = findRow(task, command.assetId());
+                approved.put("assetAppliedAt", Instant.now().toString());
+                return task;
+            });
+        }
+        return mutation;
+    }
+
+    @Transactional
+    public Mutation resolveException(String id, String assetId, String note, RequestIdentityService.Identity actor) {
+        return mutate(id, task -> {
+            ensureOpen(task);
+            enforceManager(task, actor);
+            ObjectNode row = findRow(task, assetId);
+            if (!"SUSPECT".equals(row.path("result").asText())) throw new IllegalArgumentException("Only suspect assets can be resolved");
+            row.put("exceptionResolved", true);
+            row.put("exceptionResolvedAt", Instant.now().toString());
+            row.put("exceptionResolvedBy", actor == null ? "系统" : actor.name());
+            String value = required(note, MAX_NOTE, "Exception resolution note is required");
+            row.put("exceptionNote", value);
+            return task;
+        });
+    }
+
+    /** Adds a separately tracked surplus asset; it is not a mutation of a snapshot row. */
+    @Transactional
+    public Mutation addGain(String id, GainCommand command, RequestIdentityService.Identity actor) {
+        return mutate(id, task -> {
+            ensureOpen(task);
+            enforceGainCreateScope(task, actor);
+            JsonNode fields = command.fields();
+            if (fields == null || !fields.isObject()) throw new IllegalArgumentException("Gain asset details are required");
+            ObjectNode draft = mapper.createObjectNode();
+            fields.fields().forEachRemaining(entry -> {
+                if (CORRECTABLE_FIELDS.contains(entry.getKey())) draft.set(entry.getKey(), entry.getValue());
+            });
+            required(draft.path("name").asText(), 255, "Gain asset name is required");
+            required(draft.path("category").asText(), 128, "Gain asset category is required");
+            required(draft.path("location").asText(), 255, "Gain asset location is required");
+            String note = bounded(command.note(), MAX_NOTE, "Stocktake note is too long");
+            if (!note.isBlank()) draft.put("note", note);
+
+            ObjectNode row = mapper.createObjectNode();
+            row.put("assetId", "GAIN-" + java.util.UUID.randomUUID());
+            row.put("assetCode", "待入账");
+            row.put("name", draft.path("name").asText());
+            row.put("category", draft.path("category").asText());
+            row.put("owner", draft.path("owner").asText("未分配"));
+            row.put("ownerSubject", draft.path("ownerSubject").asText());
+            row.put("department", draft.path("department").asText());
+            row.put("company", draft.path("company").asText());
+            row.put("location", draft.path("location").asText());
+            row.put("result", "GAIN");
+            row.put("reviewStatus", "PENDING");
+            row.put("exceptionResolved", false);
+            row.put("createdAsGain", true);
+            row.put("countedAt", Instant.now().toString());
+            row.put("countedBy", actor == null ? "系统" : actor.name());
+            if (actor != null) {
+                row.put("createdBySubject", actor.subject());
+                row.put("createdByDirectorySubject", actor.directorySubject());
+            }
+            if (!note.isBlank()) row.put("note", note);
+            row.set("changes", draft.deepCopy());
+            row.set("assetDraft", draft);
+            rows(task).add(row);
+            recalculate(task);
+            return task;
+        });
+    }
+
+    @Transactional
+    public Mutation complete(String id, RequestIdentityService.Identity actor) {
+        return mutate(id, task -> {
+            if (Set.of("已归档", "已撤回", "待盈亏处理").contains(task.path("progress").asText())) throw new IllegalArgumentException("Stocktake is already finalized");
+            enforceReviewer(task, actor);
+            ArrayNode rows = rows(task);
+            rows.forEach(value -> {
+                ObjectNode row = (ObjectNode) value;
+                if ("PENDING".equals(row.path("result").asText())) {
+                    row.put("result", "LOSS");
+                    row.put("reviewStatus", "PENDING");
+                    row.put("countedAt", Instant.now().toString());
+                    row.put("countedBy", actor == null ? "系统" : actor.name());
+                    row.put("note", "整单完成时未盘资产自动标记为盘亏");
+                }
+            });
+            recalculate(task);
+            if (task.path("pendingReview").asInt() > 0) {
+                task.put("progress", "待审核");
+                return task;
+            }
+            task.put("completedAt", Instant.now().toString());
+            task.put("completedBy", actor == null ? "系统" : actor.name());
+            task.put("progress", "待盈亏处理");
+            return task;
+        });
+    }
+
+    @Transactional
+    public Mutation settle(String id, RequestIdentityService.Identity actor) {
+        return mutateAndApply(id, task -> {
+            if (!Set.of("待盈亏处理", "已完成").contains(task.path("progress").asText())) throw new IllegalArgumentException("Stocktake is not ready for settlement");
+            enforceReviewer(task, actor);
+            if ("APPLIED".equals(task.path("settlementStatus").asText())) throw new IllegalArgumentException("Stocktake settlement is already applied");
+            ArrayNode rows = rows(task);
+            boolean unapproved = false;
+            for (JsonNode row : rows) {
+                if (!"APPROVED".equals(row.path("reviewStatus").asText())) { unapproved = true; break; }
+            }
+            if (unapproved) throw new IllegalArgumentException("All stocktake results must be approved before settlement");
+            AssetService.Actor operationActor = actor == null ? AssetService.Actor.SYSTEM : new AssetService.Actor(actor.name(), actor.account(), actor.subject());
+            List<String> losses = new ArrayList<>();
+            rows.forEach(value -> {
+                ObjectNode row = (ObjectNode) value;
+                String result = row.path("result").asText();
+                String assetId = row.path("assetId").asText();
+                if (Set.of("FOUND", "SUSPECT").contains(result) && !row.hasNonNull("assetAppliedAt")) {
+                    applyAssetCorrection(task, row, actor);
+                    row.put("assetAppliedAt", Instant.now().toString());
+                } else if ("LOSS".equals(result)) {
+                    losses.add(assetId);
+                } else if ("GAIN".equals(result) && !row.hasNonNull("materializedAssetId")) {
+                    JsonNode draft = row.path("assetDraft");
+                    if (!draft.isObject()) throw new IllegalArgumentException("Gain asset details are required");
+                    JsonNode created = assetService.create(draft, operationActor);
+                    row.put("materializedAssetId", created.path("id").asText());
+                }
+                row.put("settlementStatus", "APPLIED");
+                row.put("settledAt", Instant.now().toString());
+            });
+            if (!losses.isEmpty()) assetService.markDisposedForStocktake(losses, task.path("name").asText(), operationActor);
+            task.put("settlementStatus", "APPLIED");
+            task.put("progress", "已归档");
+            task.put("settledAt", Instant.now().toString());
+            return task;
+        });
+    }
+
+    private void applyAssetCorrection(ObjectNode task, ObjectNode row, RequestIdentityService.Identity actor) {
+        String assetId = row.path("assetId").asText();
+        if (assetId.isBlank()) throw new IllegalArgumentException("Stocktake asset is missing");
+        ObjectNode fields = row.path("changes").isObject()
+            ? ((ObjectNode) row.path("changes")).deepCopy() : mapper.createObjectNode();
+        fields.put("operator", actor == null ? "系统" : actor.name());
+        fields.put("operatorAccount", actor == null ? "" : actor.account());
+        fields.put("operatorSubject", actor == null ? "" : actor.directorySubject());
+        fields.put("description", "盘点单“" + task.path("name").asText() + "”审核通过");
+        assetService.execute("stocktake-correction", List.of(assetId), fields);
+    }
+
+    private Mutation mutate(String id, Function<ObjectNode, ObjectNode> change) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            BusinessDataRepository.Snapshot current = snapshot();
+            ArrayNode tasks = current == null ? mapper.createArrayNode() : (ArrayNode) current.document().deepCopy();
+            ObjectNode target = findTask(tasks, id);
+            ObjectNode changed = change.apply(target);
+            recalculate(changed);
+            validateSize(changed);
+            BusinessDataRepository.Snapshot saved = current == null
+                ? repository.create("stocktakes", tasks)
+                : repository.update("stocktakes", tasks, current.version()).orElse(null);
+            if (saved != null) return new Mutation(changed, saved.document());
+        }
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "Stocktake was modified concurrently");
+    }
+
+    private Mutation mutateAndApply(String id, Function<ObjectNode, ObjectNode> change) {
+        // Settlement includes asset writes in the same transaction; the optimistic snapshot is persisted last.
+        return mutate(id, change);
+    }
+
+    private BusinessDataRepository.Snapshot snapshot() { return repository.find("stocktakes").orElse(null); }
+
+    private ObjectNode findTask(ArrayNode tasks, String id) {
+        for (JsonNode value : tasks) if (id.equals(value.path("id").asText())) return (ObjectNode) value;
+        throw new IllegalArgumentException("Stocktake not found: " + id);
+    }
+
+    private ObjectNode findRow(ObjectNode task, String assetId) {
+        for (JsonNode value : rows(task)) if (assetId.equals(value.path("assetId").asText())) return (ObjectNode) value;
+        throw new IllegalArgumentException("Asset is outside this stocktake: " + assetId);
+    }
+
+    private ArrayNode rows(ObjectNode task) {
+        if (!task.path("items").isArray()) task.set("items", mapper.createArrayNode());
+        return (ArrayNode) task.path("items");
+    }
+
+    private void ensureOpen(ObjectNode task) {
+        if (Set.of("待盈亏处理", "已完成", "已归档", "已撤回").contains(task.path("progress").asText())) {
+            throw new IllegalArgumentException("Stocktake is closed");
+        }
+    }
+
+    private void enforceCountScope(ObjectNode task, ObjectNode row, RequestIdentityService.Identity actor) {
+        if (actor == null) return;
+        if (isAssigned(task, "managerSubject", actor)) return;
+        if (!"EMPLOYEE".equals(task.path("type").asText())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only assigned managers can count a normal stocktake");
+        }
+        if (actor.hasPermission("asset:stocktake:update")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the assigned manager can count this employee stocktake");
+        }
+        if (row.path("createdAsGain").asBoolean(false)
+            && (row.path("createdBySubject").asText().equals(actor.subject())
+                || row.path("createdByDirectorySubject").asText().equals(actor.directorySubject()))) {
+            return;
+        }
+        String subject = row.path("ownerSubject").asText();
+        if (!subject.isBlank() && !subject.equals(actor.subject()) && !subject.equals(actor.directorySubject())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Employee can only count assets under their own name");
+        }
+        if (subject.isBlank() && !task.path("settings").path("allowUnassignedEmployee").asBoolean(false)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Unassigned assets are excluded from employee stocktake");
+        }
+    }
+
+    private void enforceGainCreateScope(ObjectNode task, RequestIdentityService.Identity actor) {
+        if (actor == null || isAssigned(task, "managerSubject", actor)) return;
+        if (actor.hasPermission("asset:stocktake:update")) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the assigned manager can add a surplus asset");
+        }
+        if (!"EMPLOYEE".equals(task.path("type").asText())
+            || !task.path("settings").path("allowEmployeeAdd").asBoolean(false)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Employee surplus records are not enabled for this stocktake");
+        }
+    }
+
+    private void enforceManager(ObjectNode task, RequestIdentityService.Identity actor) {
+        if (actor == null) return;
+        String assigned = task.path("managerSubject").asText();
+        if (assigned.isBlank() && actor.hasPermission("asset:stocktake:update")) return; // legacy task
+        if (!isAssigned(task, "managerSubject", actor)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the assigned stocktake manager can process exceptions");
+        }
+    }
+
+    private void enforceReviewer(ObjectNode task, RequestIdentityService.Identity actor) {
+        if (actor == null) return;
+        String assigned = task.path("reviewerSubject").asText();
+        if (assigned.isBlank() && actor.hasPermission("asset:stocktake:update")) return; // legacy task
+        if (!isAssigned(task, "reviewerSubject", actor)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the assigned reviewer can review this stocktake");
+        }
+    }
+
+    private boolean isAssigned(ObjectNode task, String key, RequestIdentityService.Identity actor) {
+        String assigned = task.path(key).asText();
+        return !assigned.isBlank() && (assigned.equals(actor.subject()) || assigned.equals(actor.directorySubject()));
+    }
+
+    private void enforceScanRequirement(ObjectNode task, ObjectNode row, String scanCode, RequestIdentityService.Identity actor) {
+        boolean manager = actor == null || isAssigned(task, "managerSubject", actor);
+        boolean required = task.path("settings").path(manager ? "adminScanOnly" : "employeeScanOnly").asBoolean(false);
+        if (!required) return;
+        String code = text(scanCode);
+        boolean matches = !code.isBlank() && List.of(
+            row.path("assetId").asText(), row.path("assetCode").asText(),
+            row.path("assetSnapshot").path("sn").asText(), row.path("assetSnapshot").path("assetTag").asText())
+            .stream().map(this::text).filter(candidate -> !candidate.isBlank()).anyMatch(code::equals);
+        if (!matches) throw new IllegalArgumentException("This stocktake requires a matching asset scan");
+    }
+
+    private void enforcePhotoRequirement(ObjectNode task, String photo, RequestIdentityService.Identity actor) {
+        boolean manager = actor == null || isAssigned(task, "managerSubject", actor);
+        boolean required = task.path("settings").path(manager ? "adminPhotoOnly" : "employeePhotoOnly").asBoolean(false);
+        if (required && text(photo).isBlank()) throw new IllegalArgumentException("A stocktake photo is required for this task");
+    }
+
+    private void enforceEmployeeFieldPolicy(ObjectNode task, ObjectNode changes, String note, ObjectNode row,
+                                            RequestIdentityService.Identity actor) {
+        if (actor == null || !"EMPLOYEE".equals(task.path("type").asText()) || isAssigned(task, "managerSubject", actor)) return;
+        JsonNode fields = task.path("settings").path("employeeFields");
+        if (!fields.isObject()) return;
+        EMPLOYEE_CONFIGURABLE_FIELDS.forEach(field -> {
+            JsonNode policy = fields.path(field);
+            if (!policy.isObject()) return;
+            String value = "note".equals(field) ? text(note) : text(changes.path(field).asText());
+            boolean supplied = !value.isBlank();
+            boolean editable = policy.path("editable").asBoolean(true);
+            if (!editable && supplied) {
+                throw new IllegalArgumentException("Employee cannot modify stocktake field: " + field);
+            }
+            String snapshotValue = "note".equals(field) ? text(row.path("note").asText())
+                : text(row.path("assetSnapshot").path(field).asText());
+            if (policy.path("required").asBoolean(false) && !supplied && (editable || snapshotValue.isBlank())) {
+                throw new IllegalArgumentException("Employee must provide stocktake field: " + field);
+            }
+        });
+    }
+
+    private ObjectNode snapshot(JsonNode asset) {
+        ObjectNode row = mapper.createObjectNode();
+        row.put("assetId", asset.path("id").asText());
+        row.put("assetCode", asset.path("assetCode").asText(asset.path("id").asText()));
+        row.put("name", asset.path("name").asText());
+        row.put("category", asset.path("category").asText());
+        row.put("owner", asset.path("owner").asText());
+        row.put("ownerSubject", asset.path("ownerSubject").asText());
+        row.put("department", asset.path("department").asText());
+        row.put("company", asset.path("company").asText());
+        row.put("ownerCompany", asset.path("ownerCompany").asText());
+        row.put("location", asset.path("location").asText());
+        row.put("custodian", asset.path("custodian").asText());
+        row.put("status", asset.path("status").asText());
+        row.put("purchaseDate", asset.path("purchaseDate").asText());
+        row.put("purchaseMethod", asset.path("purchaseMethod").asText());
+        row.put("result", "PENDING");
+        row.put("reviewStatus", "PENDING");
+        row.put("exceptionResolved", false);
+        row.set("assetSnapshot", asset.deepCopy());
+        return row;
+    }
+
+    private boolean matchesScope(JsonNode asset, JsonNode scope) {
+        return match(scope, "companies", asset.path("company").asText())
+            && match(scope, "departments", asset.path("department").asText())
+            && match(scope, "ownerCompanies", asset.path("ownerCompany").asText())
+            && match(scope, "categories", asset.path("category").asText())
+            && match(scope, "locations", asset.path("location").asText())
+            && match(scope, "administrators", asset.path("custodian").asText())
+            && match(scope, "users", asset.path("owner").asText())
+            && match(scope, "purchaseMethods", asset.path("purchaseMethod").asText())
+            && match(scope, "statuses", asset.path("status").asText())
+            && dateBetween(asset.path("purchaseDate").asText(), scope.path("purchaseStart").asText(), scope.path("purchaseEnd").asText());
+    }
+
+    private boolean match(JsonNode scope, String key, String value) {
+        JsonNode node = scope.path(key);
+        if (!node.isArray() || node.size() == 0) return true;
+        String candidate = text(value);
+        for (JsonNode option : node) if (option.asText().trim().equals(candidate)) return true;
+        return false;
+    }
+
+    private boolean dateBetween(String value, String start, String end) {
+        if (value.isBlank()) return start.isBlank() && end.isBlank();
+        if (!start.isBlank() && value.compareTo(start) < 0) return false;
+        return end.isBlank() || value.compareTo(end) <= 0;
+    }
+
+    private String scopeSummary(JsonNode scope) {
+        List<String> parts = new ArrayList<>();
+        Map<String, String> labels = Map.of("companies", "公司", "departments", "部门", "ownerCompanies", "所属公司",
+            "categories", "分类", "locations", "位置", "administrators", "管理员", "users", "使用人", "purchaseMethods", "购置方式", "statuses", "状态");
+        labels.forEach((key, label) -> {
+            JsonNode value = scope.path(key);
+            if (value.isArray() && value.size() > 0) parts.add(label + "：" + value.toString());
+        });
+        if (!scope.path("purchaseStart").asText().isBlank() || !scope.path("purchaseEnd").asText().isBlank()) parts.add("购置日期");
+        return parts.isEmpty() ? "全部资产" : String.join("；", parts);
+    }
+
+    private void recalculate(ObjectNode task) {
+        ArrayNode rows = rows(task);
+        int checked = 0, diff = 0, pendingReview = 0, exceptions = 0, approved = 0;
+        for (JsonNode row : rows) {
+            String result = row.path("result").asText("PENDING");
+            if (!"PENDING".equals(result)) checked++;
+            if (Set.of("LOSS", "GAIN", "SUSPECT").contains(result)) diff++;
+            if ("SUSPECT".equals(result) && !row.path("exceptionResolved").asBoolean(false)) exceptions++;
+            if (!"PENDING".equals(result) && !"APPROVED".equals(row.path("reviewStatus").asText("PENDING"))) pendingReview++;
+            if ("APPROVED".equals(row.path("reviewStatus").asText())) approved++;
+        }
+        int total = rows.size() == 0 ? Math.max(0, task.path("total").asInt()) : rows.size();
+        task.put("total", total);
+        task.put("checked", checked);
+        task.put("diff", diff);
+        task.put("pendingReview", pendingReview);
+        task.put("exceptions", exceptions);
+        task.put("approved", approved);
+        String progress = task.path("progress").asText("未开始");
+        if (Set.of("已归档", "已撤回", "待盈亏处理").contains(progress)) return;
+        // A reviewed task is still open until the reviewer explicitly completes it.
+        // That final action is what makes its gain/loss settlement available.
+        task.put("progress", checked == 0 ? "未开始" : checked < total ? "盘点中" : "待审核");
+    }
+
+    private void validateSize(ObjectNode task) {
+        if (task.toString().getBytes(StandardCharsets.UTF_8).length > 10 * 1024 * 1024) throw new IllegalArgumentException("Stocktake is too large");
+    }
+
+    private String normalizeType(String value) {
+        String result = text(value).toUpperCase(Locale.ROOT);
+        if (result.isBlank() || "普通盘点".equals(result) || "NORMAL".equals(result)) return "NORMAL";
+        if ("员工盘点".equals(result) || "EMPLOYEE".equals(result)) return "EMPLOYEE";
+        throw new IllegalArgumentException("Unsupported stocktake type");
+    }
+
+    private String required(String value, int max, String message) {
+        String result = text(value);
+        if (result.isBlank() || result.length() > max) throw new IllegalArgumentException(message);
+        return result;
+    }
+
+    private String bounded(String value, int max, String message) {
+        String result = text(value);
+        if (result.length() > max) throw new IllegalArgumentException(message);
+        return result;
+    }
+
+    private String text(String value) { return value == null ? "" : value.trim(); }
+
+    public record CreateCommand(String name, String type, String manager, String managerSubject, String reviewer,
+                                String reviewerSubject, String plannedStart, String plannedEnd, Integer total,
+                                JsonNode scope, JsonNode settings) {}
+    public record CountCommand(String result, String note, String photo, String scanCode, JsonNode fields) {}
+    public record GainCommand(String note, JsonNode fields) {}
+    public record ReviewCommand(String assetId, String decision, String reason) {}
+    public record Mutation(ObjectNode item, JsonNode items) {}
+}

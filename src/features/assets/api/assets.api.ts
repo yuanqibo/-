@@ -1,6 +1,6 @@
 import { apiRequest } from '../../../shared/api/http'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
-import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, DirectoryPerson, PortalStoreValues } from '../types/assets'
+import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, DirectoryPerson, PortalStoreValues, StocktakeScope } from '../types/assets'
 
 export type AssetCatalogResponse = { items: AssetRecord[]; disposedCount: number }
 type AssetListResponse = { items: AssetRecord[] }
@@ -121,7 +121,35 @@ export const fetchBusinessData = (): Promise<BusinessDataResponse> =>
     }
   })
 
-export const createStocktake = async (item: Pick<BusinessRecord, 'name' | 'scope' | 'owner' | 'total' | 'date'>): Promise<BusinessRecord> => {
+export type StocktakeCreateInput = {
+  name: string
+  type: 'NORMAL' | 'EMPLOYEE'
+  manager: string
+  managerSubject?: string
+  reviewer: string
+  reviewerSubject?: string
+  plannedStart?: string
+  plannedEnd?: string
+  scope: StocktakeScope
+  settings?: Record<string, unknown>
+}
+
+export type StocktakeCountInput = {
+  result: 'FOUND' | 'SUSPECT' | 'LOSS'
+  note?: string
+  photo?: string
+  scanCode?: string
+  fields?: Record<string, unknown>
+}
+
+export type StocktakeGainInput = {
+  note?: string
+  fields: Record<string, unknown>
+}
+
+export type LegacyStocktakeCreateInput = Pick<BusinessRecord, 'name' | 'scope' | 'owner' | 'total' | 'date'>
+
+export const createStocktake = async (item: StocktakeCreateInput | LegacyStocktakeCreateInput): Promise<BusinessRecord> => {
   const created = (await apiRequest<{ item: BusinessRecord }>('/api/business-data/stocktakes', { method: 'POST', body: item })).item
   invalidateReads('business')
   return created
@@ -136,6 +164,43 @@ export const updateStocktake = async (id: string, value: Pick<BusinessRecord, 'c
 export const withdrawStocktake = async (id: string): Promise<BusinessRecord[]> => {
   const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(id)}/withdraw`, { method: 'POST' })).items || []
   invalidateReads('business')
+  return updated
+}
+
+export const countStocktakeAsset = async (stocktakeId: string, assetId: string, value: StocktakeCountInput): Promise<BusinessRecord[]> => {
+  const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(stocktakeId)}/items/${encodeURIComponent(assetId)}/count`, { method: 'POST', body: value })).items || []
+  invalidateReads('business')
+  return updated
+}
+
+export const addStocktakeGain = async (stocktakeId: string, value: StocktakeGainInput): Promise<BusinessRecord[]> => {
+  const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(stocktakeId)}/gains`, { method: 'POST', body: value })).items || []
+  invalidateReads('business')
+  return updated
+}
+
+export const resolveStocktakeException = async (stocktakeId: string, assetId: string, note: string): Promise<BusinessRecord[]> => {
+  const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(stocktakeId)}/items/${encodeURIComponent(assetId)}/exception/resolve`, { method: 'POST', body: { note } })).items || []
+  invalidateReads('business')
+  return updated
+}
+
+export const reviewStocktakeAsset = async (stocktakeId: string, assetId: string, decision: 'APPROVED' | 'REJECTED', reason?: string): Promise<BusinessRecord[]> => {
+  const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(stocktakeId)}/items/${encodeURIComponent(assetId)}/review`, { method: 'POST', body: { decision, reason } })).items || []
+  invalidateReads('business')
+  return updated
+}
+
+export const completeStocktake = async (stocktakeId: string): Promise<BusinessRecord[]> => {
+  const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(stocktakeId)}/complete`, { method: 'POST' })).items || []
+  invalidateReads('business')
+  return updated
+}
+
+export const settleStocktake = async (stocktakeId: string): Promise<BusinessRecord[]> => {
+  const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(stocktakeId)}/settle`, { method: 'POST' })).items || []
+  invalidateReads('business')
+  invalidateReads('assets', 'operations')
   return updated
 }
 

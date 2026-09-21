@@ -58,6 +58,7 @@ roles:
       - asset:request:export
       - asset:stocktake:view
       - asset:stocktake:create
+      - asset:stocktake:count
       - asset:stocktake:update
       - asset:disposal:view
       - asset:disposal:create
@@ -177,6 +178,7 @@ roles:
       - asset:request:export
       - asset:stocktake:view
       - asset:stocktake:create
+      - asset:stocktake:count
       - asset:stocktake:update
       - asset:disposal:view
       - asset:disposal:create
@@ -271,6 +273,8 @@ roles:
       - asset:request:view
       - asset:request:create
       - asset:self_service:view
+      - asset:stocktake:view
+      - asset:stocktake:count
     features:
       - PORTAL_HOME
       - PORTAL_ASSETS

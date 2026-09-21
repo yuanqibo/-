@@ -2137,11 +2137,11 @@ test.describe('登录后门户质量回归', () => {
     expect(request?.body).toMatchObject({ value: [{ id: 'cat-it', name: 'IT设备', enabled: false }] })
   })
 
-  test('盘点与资产设置表单保留迁移前结构和层级逻辑', async ({ page, isMobile }) => {
+  test('盘点与资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '密集设置表单在桌面项目执行')
     const state = await openApp(page, '/assets/stocktake')
     const stocktakeToolbar = page.locator('.stocktake-toolbar')
-    await expect(stocktakeToolbar.locator(':scope > *')).toHaveCount(1)
+    await expect(stocktakeToolbar.locator(':scope > *')).toHaveCount(2)
     await expect(page.getByPlaceholder('盘点任务名称')).toHaveCount(0)
     await expect(page.getByRole('combobox', { name: '盘点状态' })).toHaveCount(0)
     await expect(page.locator('.stocktake-view .table-wrap th').first()).toHaveCSS('font-size', '12px')
@@ -2149,15 +2149,21 @@ test.describe('登录后门户质量回归', () => {
     await page.getByRole('button', { name: '新建盘点', exact: true }).click()
     const stocktakeDialog = page.getByRole('dialog', { name: '新建盘点' })
     await expect(stocktakeDialog.locator('.business-form')).toHaveCSS('grid-template-columns', /.+ .+/)
-    await expectUnifiedControlFrames(stocktakeDialog)
-    for (const label of ['任务名称', '盘点范围', '负责人', '应盘数量', '计划日期']) {
+    await expect(stocktakeDialog.locator('.el-input__wrapper').first()).toBeVisible()
+    for (const label of ['盘点名称', '盘点类型', '盘点管理员', '审核人', '使用公司', '所属/承租公司', '资产分类', '盘点设置']) {
       await expect(stocktakeDialog.locator('.el-form-item').filter({ hasText: label })).toHaveCount(1)
     }
-    await stocktakeDialog.locator('.el-form-item').filter({ hasText: '任务名称' }).locator('input').fill('迁移回归盘点')
-    await stocktakeDialog.getByRole('button', { name: '确定', exact: true }).click()
+    await stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点名称' }).locator('input').fill('迁移回归盘点')
+    const managerInput = stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点管理员' }).locator('input')
+    await managerInput.fill('张三')
+    await page.locator('.el-autocomplete-suggestion:visible').getByText('张三', { exact: true }).click()
+    const reviewerInput = stocktakeDialog.locator('.el-form-item').filter({ hasText: '审核人' }).locator('input')
+    await reviewerInput.fill('张三')
+    await page.locator('.el-autocomplete-suggestion:visible').getByText('张三', { exact: true }).click()
+    await stocktakeDialog.getByRole('button', { name: '创建盘点', exact: true }).click()
     await expect(stocktakeDialog).toBeHidden()
     expect(state.requests.find((item) => item.method === 'POST' && item.path === '/api/business-data/stocktakes')?.body).toMatchObject({
-      name: '迁移回归盘点', scope: '全部资产', owner: '测试管理员', total: 45
+      name: '迁移回归盘点', type: 'NORMAL', manager: '张三', managerSubject: 'sub-1', reviewer: '张三', reviewerSubject: 'sub-1', scope: { categories: [], ownerCompanies: [] }
     })
 
     await page.goto('/assets/settings/locations')
@@ -2300,13 +2306,13 @@ test.describe('登录后门户质量回归', () => {
     await expectNoPageOverflow(page)
   })
 
-  test('移动端盘点和资产设置弹窗保持原表单且不溢出', async ({ page, isMobile }) => {
+  test('移动端盘点和资产设置弹窗保持新版表单且不溢出', async ({ page, isMobile }) => {
     test.skip(!isMobile, '仅在移动端项目执行')
     await openApp(page, '/assets/stocktake')
     await page.getByRole('button', { name: '新建盘点', exact: true }).click()
     let dialog = page.getByRole('dialog', { name: '新建盘点' })
-    await expect(dialog.locator('.business-form .field')).toHaveCount(5)
-    await expect(dialog.getByRole('button', { name: '确定', exact: true })).toBeVisible()
+    await expect(dialog.locator('.business-form .el-form-item')).toHaveCount(17)
+    await expect(dialog.getByRole('button', { name: '创建盘点', exact: true })).toBeVisible()
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
 
     await page.goto('/assets/settings/locations')

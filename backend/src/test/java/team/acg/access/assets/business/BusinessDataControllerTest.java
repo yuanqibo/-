@@ -153,6 +153,69 @@ class BusinessDataControllerTest {
     }
 
     @Test
+    void snapshotsAssetsAndSettlesAnApprovedStocktakeLoss() throws Exception {
+        insertRepairAsset("STK-LOSS-1");
+        String response = mvc.perform(post("/api/business-data/stocktakes").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name":"月度盘点","type":"NORMAL","manager":"管理员","reviewer":"审核人",
+                     "scope":{"categories":["笔记本电脑"],"locations":["杭州公司 / 19幢1楼"],"statuses":["空闲"]}}
+                    """))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.item.total").value(1))
+            .andExpect(jsonPath("$.item.items[0].assetId").value("STK-LOSS-1"))
+            .andReturn().getResponse().getContentAsString();
+        String id = new ObjectMapper().readTree(response).path("item").path("id").asText();
+
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/items/STK-LOSS-1/count")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"result\":\"LOSS\",\"note\":\"现场未找到\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.item.checked").value(1));
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/items/STK-LOSS-1/review")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"APPROVED\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.item.pendingReview").value(0));
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/complete"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.item.progress").value("待盈亏处理"));
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/settle"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.item.progress").value("已归档"));
+        assertThat(assetStatus("STK-LOSS-1")).isEqualTo("已处置");
+    }
+
+    @Test
+    void addsASeparateGainRecordAndMaterializesItOnlyAfterSettlement() throws Exception {
+        String response = mvc.perform(post("/api/business-data/stocktakes").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name":"盘盈入账","type":"NORMAL","manager":"管理员","reviewer":"审核人","scope":{}}
+                    """))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = new ObjectMapper().readTree(response).path("item").path("id").asText();
+
+        String gainResponse = mvc.perform(post("/api/business-data/stocktakes/" + id + "/gains")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"note":"现场发现未入账设备","fields":{"name":"盘盈显示器","category":"显示器","location":"杭州公司 / 19幢1楼"}}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.item.total").value(1))
+            .andExpect(jsonPath("$.item.items[0].result").value("GAIN"))
+            .andExpect(jsonPath("$.item.items[0].createdAsGain").value(true))
+            .andReturn().getResponse().getContentAsString();
+        String gainId = new ObjectMapper().readTree(gainResponse).path("item").path("items").get(0).path("assetId").asText();
+
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/items/" + gainId + "/review")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"decision\":\"APPROVED\"}"))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/complete"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.item.progress").value("待盈亏处理"));
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/items/" + gainId + "/count")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"result\":\"GAIN\",\"fields\":{\"name\":\"盘盈显示器\",\"category\":\"显示器\",\"location\":\"杭州公司 / 19幢1楼\"}}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/business-data/stocktakes/" + id + "/settle"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.item.progress").value("已归档"));
+        mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[?(@.name == '盘盈显示器')]").isNotEmpty());
+    }
+
+    @Test
     void preventsNegativeConsumableStock() throws Exception {
         String response = mvc.perform(post("/api/business-data/consumables").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"复印纸\",\"model\":\"A4\",\"quantity\":5,\"minimum\":2,\"warehouse\":\"一号仓\"}"))

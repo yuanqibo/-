@@ -90,11 +90,60 @@ export type BusinessRecord = {
   currentNode?: string
   date?: string
   owner?: string
-  scope?: string
+  scope?: string | StocktakeScope
   total?: number
   checked?: number
   diff?: number
   reason?: string
+  progress?: string
+  manager?: string
+  reviewer?: string
+  plannedStart?: string
+  plannedEnd?: string
+  scopeSummary?: string
+  settings?: Record<string, unknown>
+  settlementStatus?: string
+  pendingReview?: number
+  exceptions?: number
+  approved?: number
+  items?: StocktakeItem[]
+  [key: string]: unknown
+}
+
+export type StocktakeScope = {
+  companies?: string[]
+  departments?: string[]
+  ownerCompanies?: string[]
+  categories?: string[]
+  locations?: string[]
+  administrators?: string[]
+  users?: string[]
+  purchaseMethods?: string[]
+  statuses?: string[]
+  purchaseStart?: string
+  purchaseEnd?: string
+}
+
+export type StocktakeItem = {
+  assetId: string
+  assetCode?: string
+  name?: string
+  category?: string
+  owner?: string
+  ownerSubject?: string
+  department?: string
+  company?: string
+  location?: string
+  status?: string
+  result?: 'PENDING' | 'FOUND' | 'SUSPECT' | 'LOSS' | 'GAIN' | string
+  reviewStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | string
+  exceptionResolved?: boolean
+  note?: string
+  photo?: string
+  changes?: Record<string, unknown>
+  assetDraft?: AssetDraft
+  materializedAssetId?: string
+  createdAsGain?: boolean
   [key: string]: unknown
 }
 

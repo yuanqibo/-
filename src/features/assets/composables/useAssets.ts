@@ -3,6 +3,12 @@ import {
   createAsset as createAssetRequest,
   copyAsset as copyAssetRequest,
   createStocktake as createStocktakeRequest,
+  addStocktakeGain as addStocktakeGainRequest,
+  countStocktakeAsset as countStocktakeAssetRequest,
+  resolveStocktakeException as resolveStocktakeExceptionRequest,
+  reviewStocktakeAsset as reviewStocktakeAssetRequest,
+  completeStocktake as completeStocktakeRequest,
+  settleStocktake as settleStocktakeRequest,
   fetchAssetOperations,
   fetchAssetCatalog,
   fetchBusinessData,
@@ -236,9 +242,10 @@ const saveLabels = async (key: string, value: unknown, operation: 'save' | 'rese
   state.store[key] = value
 }
 
-const createStocktake = async (value: Pick<BusinessRecord, 'name' | 'scope' | 'owner' | 'total' | 'date'>): Promise<void> => {
+const createStocktake = async (value: Parameters<typeof createStocktakeRequest>[0]): Promise<BusinessRecord> => {
   const item = await createStocktakeRequest(value)
   state.business.stocktakes = [item, ...(state.business.stocktakes || [])]
+  return item
 }
 
 const updateStocktake = async (id: string, value: Pick<BusinessRecord, 'checked' | 'diff'>): Promise<void> => {
@@ -247,6 +254,32 @@ const updateStocktake = async (id: string, value: Pick<BusinessRecord, 'checked'
 
 const withdrawStocktake = async (id: string): Promise<void> => {
   state.business.stocktakes = await withdrawStocktakeRequest(id)
+}
+
+const countStocktakeAsset = async (stocktakeId: string, assetId: string, value: Parameters<typeof countStocktakeAssetRequest>[2]): Promise<void> => {
+  state.business.stocktakes = await countStocktakeAssetRequest(stocktakeId, assetId, value)
+}
+
+const addStocktakeGain = async (stocktakeId: string, value: Parameters<typeof addStocktakeGainRequest>[1]): Promise<void> => {
+  state.business.stocktakes = await addStocktakeGainRequest(stocktakeId, value)
+}
+
+const resolveStocktakeException = async (stocktakeId: string, assetId: string, note: string): Promise<void> => {
+  state.business.stocktakes = await resolveStocktakeExceptionRequest(stocktakeId, assetId, note)
+}
+
+const reviewStocktakeAsset = async (stocktakeId: string, assetId: string, decision: 'APPROVED' | 'REJECTED', reason?: string): Promise<void> => {
+  state.business.stocktakes = await reviewStocktakeAssetRequest(stocktakeId, assetId, decision, reason)
+  if (decision === 'APPROVED') await loadAssets(true)
+}
+
+const completeStocktake = async (stocktakeId: string): Promise<void> => {
+  state.business.stocktakes = await completeStocktakeRequest(stocktakeId)
+}
+
+const settleStocktake = async (stocktakeId: string): Promise<void> => {
+  state.business.stocktakes = await settleStocktakeRequest(stocktakeId)
+  await loadAssets(true)
 }
 
 export const useAssets = () => ({
@@ -271,5 +304,11 @@ export const useAssets = () => ({
   saveLabels,
   createStocktake,
   updateStocktake,
-  withdrawStocktake
+  withdrawStocktake,
+  countStocktakeAsset,
+  addStocktakeGain,
+  resolveStocktakeException,
+  reviewStocktakeAsset,
+  completeStocktake,
+  settleStocktake
 })

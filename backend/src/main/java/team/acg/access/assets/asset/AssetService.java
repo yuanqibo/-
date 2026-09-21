@@ -449,6 +449,48 @@ public class AssetService {
         return selected.values().stream().map(JsonNode.class::cast).toList();
     }
 
+    /** Marks assets as disposed when an approved stocktake confirms a loss. */
+    @Transactional
+    public void markDisposedForStocktake(Collection<String> assetIds, String stocktakeName, Actor actor) {
+        if (assetIds == null || assetIds.isEmpty()) return;
+        assertWritable();
+        Set<String> requested = new LinkedHashSet<>(assetIds);
+        if (requested.size() != assetIds.size()) throw new IllegalArgumentException("Stocktake loss list contains duplicate asset ids");
+        repository.lockForWrite();
+        List<JsonNode> assets = repository.findAll();
+        Instant now = Instant.now();
+        List<JsonNode> updated = assets.stream().map(value -> {
+            if (!requested.contains(value.path("id").asText())) return value;
+            ObjectNode asset = (ObjectNode) value.deepCopy();
+            asset.put("disposalPreviousStatus", asset.path("status").asText());
+            asset.put("disposalId", "STOCKTAKE-" + java.util.UUID.randomUUID());
+            asset.put("status", "处置中");
+            asset.put("stocktakeLoss", true);
+            asset.put("stocktakeLossName", stocktakeName == null ? "" : stocktakeName.trim());
+            asset.put("stocktakeLossAt", operationTimestamp());
+            ArrayNode lifecycle = asset.path("lifecycle").isArray()
+                ? (ArrayNode) asset.path("lifecycle").deepCopy() : mapper.createArrayNode();
+            Actor trusted = actor == null ? Actor.SYSTEM : actor;
+            lifecycle.add(mapper.createArrayNode().add(operationTimestamp()).add("盘点盘亏")
+                .add(trusted.name() + " 在盘点“" + (stocktakeName == null ? "" : stocktakeName.trim()) + "”中确认盘亏"));
+            asset.set("lifecycle", lifecycle);
+            return asset;
+        }).toList();
+        Set<String> found = assets.stream().filter(value -> requested.contains(value.path("id").asText()))
+            .map(value -> value.path("id").asText()).collect(Collectors.toSet());
+        if (!found.equals(requested)) throw new IllegalArgumentException("One or more stocktake loss assets were not found");
+        replaceAll(updated, true, requested);
+        repository.lockForWrite();
+        List<JsonNode> completed = repository.findAll().stream().map(value -> {
+            if (!requested.contains(value.path("id").asText())) return value;
+            ObjectNode asset = (ObjectNode) value.deepCopy();
+            asset.put("status", "已处置");
+            asset.remove(List.of("disposalPreviousStatus", "disposalId"));
+            return asset;
+        }).toList();
+        replaceAll(completed, true, requested);
+    }
+
     private boolean isLocalDisposalWorkflow(String action) {
         return legacySyncEnabled && legacySyncReadOnly && legacyOperationGateway != null
             && "disposal-cancel".equals(action);
@@ -773,6 +815,19 @@ public class AssetService {
                 }
                 if (fields.has("location")) asset.put("location", requiredField(fields, "location"));
                 lifecycle(asset, fields, "batch-edit".equals(action) ? "批量修改" : "资产编辑", "通过管理端更新资产信息");
+            }
+            case "stocktake-correction" -> {
+                Set<String> allowed = Set.of("company", "department", "name", "category", "type", "custodian", "brand",
+                    "model", "sn", "assetTag", "ownerCompany", "location", "price", "purchaseDate", "purchaseMethod", "rent", "note",
+                    "condition", "image");
+                allowed.forEach(field -> { if (fields.has(field)) asset.set(field, fields.get(field)); });
+                if (fields.has("category")) {
+                    String category = requiredField(fields, "category");
+                    asset.put("category", category);
+                    asset.put("type", category);
+                }
+                if (fields.has("location")) asset.put("location", requiredField(fields, "location"));
+                lifecycle(asset, fields, "盘点审核", fields.path("description").asText("盘点结果审核通过"));
             }
             default -> throw new IllegalArgumentException("Unsupported asset action: " + action);
         }
