@@ -11591,9 +11591,9 @@ td .link {
   left: -7px;
   box-sizing: border-box;
   width: 27px;
-  height: 10px;
+  height: 8px;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
   padding: 0;
   color: #ffffff;
@@ -11604,7 +11604,6 @@ td .link {
   letter-spacing: 0;
   text-align: center;
   white-space: nowrap;
-  box-shadow: 0 0 0 1px #1989fa;
   transform: rotate(-45deg);
   transform-origin: center;
 }
