@@ -11587,12 +11587,12 @@ td .link {
 
 .public-receive-corner > span {
   position: absolute;
-  top: 4px;
-  left: -7px;
+  top: 17px;
+  left: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 1px 0.75em;
+  padding: 1px 0.5em;
   color: #ffffff;
   background: #1989fa;
   font-size: 8px;
@@ -11601,7 +11601,7 @@ td .link {
   text-align: center;
   white-space: nowrap;
   transform: rotate(-45deg);
-  transform-origin: center;
+  transform-origin: top left;
 }
 
 .public-receive-table .receive-return-status-pill {
