@@ -18413,6 +18413,120 @@ body:has(.mobile-self-service-page) {
   overflow: auto;
 }
 
+/* The stocktake setup is deliberately dense on desktop: keep the task context
+   and primary action visible while allowing the remaining scope fields to fit
+   within a short, contained scroll. */
+@media (min-width: 681px) {
+  .el-dialog.stocktake-create-dialog {
+    max-height: calc(100vh - 40px);
+    display: flex;
+    flex-direction: column;
+    margin-top: 20px;
+    margin-bottom: 20px;
+    overflow: hidden;
+  }
+
+  .stocktake-create-dialog .el-dialog__header {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 16px 24px 14px;
+    border-bottom: 1px solid #e7edf2;
+  }
+
+  .stocktake-create-dialog .el-dialog__body {
+    min-height: 0;
+    max-height: calc(100vh - 154px);
+    flex: 1 1 auto;
+    padding: 12px 24px 14px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .stocktake-create-dialog .el-dialog__footer {
+    flex: 0 0 auto;
+    padding: 12px 24px 14px;
+    border-top: 1px solid #e7edf2;
+    background: #ffffff;
+  }
+
+  .stocktake-create-dialog .stocktake-create-steps {
+    margin-bottom: 12px;
+  }
+
+  .stocktake-create-dialog .stocktake-form-section {
+    padding: 0 0 12px;
+  }
+
+  .stocktake-create-dialog .stocktake-form-section + .stocktake-form-section {
+    padding-top: 12px;
+  }
+
+  .stocktake-create-dialog .stocktake-form-section h3,
+  .stocktake-create-dialog .stocktake-settings-grid h3 {
+    margin-bottom: 8px;
+  }
+
+  .stocktake-create-dialog .business-form {
+    column-gap: 18px;
+    row-gap: 8px;
+  }
+
+  .stocktake-create-dialog .business-form .el-form-item {
+    min-width: 0;
+    margin-bottom: 0;
+  }
+
+  .stocktake-create-dialog .business-form .el-form-item__label {
+    padding-bottom: 4px;
+    color: #475467;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .stocktake-create-dialog .business-form .el-input__wrapper,
+  .stocktake-create-dialog .business-form .el-select__wrapper {
+    min-height: 34px;
+  }
+
+  .stocktake-create-dialog .business-form .el-radio-button__inner {
+    padding: 8px 14px;
+  }
+
+  .stocktake-create-dialog .stocktake-section-heading {
+    margin-bottom: 8px;
+  }
+
+  .stocktake-create-dialog .stocktake-scope-preview {
+    min-height: 34px;
+    padding: 5px 10px;
+  }
+
+  .stocktake-create-dialog .stocktake-settings-grid {
+    padding-top: 12px;
+    gap: 12px 24px;
+  }
+
+  .stocktake-create-dialog .stocktake-settings-grid > div {
+    gap: 6px;
+  }
+
+  .stocktake-create-dialog .stocktake-settings-grid .el-checkbox {
+    line-height: 1.3;
+  }
+
+  .stocktake-create-dialog .date-range {
+    width: 100%;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .stocktake-create-dialog .date-range .el-date-editor {
+    min-width: 0;
+  }
+}
+
 .stocktake-create-steps {
   margin: 0 0 18px;
   border: 1px solid #e3eaf0;

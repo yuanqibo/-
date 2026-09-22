@@ -2181,9 +2181,20 @@ test.describe('登录后门户质量回归', () => {
     await expect(stocktakeTable).toContainText('STK-001')
 
     await page.getByRole('button', { name: '新建盘点', exact: true }).click()
-    const stocktakeDialog = page.getByRole('dialog', { name: '新建盘点' })
+    const stocktakeDialog = page.getByRole('dialog', { name: '新增盘点单' })
     await expect(stocktakeDialog.locator('.business-form')).toHaveCSS('grid-template-columns', /.+ .+/)
     await expect(stocktakeDialog.locator('.el-input__wrapper').first()).toBeVisible()
+    const stocktakeDialogLayout = await stocktakeDialog.evaluate((dialog) => {
+      const body = dialog.querySelector<HTMLElement>('.el-dialog__body')
+      return {
+        top: dialog.getBoundingClientRect().top,
+        horizontalOverflow: body ? body.scrollWidth - body.clientWidth : 0,
+        verticalOverflow: body ? body.scrollHeight - body.clientHeight : 0
+      }
+    })
+    expect(stocktakeDialogLayout.top).toBeLessThanOrEqual(24)
+    expect(stocktakeDialogLayout.horizontalOverflow).toBe(0)
+    expect(stocktakeDialogLayout.verticalOverflow).toBeLessThanOrEqual(320)
     for (const label of ['盘点名称', '盘点类型', '盘点管理员', '审核人', '使用公司', '所属/承租公司', '资产分类', '盘点设置']) {
       await expect(stocktakeDialog.locator('.el-form-item').filter({ hasText: label })).toHaveCount(1)
     }
@@ -2194,7 +2205,8 @@ test.describe('登录后门户质量回归', () => {
     const reviewerInput = stocktakeDialog.locator('.el-form-item').filter({ hasText: '审核人' }).locator('input')
     await reviewerInput.fill('张三')
     await page.locator('.el-autocomplete-suggestion:visible').getByText('张三', { exact: true }).click()
-    await stocktakeDialog.getByRole('button', { name: '创建盘点', exact: true }).click()
+    await stocktakeDialog.getByRole('button', { name: '下一步', exact: true }).click()
+    await stocktakeDialog.getByRole('button', { name: '创建盘点单', exact: true }).click()
     await expect(stocktakeDialog).toBeHidden()
     expect(state.requests.find((item) => item.method === 'POST' && item.path === '/api/business-data/stocktakes')?.body).toMatchObject({
       name: '迁移回归盘点', type: 'NORMAL', manager: '张三', managerSubject: 'sub-1', reviewer: '张三', reviewerSubject: 'sub-1', scope: { categories: [], ownerCompanies: [] }
