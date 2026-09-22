@@ -1648,8 +1648,8 @@ onMounted(() => {
             <tbody>
               <tr v-for="item in displayedRows" :key="item.id">
                 <td class="asset-list-select-cell"><input type="checkbox" :aria-label="`选择${item.id}`" :checked="selectedIds.has(item.id)" @change="toggleAssetSelection(item, ($event.target as HTMLInputElement).checked)"></td>
-                <td v-for="column in listDisplayedColumns" :key="column.key">
-                  <span v-if="column.key === 'status'" class="asset-status-pill" :class="assetStatusClass(displayAssetStatus(item))">{{ displayAssetStatus(item) }}</span>
+                <td v-for="column in listDisplayedColumns" :key="column.key" :class="{ 'public-receive-status-cell': column.key === 'status' && isPublicReceiveAsset(item) }">
+                  <template v-if="column.key === 'status'"><span v-if="isPublicReceiveAsset(item)" class="public-receive-corner" aria-label="公用"><span>公用</span></span><span class="asset-status-pill" :class="assetStatusClass(displayAssetStatus(item))">{{ displayAssetStatus(item) }}</span></template>
                   <button v-else-if="column.key === 'code'" class="link asset-code-text" type="button" @click="detail = item">{{ displayAssetCode(item) }}</button>
                   <template v-else>{{ listCellValue(item, column.key) }}</template>
                 </td>
