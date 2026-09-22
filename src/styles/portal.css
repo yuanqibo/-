@@ -11587,19 +11587,18 @@ td .link {
 
 .public-receive-corner > span {
   position: absolute;
-  top: 2px;
-  left: -9px;
+  top: 4px;
+  left: -7px;
   display: inline-flex;
   align-items: center;
-  min-height: 14px;
-  padding: 0 1em;
-  padding-right: 1.5em;
-  padding-bottom: 2px;
+  justify-content: center;
+  padding: 1px 0.75em;
   color: #ffffff;
   background: #1989fa;
   font-size: 8px;
   font-weight: 650;
   line-height: 1;
+  text-align: center;
   white-space: nowrap;
   transform: rotate(-45deg);
   transform-origin: center;
