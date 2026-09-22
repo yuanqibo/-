@@ -163,6 +163,7 @@ describe('asset directory render smoke', () => {
     expect(wrapper.text()).toContain('010600019')
     expect(wrapper.text()).toContain('公用')
     expect(wrapper.text()).toContain('IT与信息安全组')
+    expect(wrapper.find('.public-receive-corner').exists()).toBe(true)
     wrapper.unmount()
   })
 })
