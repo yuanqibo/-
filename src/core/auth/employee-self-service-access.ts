@@ -9,7 +9,9 @@ export const EMPLOYEE_SELF_SERVICE_PERMISSION_CODES = [
   'asset:borrow_return:view',
   'asset:request:view',
   'asset:request:create',
-  'asset:self_service:view'
+  'asset:self_service:view',
+  'asset:stocktake:view',
+  'asset:stocktake:count'
 ] as const
 
 export const EMPLOYEE_SELF_SERVICE_FEATURE_CODES = [
@@ -26,6 +28,14 @@ export const EMPLOYEE_SELF_SERVICE_MENU_ITEMS: readonly PortalMenuItem[] = [
     path: '/',
     pageKey: 'asset.portal.home',
     order: 10
+  },
+  {
+    id: 'stocktake',
+    parentId: '',
+    title: '盘点',
+    path: '/assets/stocktake',
+    pageKey: 'asset.portal.stocktake',
+    order: 30
   },
   {
     id: 'requests',

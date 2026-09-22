@@ -74,6 +74,9 @@ class EcpIdentityServiceTest {
 
         assertThat(identity.get("roleCode")).isEqualTo("employee");
         assertThat(identity.get("permissionCodes")).isEqualTo(EmployeeSelfServiceAccess.PERMISSIONS);
+        assertThat(EmployeeSelfServiceAccess.PERMISSIONS)
+            .contains("asset:stocktake:view", "asset:stocktake:count")
+            .doesNotContain("asset:stocktake:create", "asset:stocktake:update");
     }
 
     @Test

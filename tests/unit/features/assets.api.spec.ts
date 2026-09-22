@@ -13,8 +13,10 @@ import {
   fetchPortalStore,
   invalidateAssetDataCache,
   runAssetCommand,
+  reviewStocktakeAssets,
   saveLabelSettings,
   searchDirectoryPeople,
+  submitEmployeeStocktake,
   updateStocktake
 } from '../../../src/features/assets/api/assets.api'
 
@@ -87,6 +89,14 @@ describe('assets feature API', () => {
     expect(apiRequest).toHaveBeenLastCalledWith('/api/business-data/stocktakes/STK%2F1', {
       method: 'PATCH', body: { checked: 3, diff: 1 }
     })
+
+    await reviewStocktakeAssets('STK/1', ['AST/1', 'AST 2'], 'APPROVED')
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/business-data/stocktakes/STK%2F1/items/review', {
+      method: 'POST', body: { assetIds: ['AST/1', 'AST 2'], decision: 'APPROVED', reason: undefined }
+    })
+
+    await submitEmployeeStocktake('STK/1')
+    expect(apiRequest).toHaveBeenLastCalledWith('/api/business-data/stocktakes/STK%2F1/employee-submit', { method: 'POST' })
   })
 
   it('writes label settings using the single-key Java API payload', async () => {

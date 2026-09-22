@@ -68,7 +68,7 @@ describe('employee self-service access', () => {
 
     const menu = ensureEmployeeSelfServiceMenu([settings, home])
 
-    expect(menu.map((item) => item.id)).toEqual(['home', 'requests', 'signatures', 'settings'])
+    expect(menu.map((item) => item.id)).toEqual(['home', 'stocktake', 'requests', 'signatures', 'settings'])
     expect(menu.filter((item) => item.id === 'home')).toHaveLength(1)
   })
 
@@ -79,6 +79,6 @@ describe('employee self-service access', () => {
     }))
 
     expect(ensureEmployeeSelfServiceMenu(stale).map((item) => item.id))
-      .toEqual(['home', 'requests', 'signatures'])
+      .toEqual(['home', 'stocktake', 'requests', 'signatures'])
   })
 })

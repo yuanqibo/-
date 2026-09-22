@@ -9,6 +9,7 @@ import type { PortalMenuItem } from '../auth/portal-context'
 import ApprovalNotificationDialog from '../../features/approvals/components/ApprovalNotificationDialog.vue'
 import SystemManualDialog from '../../features/help/SystemManualDialog.vue'
 import { useApprovals } from '../../features/approvals/composables/useApprovals'
+import { useAssets } from '../../features/assets/composables/useAssets'
 import type { ApprovalRecord } from '../../features/approvals/types/approval'
 import PortalNavIcon from './PortalNavIcon.vue'
 import { subnavScrollState } from './subnav-scroll-state'
@@ -17,6 +18,8 @@ type LayoutSection = 'auto' | 'assets' | 'system' | 'none'
 
 const knownPendingApprovalIds = new Set<string>()
 let approvalNotificationBaselineReady = false
+const knownPendingStocktakeIds = new Set<string>()
+let stocktakeNotificationBaselineReady = false
 
 const props = withDefaults(defineProps<{ pageTitle?: string; section?: LayoutSection }>(), {
   pageTitle: '',
@@ -28,6 +31,7 @@ const router = useRouter()
 const { ready, loading, errorMessage, user, menuItems } = usePortalSession()
 const { isEmployeeTerminal, canSwitchTerminal, setTerminalMode } = useTerminalMode()
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
+const { business: stocktakeBusiness, loadBusiness: loadStocktakeBusiness } = useAssets()
 const openAssetGroups = ref(new Set<string>())
 const assetSubnav = ref<HTMLElement>()
 const systemSubnav = ref<HTMLElement>()
@@ -36,6 +40,7 @@ const approvalNotificationOpen = ref(false)
 const systemManualOpen = ref(false)
 const routePreloads = new Map<string, Promise<void>>()
 let approvalRefreshTimer: ReturnType<typeof setInterval> | null = null
+let stocktakeRefreshTimer: ReturnType<typeof setInterval> | null = null
 let menuPreloadHandle: number | null = null
 
 const pendingStatuses = new Set(['审批中', '待审批', '待执行'])
@@ -43,9 +48,24 @@ const canReviewApprovals = computed(() => !isEmployeeTerminal.value
   && (user.value?.permissionCodes || []).includes('asset:request:review'))
 const pendingApprovals = computed(() => approvalRows.value.filter((item) =>
   pendingStatuses.has(item.status) && !item.decisionSubmitted))
+const canViewEmployeeStocktakes = computed(() => isEmployeeTerminal.value
+  && (user.value?.permissionCodes || []).includes('asset:stocktake:view'))
+const pendingEmployeeStocktakes = computed(() => (canViewEmployeeStocktakes.value
+  ? stocktakeBusiness.value.stocktakes || [] : []).filter((item) => {
+  const reminder = item.reminderDelivery
+  const reminderAvailable = reminder && typeof reminder === 'object'
+    && String((reminder as Record<string, unknown>).status || '') === 'AVAILABLE'
+  return item.type === 'EMPLOYEE' && reminderAvailable && !item.employeeSubmission
+    && !['待盈亏处理', '已完成', '已归档', '已撤回'].includes(String(item.progress || ''))
+}))
+const pendingNotificationCount = computed(() => pendingApprovals.value.length + pendingEmployeeStocktakes.value.length)
 const approvalNotificationLabel = computed(() => pendingApprovals.value.length
   ? `审批消息，${pendingApprovals.value.length} 条待处理`
   : '审批消息，暂无待处理')
+const stocktakeNotificationLabel = computed(() => pendingEmployeeStocktakes.value.length
+  ? `盘点待办，${pendingEmployeeStocktakes.value.length} 条待处理`
+  : '盘点待办，暂无待处理')
+const notificationLabel = computed(() => isEmployeeTerminal.value ? stocktakeNotificationLabel.value : approvalNotificationLabel.value)
 
 const resolvedSection = computed<Exclude<LayoutSection, 'auto'>>(() => {
   if (ready.value && isEmployeeTerminal.value && (props.section === 'assets' || route.path.startsWith('/assets'))) return 'none'
@@ -55,13 +75,13 @@ const resolvedSection = computed<Exclude<LayoutSection, 'auto'>>(() => {
   return 'none'
 })
 
-const primaryMenuIds = ['home', 'assets', 'signatures', 'requests', 'settings']
-const employeePortalPaths = new Set(['/', '/signatures', '/requests'])
+const primaryMenuIds = ['home', 'assets', 'stocktake', 'signatures', 'requests', 'settings']
+const employeePortalPaths = new Set(['/', '/signatures', '/requests', '/assets/stocktake'])
 const primaryMenus = computed(() => primaryMenuIds
   .map((id) => menuItems.value.find((item) => item.id === id))
   .filter((item): item is PortalMenuItem => Boolean(item))
   .filter((item) => isEmployeeTerminal.value
-    ? ['home', 'signatures', 'requests'].includes(item.id)
+    ? ['home', 'stocktake', 'signatures', 'requests'].includes(item.id)
     : item.id !== 'signatures'))
 const systemMenus = computed(() => menuItems.value
   .filter((item) => item.parentId === 'settings')
@@ -177,6 +197,15 @@ const openApprovalNotifications = (): void => {
   void loadApprovals()
 }
 
+const openNotifications = (): void => {
+  if (isEmployeeTerminal.value) {
+    void loadStocktakeBusiness(true)
+    void router.push('/assets/stocktake')
+    return
+  }
+  openApprovalNotifications()
+}
+
 const openApprovalRequest = (item: ApprovalRecord): void => {
   approvalNotificationOpen.value = false
   void router.push({ path: '/requests', query: { request: item.id } })
@@ -202,6 +231,28 @@ const startApprovalRefresh = (): void => {
   if (!canReviewApprovals.value) return
   void refreshApprovalNotifications()
   approvalRefreshTimer = setInterval(() => { void refreshApprovalNotifications() }, 15_000)
+}
+
+const refreshStocktakeNotifications = async (): Promise<void> => {
+  if (!layoutActive.value || !canViewEmployeeStocktakes.value) return
+  await loadStocktakeBusiness(true)
+  if (!stocktakeNotificationBaselineReady) {
+    pendingEmployeeStocktakes.value.forEach((item) => knownPendingStocktakeIds.add(item.id))
+    stocktakeNotificationBaselineReady = true
+  }
+}
+
+const stopStocktakeRefresh = (): void => {
+  if (!stocktakeRefreshTimer) return
+  clearInterval(stocktakeRefreshTimer)
+  stocktakeRefreshTimer = null
+}
+
+const startStocktakeRefresh = (): void => {
+  stopStocktakeRefresh()
+  if (!canViewEmployeeStocktakes.value) return
+  void refreshStocktakeNotifications()
+  stocktakeRefreshTimer = setInterval(() => { void refreshStocktakeNotifications() }, 15_000)
 }
 
 const logout = (): void => { void window.__ASSET_PORTAL_ECP_CONTEXT__?.logout() }
@@ -270,24 +321,51 @@ watch(
   }
 )
 
+watch(
+  [() => pendingEmployeeStocktakes.value.map((item) => item.id).join('|'), canViewEmployeeStocktakes],
+  () => {
+    if (!stocktakeNotificationBaselineReady || !layoutActive.value || !canViewEmployeeStocktakes.value) return
+    const newItems = pendingEmployeeStocktakes.value.filter((item) => !knownPendingStocktakeIds.has(item.id))
+    if (!newItems.length) return
+    newItems.forEach((item) => knownPendingStocktakeIds.add(item.id))
+    ElNotification({
+      title: '新增盘点待办',
+      message: newItems.length === 1
+        ? `请完成“${newItems[0].name || '未命名盘点任务'}”`
+        : `新增 ${newItems.length} 条盘点待办，请及时处理`,
+      type: 'info',
+      position: 'bottom-left',
+      duration: 5_000,
+      onClick: () => { void router.push('/assets/stocktake') }
+    })
+  }
+)
+
 watch(canReviewApprovals, () => {
   if (layoutActive.value) startApprovalRefresh()
   if (!canReviewApprovals.value) approvalNotificationOpen.value = false
 })
 
+watch(canViewEmployeeStocktakes, () => {
+  if (layoutActive.value) startStocktakeRefresh()
+})
+
 onMounted(() => {
   syncActiveLayout()
   startApprovalRefresh()
+  startStocktakeRefresh()
 })
 
 onActivated(() => {
   layoutActive.value = true
   syncActiveLayout()
   startApprovalRefresh()
+  startStocktakeRefresh()
 })
 onDeactivated(() => {
   layoutActive.value = false
   stopApprovalRefresh()
+  stopStocktakeRefresh()
   document.body.classList.remove('standard-vue-route', 'employee-terminal-view')
 })
 
@@ -299,6 +377,7 @@ onBeforeUnmount(() => { if (layoutActive.value) rememberSubnavScroll() })
 
 onUnmounted(() => {
   stopApprovalRefresh()
+  stopStocktakeRefresh()
   if (menuPreloadHandle !== null) {
     cancelRoutePreload(menuPreloadHandle)
     menuPreloadHandle = null
@@ -350,16 +429,16 @@ onUnmounted(() => {
       </nav>
 
       <div class="sidebar-tools">
-        <el-tooltip v-if="canReviewApprovals" content="审批消息" placement="right">
+        <el-tooltip v-if="canReviewApprovals || canViewEmployeeStocktakes" :content="isEmployeeTerminal ? '盘点待办' : '审批消息'" placement="right">
           <button
             class="sidebar-tool sidebar-notification-tool"
             type="button"
-            :aria-label="approvalNotificationLabel"
-            @click="openApprovalNotifications"
+            :aria-label="notificationLabel"
+            @click="openNotifications"
           >
             <span class="sidebar-tool-icon"><el-icon><Bell /></el-icon></span>
-            <span v-if="pendingApprovals.length" class="sidebar-notification-badge" aria-hidden="true">
-              {{ pendingApprovals.length > 99 ? '99+' : pendingApprovals.length }}
+            <span v-if="pendingNotificationCount" class="sidebar-notification-badge" aria-hidden="true">
+              {{ pendingNotificationCount > 99 ? '99+' : pendingNotificationCount }}
             </span>
           </button>
         </el-tooltip>

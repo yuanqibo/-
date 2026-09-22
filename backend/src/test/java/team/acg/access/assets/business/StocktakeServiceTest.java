@@ -15,6 +15,7 @@ import team.acg.access.assets.auth.RequestIdentityService;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:stocktake-service-test;MODE=MySQL;DB_CLOSE_DELAY=-1")
 class StocktakeServiceTest {
     @Autowired StocktakeService stocktakes;
+    @Autowired BusinessDataRepository businessData;
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
 
@@ -123,6 +125,48 @@ class StocktakeServiceTest {
             new StocktakeService.CountCommand("FOUND", "", "", "", unconfiguredEdit), employee))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("Employee cannot modify stocktake fields");
+    }
+
+    @Test
+    void batchReviewIsAllOrNothingAndAppliesApprovedRows() {
+        ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
+            "批量审核", "NORMAL", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, mapper.createObjectNode(), mapper.createObjectNode()), manager);
+        String taskId = task.path("id").asText();
+        stocktakes.count(taskId, "STK-ENFORCED-1", new StocktakeService.CountCommand(
+            "FOUND", "", "", "", mapper.createObjectNode()), manager);
+
+        assertThatThrownBy(() -> stocktakes.reviewBatch(taskId,
+            new StocktakeService.BatchReviewCommand(List.of("STK-ENFORCED-1", "MISSING"), "APPROVED", ""), reviewer))
+            .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("outside this stocktake");
+        assertThat(businessData.find("stocktakes").orElseThrow().document().path(0).path("items").get(0)
+            .path("reviewStatus").asText()).isEqualTo("PENDING");
+
+        var reviewed = stocktakes.reviewBatch(taskId,
+            new StocktakeService.BatchReviewCommand(List.of("STK-ENFORCED-1"), "APPROVED", ""), reviewer);
+        assertThat(reviewed.item().path("items").get(0).path("reviewStatus").asText()).isEqualTo("APPROVED");
+        assertThat(reviewed.item().path("items").get(0).path("assetAppliedAt").asText()).isNotBlank();
+    }
+
+    @Test
+    void employeeCanSubmitOnlyAfterCountingAssignedAssets() throws Exception {
+        String asset = jdbc.queryForObject("SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1");
+        ObjectNode assigned = (ObjectNode) mapper.readTree(asset);
+        assigned.put("owner", employee.name());
+        assigned.put("ownerSubject", employee.subject());
+        jdbc.update("UPDATE asset_record SET document = ? WHERE asset_id = ?", assigned.toString(), "STK-ENFORCED-1");
+        ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
+            "员工提交", "EMPLOYEE", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, mapper.createObjectNode(), mapper.createObjectNode()), manager);
+        String taskId = task.path("id").asText();
+
+        assertThatThrownBy(() -> stocktakes.submitEmployee(taskId, employee))
+            .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Count every assigned asset");
+        stocktakes.count(taskId, "STK-ENFORCED-1", new StocktakeService.CountCommand(
+            "FOUND", "", "", "", mapper.createObjectNode()), employee);
+
+        var submitted = stocktakes.submitEmployee(taskId, employee);
+        assertThat(submitted.item().path("employeeSubmissions").path(employee.subject()).path("submittedAt").asText()).isNotBlank();
     }
 
     private static RequestIdentityService.Identity identity(String name, String subject) {

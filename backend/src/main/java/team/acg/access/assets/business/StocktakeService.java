@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,7 +28,9 @@ public class StocktakeService {
     private static final int MAX_NAME = 128;
     private static final int MAX_NOTE = 4_000;
     private static final Set<String> RESULTS = Set.of("FOUND", "SUSPECT", "LOSS");
-    private static final Set<String> EMPLOYEE_CONFIGURABLE_FIELDS = Set.of("location", "condition", "note");
+    private static final Set<String> EMPLOYEE_CONFIGURABLE_FIELDS = Set.of(
+        "name", "category", "type", "model", "brand", "sn", "assetTag", "location", "company", "department",
+        "ownerCompany", "custodian", "condition", "note", "purchaseMethod", "purchaseDate", "price", "rent");
     private static final Set<String> CORRECTABLE_FIELDS = Set.of(
         "name", "category", "type", "model", "brand", "sn", "assetTag", "location", "company", "department",
         "ownerCompany", "custodian", "condition", "note", "image", "purchaseMethod", "purchaseDate", "price", "rent");
@@ -87,6 +90,18 @@ public class StocktakeService {
         ArrayNode rows = mapper.createArrayNode();
         selected.forEach(asset -> rows.add(snapshot(asset)));
         item.set("items", rows);
+        if ("EMPLOYEE".equals(type) && settings.path("remindEmployee").asBoolean(false)) {
+            Set<String> recipientSubjects = new LinkedHashSet<>();
+            rows.forEach(row -> {
+                String subject = text(row.path("ownerSubject").asText());
+                if (!subject.isBlank()) recipientSubjects.add(subject);
+            });
+            ObjectNode reminder = item.putObject("reminderDelivery");
+            reminder.put("channel", "IN_APP_TASK");
+            reminder.put("status", "AVAILABLE");
+            reminder.put("createdAt", Instant.now().toString());
+            reminder.put("recipientCount", recipientSubjects.size());
+        }
         item.put("total", rows.isEmpty() && command.total() != null && command.total() > 0 ? command.total() : rows.size());
         recalculate(item);
         validateSize(item);
@@ -119,6 +134,12 @@ public class StocktakeService {
             if (filtered.isEmpty() && !allowUnassigned
                 && !task.path("settings").path("allowEmployeeAdd").asBoolean(false)) continue;
             task.set("items", filtered);
+            JsonNode submissions = task.path("employeeSubmissions");
+            if (submissions.isObject()) {
+                JsonNode submission = submissions.path(employeeSubmissionKey(actor));
+                if (submission.isObject()) task.set("employeeSubmission", submission.deepCopy());
+            }
+            task.remove("employeeSubmissions");
             recalculate(task);
             visible.add(task);
         }
@@ -162,8 +183,12 @@ public class StocktakeService {
             if (actor != null && "EMPLOYEE".equals(task.path("type").asText())
                 && !isAssigned(task, "managerSubject", actor)) {
                 List<String> unsupported = new ArrayList<>();
+                JsonNode employeeFields = task.path("settings").path("employeeFields");
                 changes.fieldNames().forEachRemaining(field -> {
-                    if (!EMPLOYEE_CONFIGURABLE_FIELDS.contains(field)) unsupported.add(field);
+                    JsonNode policy = employeeFields.path(field);
+                    if (!EMPLOYEE_CONFIGURABLE_FIELDS.contains(field) || !policy.isObject() || !policy.path("editable").asBoolean(false)) {
+                        unsupported.add(field);
+                    }
                 });
                 if (!unsupported.isEmpty()) {
                     throw new IllegalArgumentException("Employee cannot modify stocktake fields: " + unsupported);
@@ -217,6 +242,57 @@ public class StocktakeService {
             });
         }
         return mutation;
+    }
+
+    /** Reviews a selection as one stocktake mutation so a failed row cannot leave a partial batch behind. */
+    @Transactional
+    public Mutation reviewBatch(String id, BatchReviewCommand command, RequestIdentityService.Identity actor) {
+        String decision = text(command.decision()).toUpperCase(Locale.ROOT);
+        if (!Set.of("APPROVED", "REJECTED").contains(decision)) throw new IllegalArgumentException("Unsupported stocktake review decision");
+        LinkedHashSet<String> selected = new LinkedHashSet<>();
+        if (command.assetIds() != null) {
+            for (String assetId : command.assetIds()) {
+                String normalized = text(assetId);
+                if (normalized.isBlank() || !selected.add(normalized)) {
+                    throw new IllegalArgumentException("Stocktake batch contains an invalid or duplicate asset id");
+                }
+            }
+        }
+        if (selected.isEmpty() || selected.size() > 500) throw new IllegalArgumentException("Select between 1 and 500 stocktake assets");
+        String reason = bounded(command.reason(), MAX_NOTE, "Review reason is too long");
+        Mutation mutation = mutate(id, task -> {
+            ensureOpen(task);
+            enforceReviewer(task, actor);
+            List<ObjectNode> reviewRows = selected.stream().map(assetId -> findRow(task, assetId)).toList();
+            for (ObjectNode row : reviewRows) {
+                if ("PENDING".equals(row.path("result").asText())) throw new IllegalArgumentException("Asset has not been counted");
+                if ("SUSPECT".equals(row.path("result").asText()) && !row.path("exceptionResolved").asBoolean(false)) {
+                    throw new IllegalArgumentException("Stocktake exception must be resolved before review");
+                }
+            }
+            String reviewedAt = Instant.now().toString();
+            for (ObjectNode row : reviewRows) {
+                row.put("reviewStatus", decision);
+                row.put("reviewedAt", reviewedAt);
+                row.put("reviewedBy", actor == null ? "系统" : actor.name());
+                if (!reason.isBlank()) row.put("reviewReason", reason); else row.remove("reviewReason");
+            }
+            recalculate(task);
+            return task;
+        });
+        if (!"APPROVED".equals(decision)) return mutation;
+
+        for (String assetId : selected) {
+            ObjectNode row = findRow(mutation.item(), assetId);
+            if (Set.of("FOUND", "SUSPECT").contains(row.path("result").asText())) applyAssetCorrection(mutation.item(), row, actor);
+        }
+        return mutate(id, task -> {
+            for (String assetId : selected) {
+                ObjectNode row = findRow(task, assetId);
+                if (Set.of("FOUND", "SUSPECT").contains(row.path("result").asText())) row.put("assetAppliedAt", Instant.now().toString());
+            }
+            return task;
+        });
     }
 
     @Transactional
@@ -278,6 +354,30 @@ public class StocktakeService {
             row.set("assetDraft", draft);
             rows(task).add(row);
             recalculate(task);
+            return task;
+        });
+    }
+
+    /** Records the employee's final acknowledgement after all of their visible assets have been counted. */
+    @Transactional
+    public Mutation submitEmployee(String id, RequestIdentityService.Identity actor) {
+        return mutate(id, task -> {
+            ensureOpen(task);
+            if (!"EMPLOYEE".equals(task.path("type").asText())) throw new IllegalArgumentException("Only employee stocktakes can be submitted by an employee");
+            if (actor != null && (isAssigned(task, "managerSubject", actor) || actor.hasPermission("asset:stocktake:update"))) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "The assigned manager does not submit an employee stocktake");
+            }
+            List<ObjectNode> employeeRows = rowsForEmployeeSubmission(task, actor);
+            if (employeeRows.isEmpty()) throw new IllegalArgumentException("No stocktake assets are assigned to this employee");
+            if (employeeRows.stream().anyMatch(row -> "PENDING".equals(row.path("result").asText()))) {
+                throw new IllegalArgumentException("Count every assigned asset before submitting the stocktake");
+            }
+            String key = employeeSubmissionKey(actor);
+            ObjectNode submission = task.with("employeeSubmissions").putObject(key);
+            submission.put("subject", key);
+            submission.put("name", actor == null ? "系统" : actor.name());
+            submission.put("submittedAt", Instant.now().toString());
+            submission.put("assetCount", employeeRows.size());
             return task;
         });
     }
@@ -440,6 +540,26 @@ public class StocktakeService {
         }
     }
 
+    private List<ObjectNode> rowsForEmployeeSubmission(ObjectNode task, RequestIdentityService.Identity actor) {
+        if (actor == null) return rows(task).valueStream().map(value -> (ObjectNode) value).toList();
+        boolean allowUnassigned = task.path("settings").path("allowUnassignedEmployee").asBoolean(false);
+        return rows(task).valueStream().map(value -> (ObjectNode) value).filter(row -> {
+            String ownerSubject = row.path("ownerSubject").asText();
+            boolean owned = !ownerSubject.isBlank()
+                && (ownerSubject.equals(actor.subject()) || ownerSubject.equals(actor.directorySubject()));
+            boolean created = row.path("createdAsGain").asBoolean(false)
+                && (row.path("createdBySubject").asText().equals(actor.subject())
+                    || row.path("createdByDirectorySubject").asText().equals(actor.directorySubject()));
+            return owned || created || (allowUnassigned && ownerSubject.isBlank());
+        }).toList();
+    }
+
+    private String employeeSubmissionKey(RequestIdentityService.Identity actor) {
+        if (actor == null) return "SYSTEM";
+        String directorySubject = text(actor.directorySubject());
+        return directorySubject.isBlank() ? required(actor.subject(), 191, "Employee identity is required") : directorySubject;
+    }
+
     private void enforceManager(ObjectNode task, RequestIdentityService.Identity actor) {
         if (actor == null) return;
         String assigned = task.path("managerSubject").asText();
@@ -492,7 +612,9 @@ public class StocktakeService {
             String value = "note".equals(field) ? text(note) : text(changes.path(field).asText());
             boolean supplied = !value.isBlank();
             boolean editable = policy.path("editable").asBoolean(true);
-            if (!editable && supplied) {
+            // The note is a stocktake record, not an asset-master-data edit. An
+            // employee must still be able to describe a suspected or lost asset.
+            if (!"note".equals(field) && !editable && supplied) {
                 throw new IllegalArgumentException("Employee cannot modify stocktake field: " + field);
             }
             String snapshotValue = "note".equals(field) ? text(row.path("note").asText())
@@ -621,5 +743,6 @@ public class StocktakeService {
     public record CountCommand(String result, String note, String photo, String scanCode, JsonNode fields) {}
     public record GainCommand(String note, JsonNode fields) {}
     public record ReviewCommand(String assetId, String decision, String reason) {}
+    public record BatchReviewCommand(List<String> assetIds, String decision, String reason) {}
     public record Mutation(ObjectNode item, JsonNode items) {}
 }

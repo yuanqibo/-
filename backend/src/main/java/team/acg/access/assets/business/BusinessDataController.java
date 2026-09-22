@@ -368,6 +368,23 @@ public class BusinessDataController {
         return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
     }
 
+    @PostMapping("/stocktakes/{id}/items/review")
+    @RequirePermission(permissions = "asset:stocktake:update")
+    public ResponseEntity<?> reviewStocktakeAssets(@PathVariable String id, @RequestBody StocktakeBatchReview command,
+                                                    HttpServletRequest request) {
+        var mutation = stocktakeService.reviewBatch(id,
+            new StocktakeService.BatchReviewCommand(command.assetIds(), command.decision(), command.reason()),
+            identityService.current(request).orElse(null));
+        return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
+    }
+
+    @PostMapping("/stocktakes/{id}/employee-submit")
+    @RequirePermission(permissions = "asset:stocktake:count")
+    public ResponseEntity<?> submitEmployeeStocktake(@PathVariable String id, HttpServletRequest request) {
+        var mutation = stocktakeService.submitEmployee(id, identityService.current(request).orElse(null));
+        return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
+    }
+
     @PostMapping("/stocktakes/{id}/complete")
     @RequirePermission(permissions = "asset:stocktake:update")
     public ResponseEntity<?> completeStocktake(@PathVariable String id, HttpServletRequest request) {
@@ -593,6 +610,7 @@ public class BusinessDataController {
     public record StocktakeGain(String note, JsonNode fields) {}
     public record StocktakeException(String note) {}
     public record StocktakeReview(String decision, String reason) {}
+    public record StocktakeBatchReview(List<String> assetIds, String decision, String reason) {}
     public record CreateConsumable(String name, String model, int quantity, int minimum, String warehouse) {}
     public record AdjustStock(int quantity, String reason) {}
     public record CreateRepair(String asset, String description, String reporter) {}

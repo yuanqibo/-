@@ -12,7 +12,9 @@ final class EmployeeSelfServiceAccess {
         "asset:borrow_return:view",
         "asset:request:view",
         "asset:request:create",
-        "asset:self_service:view"
+        "asset:self_service:view",
+        "asset:stocktake:view",
+        "asset:stocktake:count"
     );
 
     private EmployeeSelfServiceAccess() {}

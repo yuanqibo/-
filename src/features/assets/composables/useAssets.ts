@@ -7,6 +7,8 @@ import {
   countStocktakeAsset as countStocktakeAssetRequest,
   resolveStocktakeException as resolveStocktakeExceptionRequest,
   reviewStocktakeAsset as reviewStocktakeAssetRequest,
+  reviewStocktakeAssets as reviewStocktakeAssetsRequest,
+  submitEmployeeStocktake as submitEmployeeStocktakeRequest,
   completeStocktake as completeStocktakeRequest,
   settleStocktake as settleStocktakeRequest,
   fetchAssetOperations,
@@ -273,6 +275,15 @@ const reviewStocktakeAsset = async (stocktakeId: string, assetId: string, decisi
   if (decision === 'APPROVED') await loadAssets(true)
 }
 
+const reviewStocktakeAssets = async (stocktakeId: string, assetIds: string[], decision: 'APPROVED' | 'REJECTED', reason?: string): Promise<void> => {
+  state.business.stocktakes = await reviewStocktakeAssetsRequest(stocktakeId, assetIds, decision, reason)
+  if (decision === 'APPROVED') await loadAssets(true)
+}
+
+const submitEmployeeStocktake = async (stocktakeId: string): Promise<void> => {
+  state.business.stocktakes = await submitEmployeeStocktakeRequest(stocktakeId)
+}
+
 const completeStocktake = async (stocktakeId: string): Promise<void> => {
   state.business.stocktakes = await completeStocktakeRequest(stocktakeId)
 }
@@ -309,6 +320,8 @@ export const useAssets = () => ({
   addStocktakeGain,
   resolveStocktakeException,
   reviewStocktakeAsset,
+  reviewStocktakeAssets,
+  submitEmployeeStocktake,
   completeStocktake,
   settleStocktake
 })
