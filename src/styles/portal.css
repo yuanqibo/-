@@ -11571,7 +11571,6 @@ td .link {
 
 .public-receive-status-cell {
   position: relative;
-  padding-top: 20px !important;
   overflow: visible !important;
 }
 
