@@ -7,9 +7,13 @@ import org.springframework.stereotype.Service;
 import team.acg.access.assets.asset.AssetRepository;
 
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
 @Service
 public class LegacyAssetSyncWriter {
+    private static final ZoneId SOURCE_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final DateTimeFormatter SOURCE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(SOURCE_ZONE);
     private final AssetRepository assets;
     private final ObjectMapper mapper;
 
@@ -122,6 +126,13 @@ public class LegacyAssetSyncWriter {
         asset.put("note", textOr(source, "remark", ""));
         asset.put("legacyUseStatus", source.path("useStatus").asInt(0));
         asset.put("legacyAssetStatus", source.path("assetStatus").asInt(0));
+        int useType = source.path("useType").asInt(0);
+        boolean publicReceive = useType == 2;
+        asset.put("legacyUseType", useType);
+        asset.put("receiveType", publicReceive ? "公共领用" : "个人领用");
+        asset.put("publicReceive", publicReceive);
+        String receiveDate = legacyDate(source.get("lastClaimTime"));
+        if (!receiveDate.isBlank()) asset.put("receiveDate", receiveDate);
         if (source.hasNonNull("jobStatus")) asset.put("legacyOwnerJobStatus", source.path("jobStatus").asInt());
         else asset.putNull("legacyOwnerJobStatus");
         // Verified against the legacy asset list: jobStatus=2 is rendered as "离职".
@@ -134,6 +145,23 @@ public class LegacyAssetSyncWriter {
         JsonNode extendInfo = source.get("extendInfo");
         if (extendInfo != null) asset.set("legacyExtendInfo", extendInfo);
         return asset;
+    }
+
+    private String legacyDate(JsonNode value) {
+        if (value == null || value.isNull()) return "";
+        String raw = value.asText("").trim();
+        if (raw.isBlank()) return "";
+        if (raw.matches("\\d{10,13}")) {
+            try {
+                long epoch = Long.parseLong(raw);
+                if (raw.length() == 10) epoch *= 1000;
+                return SOURCE_DATE.format(Instant.ofEpochMilli(epoch));
+            } catch (NumberFormatException ignored) {
+                return "";
+            }
+        }
+        if (raw.matches("\\d{4}-\\d{2}-\\d{2}.*")) return raw.substring(0, 10);
+        return "";
     }
 
     private String textOr(JsonNode source, String field, String fallback) {

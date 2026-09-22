@@ -11414,6 +11414,28 @@ td .link {
   background: #f1f5f9;
 }
 
+.public-receive-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.public-receive-mark {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  padding: 0 6px;
+  border-radius: 3px;
+  color: #2563eb;
+  background: #e0f2fe;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.public-receive-table .receive-return-status-pill {
+  min-width: 48px;
+}
+
 .receive-return-order-link,
 .receive-return-action-link {
   color: #0ea5e9;

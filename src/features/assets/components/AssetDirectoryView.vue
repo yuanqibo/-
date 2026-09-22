@@ -26,7 +26,7 @@ type HandoverAssetColumnKey = 'assetImage' | 'assetId' | 'assetCategory' | 'asse
 type HandoverColumnKey = HandoverDocumentColumnKey | HandoverAssetColumnKey
 type HandoverColumnOption = { key: HandoverColumnKey; label: string; width: number; required?: boolean; defaultVisible?: boolean }
 type TableDensity = 'compact' | 'standard' | 'roomy'
-type ReceiveReturnTab = 'receive' | 'return' | 'employee' | 'handover'
+type ReceiveReturnTab = 'receive' | 'public' | 'return' | 'employee' | 'handover'
 type BorrowReturnTab = 'borrow' | 'return'
 type AdvancedPanelTab = 'search' | 'columns'
 type DateRange = [string, string] | null
@@ -561,8 +561,26 @@ const employeeRequestRows = computed<AssetRecord[]>(() => (Array.isArray(busines
     const asset = assets.value.find((item) => item.id === assetId)
     return asset ? [{ ...asset, status: String(request.status || '待处理'), operationId: request.id, operationDate: request.date || '-', custodian: String(request.decisionOperator || '-'), owner: String(request.applicant || '-'), requestId: request.id } as AssetRecord] : []
   })))
+const isPublicReceiveAsset = (item: AssetRecord): boolean => {
+  if (item.publicReceive === true || item.receiveType === '公共领用' || Number(item.legacyUseType) === 2) return true
+  const source = item.legacySourcePayload
+  return Boolean(source && typeof source === 'object' && Number((source as Record<string, unknown>).useType) === 2)
+}
+const publicReceiveRows = computed<AssetRecord[]>(() => assets.value
+  .filter((item) => isPublicReceiveAsset(item) && ['领用', '领用中', '领用审批中', '领用待签字', '流程中'].includes(actionStatus(item)))
+  .map((item) => ({
+    ...item,
+    owner: '公共领用',
+    ownerSubject: '',
+    receiveType: '公共领用',
+    operationId: `PUBLIC-${displayAssetCode(item)}`,
+    operationType: 'RECEIVE',
+    operationStatus: item.status,
+    operationDate: item.receiveDate || item.operationDate || '-'
+  })))
 const receiveSourceRows = computed<AssetRecord[]>(() => {
   if (receiveReturnTab.value === 'receive') return operationRows('RECEIVE')
+  if (receiveReturnTab.value === 'public') return publicReceiveRows.value
   if (receiveReturnTab.value === 'return') return operationRows('RETURN')
   if (receiveReturnTab.value === 'handover') return operationRows('HANDOVER')
   return employeeRequestRows.value
@@ -752,6 +770,7 @@ const advancedTab = ref<AdvancedPanelTab>('search')
 const advancedDrawerTitle = computed(() => advancedTab.value === 'columns' ? '自定义列' : '高级搜索')
 const receiveAdvancedLabels = computed(() => {
   if (receiveReturnTab.value === 'handover') return { status: '交接状态', order: '交接单号', date: '交接日期', person: '接收人', company: '接收公司', department: '接收部门', location: '接收后所在位置', note: '交接备注' }
+  if (receiveReturnTab.value === 'public') return { status: '领用状态', order: '公共领用编号', date: '领用日期', person: '领用范围', company: '使用公司', department: '使用部门', location: '所在位置', note: '备注' }
   if (receiveReturnTab.value === 'return') return { status: '退库状态', order: '退库单号', date: '退库日期', person: '领用人', company: '原使用公司', department: '原使用部门', location: '退库后所在位置', note: '退库备注' }
   if (receiveReturnTab.value === 'employee') return { status: '申领状态', order: '申领单号', date: '申领日期', person: '申领人', company: '申领后使用公司', department: '申领后使用部门', location: '申领后所在位置', note: '申领备注' }
   return { status: '领用状态', order: '领用单号', date: '领用日期', person: '领用人', company: '领用后使用公司', department: '领用后使用部门', location: '领用后所在位置', note: '领用备注' }
@@ -759,6 +778,8 @@ const receiveAdvancedLabels = computed(() => {
 const inboundColumnLabels = ['入库状态', '入库单号', '入库类型', '入库日期', '入库人', '采购人', '创建日期', '所属公司', '入库备注', '操作']
 const receiveColumnLabels = computed(() => receiveReturnTab.value === 'handover'
   ? ['交接状态', '交接单号', '经办人', '接收人', '接收公司', '接收部门', '操作']
+  : receiveReturnTab.value === 'public'
+    ? ['领用状态', '公共领用编号', '领用日期', '管理员', '使用部门', '所在位置', '资产编码', '操作']
   : ['状态', '单号', '日期', '经办人', '领用人', '工号', '位置', '所属公司', '资产编码', '操作'])
 const borrowColumnLabels = ['借用状态', '借用单号', '经办人', '借用人', '借用日期', '借用人公司', '借用人部门', '工号', '手机号', '邮箱', '借用后位置', '签字人', '签字图片', '借用备注', '资产编码', '资产分类', '资产名称', '品牌', '型号', '设备序列号', '操作']
 const allListColumnsSelected = computed(() => listVisibleColumns.value.length === listColumnKeys.length)
@@ -1647,8 +1668,8 @@ onMounted(() => {
     </template>
 
     <template v-else-if="isReceiveFlowMode">
-      <div v-if="mode === 'receive-return'" class="receive-return-tabs"><button v-for="tab in ([['receive','领用'],['return','退库'],['employee','员工申领']] as const)" :key="tab[0]" class="receive-return-tab" :class="{ active: receiveReturnTab === tab[0] }" type="button" @click="receiveReturnTab = tab[0]">{{ tab[1] }}</button><button v-if="can('asset:self_service:update')" class="receive-return-scope-settings" type="button" @click="openSelfServiceScopeSettings">配置可领用资产</button></div>
-      <div class="asset-list-toolbar receive-return-toolbar"><div class="asset-list-actions"><button v-if="receiveReturnTab !== 'employee' && canRunAction(receiveAction)" class="table-action primary" type="button" @click="openBlankAction(receiveAction)">＋ 新增</button><el-dropdown placement="bottom-start" trigger="click"><button class="table-action has-caret" type="button">打印<span class="action-caret" aria-hidden="true"></span></button><template #dropdown><el-dropdown-menu><el-dropdown-item @click="openOrderPrint(flowOrderPrintKind)">打印{{ receiveReturnTab === 'handover' ? '交接单' : receiveReturnTab === 'employee' ? '员工申领单' : receiveReturnTab === 'return' ? '领用退库单' : '领用单' }}</el-dropdown-item></el-dropdown-menu></template></el-dropdown><button v-if="can('asset:item:export')" class="table-action receive-return-export" type="button" @click="exportAssets">⇱ 导出</button></div><div class="asset-list-search receive-return-search"><input v-model="query" class="local-search" type="search" placeholder="模糊查询" autocomplete="off"><button class="table-action primary search-submit" type="button" aria-label="搜索" @click="page = 1"><span class="asset-search-icon" aria-hidden="true"></span></button></div></div>
+      <div v-if="mode === 'receive-return'" class="receive-return-tabs"><button v-for="tab in ([['receive','领用'],['public','公共领用'],['return','退库'],['employee','员工申领']] as const)" :key="tab[0]" class="receive-return-tab" :class="{ active: receiveReturnTab === tab[0] }" type="button" @click="receiveReturnTab = tab[0]">{{ tab[1] }}</button><button v-if="can('asset:self_service:update')" class="receive-return-scope-settings" type="button" @click="openSelfServiceScopeSettings">配置可领用资产</button></div>
+      <div class="asset-list-toolbar receive-return-toolbar"><div class="asset-list-actions"><button v-if="receiveReturnTab !== 'employee' && receiveReturnTab !== 'public' && canRunAction(receiveAction)" class="table-action primary" type="button" @click="openBlankAction(receiveAction)">＋ 新增</button><el-dropdown placement="bottom-start" trigger="click"><button class="table-action has-caret" type="button">打印<span class="action-caret" aria-hidden="true"></span></button><template #dropdown><el-dropdown-menu><el-dropdown-item @click="openOrderPrint(flowOrderPrintKind)">打印{{ receiveReturnTab === 'handover' ? '交接单' : receiveReturnTab === 'employee' ? '员工申领单' : receiveReturnTab === 'return' ? '领用退库单' : '领用单' }}</el-dropdown-item></el-dropdown-menu></template></el-dropdown><button v-if="can('asset:item:export')" class="table-action receive-return-export" type="button" @click="exportAssets">⇱ 导出</button></div><div class="asset-list-search receive-return-search"><input v-model="query" class="local-search" type="search" placeholder="模糊查询" autocomplete="off"><button class="table-action primary search-submit" type="button" aria-label="搜索" @click="page = 1"><span class="asset-search-icon" aria-hidden="true"></span></button></div></div>
       <div v-loading="state.loading" class="asset-table-shell receive-return-table-shell">
         <div class="asset-table-actions receive-return-table-actions"><button v-if="can('asset:item:advancedSearch')" class="link" type="button" @click="openAdvancedSearch">高级搜索</button><button class="list-settings-button" type="button" title="列表设置" aria-label="列表设置" @click="openAdvancedColumns">⚙</button></div>
         <div class="asset-table-scroll receive-return-table-scroll">
@@ -1670,6 +1691,10 @@ onMounted(() => {
               <tr v-if="!displayedRows.length" class="empty-row"><td :colspan="handoverDisplayedColumns.length + 1">{{ query ? '没有匹配的交接记录。' : '暂无交接记录。' }}</td></tr>
             </tbody>
           </table>
+          <table v-else-if="receiveReturnTab === 'public'" v-resizable-columns="'assets:receive-return:public'" class="asset-list-table receive-return-table public-receive-table" style="min-width: 1120px"><thead><tr><th class="receive-return-select-cell"><input type="checkbox" aria-label="全选公共领用资产" :checked="allPageSelected" :disabled="!displayedRows.length" @change="togglePageSelection(($event.target as HTMLInputElement).checked)"></th><th>领用状态</th><th>公共领用编号</th><th>领用日期</th><th>管理员</th><th>使用部门</th><th>所在位置</th><th>资产编码</th><th>资产名称</th><th>资产分类</th><th>操作</th></tr></thead><tbody>
+            <tr v-for="item in displayedRows" :key="operationId(item, 'PUBLIC')"><td class="receive-return-select-cell"><input type="checkbox" :aria-label="`选择${operationId(item, 'PUBLIC')}`" :checked="selectedIds.has(item.id)" @change="toggleAssetSelection(item, ($event.target as HTMLInputElement).checked)"></td><td><span class="public-receive-status"><span class="public-receive-mark">公用</span><span class="receive-return-status-pill" :class="assetStatusClass(item.status)">{{ assetStatusLabel(item.status) }}</span></span></td><td><button class="link receive-return-order-link" type="button" @click="detail = item">{{ operationId(item, 'PUBLIC') }}</button></td><td>{{ operationDate(item) }}</td><td>{{ item.custodian || '-' }}</td><td>{{ item.department || '-' }}</td><td>{{ item.location || '-' }}</td><td><span class="asset-code-text">{{ displayAssetCode(item) }}</span></td><td>{{ item.name || '-' }}</td><td>{{ item.category || '-' }}</td><td><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button></td></tr>
+            <tr v-if="!displayedRows.length" class="empty-row"><td colspan="11">{{ query ? '没有匹配的公共领用资产。' : '暂无公共领用资产。' }}</td></tr>
+          </tbody></table>
           <table v-else v-resizable-columns="`assets:receive-return:${receiveReturnTab}`" class="asset-list-table receive-return-table" style="min-width: 1040px"><thead><tr><th class="receive-return-select-cell"><input type="checkbox" aria-label="全选领用退库单" :checked="allPageSelected" :disabled="!displayedRows.length" @change="togglePageSelection(($event.target as HTMLInputElement).checked)"></th><th>{{ receiveReturnTab === 'employee' ? '申领状态' : receiveReturnTab === 'return' ? '退库状态' : '领用状态' }}</th><th>{{ receiveReturnTab === 'employee' ? '申领单号' : receiveReturnTab === 'return' ? '退库单号' : '领用单号' }}</th><th>{{ receiveReturnTab === 'employee' ? '申领日期' : receiveReturnTab === 'return' ? '退库日期' : '领用日期' }}</th><th>经办人</th><th>{{ receiveReturnTab === 'employee' ? '申领人' : '领用人' }}</th><th>工号</th><th>{{ receiveReturnTab === 'employee' ? '申领后位置' : receiveReturnTab === 'return' ? '退库后位置' : '领用后位置' }}</th><th>所属公司</th><th>资产编码</th><th>操作</th></tr></thead><tbody>
             <tr v-for="item in displayedRows" :key="operationId(item, 'FLOW')"><td class="receive-return-select-cell"><input type="checkbox" :aria-label="`选择${operationId(item, 'FLOW')}`" :checked="selectedIds.has(item.id)" @change="toggleAssetSelection(item, ($event.target as HTMLInputElement).checked)"></td><td><span class="receive-return-status-pill" :class="assetStatusClass(item.status)">{{ assetStatusLabel(item.status) }}</span></td><td><button class="link receive-return-order-link" type="button" @click="detail = item">{{ operationId(item, receiveReturnTab === 'return' ? 'TK' : 'LY') }}</button></td><td>{{ operationDate(item) }}</td><td>{{ item.custodian || '-' }}</td><td>{{ item.owner || '-' }}</td><td>{{ item.employeeCode || '-' }}</td><td>{{ item.location || '-' }}</td><td>{{ item.company || item.ownerCompany || '-' }}</td><td><span class="asset-code-text">{{ displayAssetCode(item) }}</span></td><td><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button><button v-if="item.operationStatus === '待签字' && can('asset:receive_return:cancel')" class="link receive-return-action-link" type="button" @click="terminateReceipt(item)">{{ item.operationType === 'HANDOVER' ? '撤回' : '终止' }}</button></td></tr>
             <tr v-if="!displayedRows.length" class="empty-row"><td colspan="11">{{ query ? '没有匹配的领用退库记录。' : '暂无领用退库记录。' }}</td></tr>

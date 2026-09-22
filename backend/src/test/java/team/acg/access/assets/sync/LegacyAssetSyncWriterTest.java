@@ -57,6 +57,25 @@ class LegacyAssetSyncWriterTest {
     }
 
     @Test
+    void mapsLegacyPublicReceiveTypeAndLastClaimDate() {
+        when(assets.find("legacy-asset-70")).thenReturn(null);
+        JsonNode source = mapper.createObjectNode()
+            .put("assetId", 70).put("assetCode", "010800001").put("assetStatus", 5)
+            .put("useType", 2).put("lastClaimTime", "2026-08-23 16:00:00")
+            .put("departmentName", "IT与信息安全组");
+
+        writer.upsert(source, syncedAt);
+
+        var captured = org.mockito.ArgumentCaptor.forClass(JsonNode.class);
+        verify(assets).upsertFromSync(captured.capture(), eq(syncedAt));
+        JsonNode mapped = captured.getValue();
+        assertThat(mapped.path("legacyUseType").asInt()).isEqualTo(2);
+        assertThat(mapped.path("receiveType").asText()).isEqualTo("公共领用");
+        assertThat(mapped.path("publicReceive").asBoolean()).isTrue();
+        assertThat(mapped.path("receiveDate").asText()).isEqualTo("2026-08-23");
+    }
+
+    @Test
     void retainsIdleLifecycleStatusWhenTheAssetConditionIsRepairing() {
         when(assets.find("legacy-asset-8")).thenReturn(null);
         writer.upsert(mapper.createObjectNode().put("assetId", 8).put("assetStatus", 13), syncedAt);

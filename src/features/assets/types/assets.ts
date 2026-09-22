@@ -6,6 +6,9 @@ export type AssetRecord = {
   sourceSystem?: string
   legacyAssetStatus?: number
   legacyUseStatus?: number
+  legacyUseType?: number
+  receiveType?: string
+  publicReceive?: boolean
   legacyQuoteStatus?: number | null
   legacyOwnerJobStatus?: number | null
   ownerIsOffboarded?: boolean

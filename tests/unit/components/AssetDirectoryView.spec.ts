@@ -136,4 +136,33 @@ describe('asset directory render smoke', () => {
     expect(selected).toEqual([])
     wrapper.unmount()
   })
+
+  it('shows legacy public receive assets in the public receive tab', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const publicAsset = {
+      ...assets[0], id: 'PUBLIC-ASSET-1', assetCode: '010600019', status: '领用', owner: '未分配', department: 'IT与信息安全组',
+      legacySourcePayload: { useType: 2 }
+    }
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: [publicAsset] }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:item:advancedSearch', 'asset:item:columnSettings'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = mount(AssetDirectoryView, {
+      props: { mode: 'receive-return' },
+      global: {
+        stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: true, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+        directives: { loading: {}, 'resizable-columns': {} }
+      }
+    })
+    await wrapper.get('.receive-return-tab:nth-child(2)').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('公共领用')
+    expect(wrapper.text()).toContain('010600019')
+    expect(wrapper.text()).toContain('公用')
+    expect(wrapper.text()).toContain('IT与信息安全组')
+    wrapper.unmount()
+  })
 })
