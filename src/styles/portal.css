@@ -11599,7 +11599,7 @@ td .link {
   font-weight: 650;
   line-height: 1;
   white-space: nowrap;
-  transform: rotate(45deg);
+  transform: rotate(-45deg);
   transform-origin: center;
 }
 
