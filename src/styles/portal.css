@@ -11575,8 +11575,8 @@ td .link {
 }
 
 .public-receive-corner {
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   position: absolute;
   top: 0;
   left: 0;
@@ -11590,10 +11590,10 @@ td .link {
 
 .public-receive-corner > span {
   position: absolute;
-  top: 12px;
+  top: 9px;
   left: 1px;
   display: block;
-  font-size: 10px;
+  font-size: 8px;
   font-weight: 650;
   line-height: 1;
   white-space: nowrap;
