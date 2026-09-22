@@ -622,6 +622,15 @@ test.describe('登录后门户质量回归', () => {
     }
   })
 
+  test('管理端盘点入口仅保留在资产二级菜单', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '资产二级菜单在桌面项目执行')
+    await openApp(page, '/assets/stocktake')
+
+    const primaryNav = page.getByRole('navigation', { name: '主导航' })
+    await expect(primaryNav.getByRole('button', { name: '资产盘点', exact: true })).toHaveCount(0)
+    await expect(page.locator('.asset-subnav').getByRole('button', { name: '资产盘点', exact: true })).toHaveCount(1)
+  })
+
   test('管理端铃铛展示待审批消息并可定位到对应审批单', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '管理端侧栏提醒在桌面项目执行')
     const state = await openApp(page, '/')

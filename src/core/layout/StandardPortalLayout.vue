@@ -75,14 +75,12 @@ const resolvedSection = computed<Exclude<LayoutSection, 'auto'>>(() => {
   return 'none'
 })
 
-const primaryMenuIds = ['home', 'assets', 'stocktake', 'signatures', 'requests', 'settings']
+const primaryMenuIds = ['home', 'assets', 'requests', 'settings']
+const employeePrimaryMenuIds = ['home', 'stocktake', 'signatures', 'requests']
 const employeePortalPaths = new Set(['/', '/signatures', '/requests', '/assets/stocktake'])
-const primaryMenus = computed(() => primaryMenuIds
+const primaryMenus = computed(() => (isEmployeeTerminal.value ? employeePrimaryMenuIds : primaryMenuIds)
   .map((id) => menuItems.value.find((item) => item.id === id))
-  .filter((item): item is PortalMenuItem => Boolean(item))
-  .filter((item) => isEmployeeTerminal.value
-    ? ['home', 'stocktake', 'signatures', 'requests'].includes(item.id)
-    : item.id !== 'signatures'))
+  .filter((item): item is PortalMenuItem => Boolean(item)))
 const systemMenus = computed(() => menuItems.value
   .filter((item) => item.parentId === 'settings')
   .sort((left, right) => left.order - right.order))
