@@ -599,6 +599,25 @@ class AssetControllerTest {
     }
 
     @Test
+    void publicReceiveDoesNotRequireAnEmployeeAndMarksTheAssetAsPublic() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-PUBLIC-RECEIVE","name":"公共电脑","category":"电脑","location":"总部"}}
+            """))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/assets/commands/receive").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-PUBLIC-RECEIVE"],"fields":{"publicReceive":true,"receiveType":"公共领用",
+              "location":"总部","company":"示例公司","department":"IT与信息安全组","date":"2026-09-22"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("领用"))
+            .andExpect(jsonPath("$.items[0].owner").value("公共领用"))
+            .andExpect(jsonPath("$.items[0].ownerSubject").value("asset:public-area"))
+            .andExpect(jsonPath("$.items[0].receiveType").value("公共领用"))
+            .andExpect(jsonPath("$.items[0].publicReceive").value(true));
+    }
+
+    @Test
     void generatesUniqueCodesAndCopiesOnlyFromTheServerSource() throws Exception {
         mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
             {"item":{"name":"自动编码一","category":"电脑","location":"总部"}}

@@ -71,8 +71,10 @@ public class LegacyAssetOperationGateway {
         if (requiresPlaceId(action) && resolvedPlaceId <= 0) {
             throw new IllegalArgumentException("AMS operation requires a placeId for the selected return location");
         }
+        boolean publicReceive = "receive".equals(action) && isPublicReceive(fields);
         if ("receive".equals(action) || "borrow".equals(action) || "handover".equals(action)) {
-            putEmployee(param, fields, action);
+            if (publicReceive) putPublicReceive(param, fields);
+            else putEmployee(param, fields, action);
         }
         putIfPresent(param, "remark", fields.path("note").asText(""));
         String operatorAccount = fields.path("operatorAccount").asText("").trim();
@@ -152,8 +154,21 @@ public class LegacyAssetOperationGateway {
     private boolean requiresPartyResolution(String action, ObjectNode fields) {
         if ("handover".equals(action)) return true;
         if (!"receive".equals(action) && !"borrow".equals(action)) return false;
+        if (isPublicReceive(fields)) return false;
         String prefix = "receive".equals(action) ? "receiver" : "borrower";
         return employeeCode(fields, prefix).isBlank() && email(fields, prefix).isBlank();
+    }
+
+    private boolean isPublicReceive(ObjectNode fields) {
+        return fields.path("publicReceive").asBoolean(false)
+            || "公共领用".equals(fields.path("receiveType").asText())
+            || AssetPartyResolver.PUBLIC_AREA_SUBJECT.equals(fields.path("receiverSubject").asText());
+    }
+
+    private void putPublicReceive(ObjectNode target, ObjectNode fields) {
+        target.put("useType", 2);
+        putIfPresent(target, "departmentName", fields.path("department").asText(""));
+        putIfPresent(target, "useCompanyName", fields.path("company").asText(""));
     }
 
     private String employeeCode(ObjectNode fields, String prefix) {

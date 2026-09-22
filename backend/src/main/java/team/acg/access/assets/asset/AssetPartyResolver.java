@@ -23,7 +23,7 @@ import java.util.Set;
 
 @Service
 public class AssetPartyResolver {
-    static final String PUBLIC_AREA_SUBJECT = "asset:public-area";
+    public static final String PUBLIC_AREA_SUBJECT = "asset:public-area";
     static final String LEGACY_OWNER_SUBJECT_PREFIX = "asset:legacy-owner:";
     private final ObjectProvider<EcpDirectoryUserService> directoryUsers;
     private final ObjectProvider<EcpSelectableDirectoryService> selectableDirectory;
@@ -139,7 +139,14 @@ public class AssetPartyResolver {
 
     public void normalizeCommand(String action, ObjectNode fields) {
         switch (action) {
-            case "receive" -> normalizeParty(fields, "receiverSubject", "receiver");
+            case "receive" -> {
+                if (isPublicReceive(fields)) {
+                    fields.put("receiver", "公共领用");
+                    fields.put("receiverSubject", PUBLIC_AREA_SUBJECT);
+                } else {
+                    normalizeParty(fields, "receiverSubject", "receiver");
+                }
+            }
             case "receive-import" -> normalizeImportOperations(fields, "receive");
             case "update-import" -> normalizeImportOperations(fields, "edit");
             case "borrow" -> normalizeParty(fields, "borrowerSubject", "borrower");
@@ -167,6 +174,12 @@ public class AssetPartyResolver {
                 // This command does not assign an asset to a person.
             }
         }
+    }
+
+    private boolean isPublicReceive(ObjectNode fields) {
+        return fields.path("publicReceive").asBoolean(false)
+            || "公共领用".equals(fields.path("receiveType").asText())
+            || PUBLIC_AREA_SUBJECT.equals(fields.path("receiverSubject").asText());
     }
 
     /** Enrich legacy asset rows with identity fields from the ECP directory. */

@@ -53,6 +53,27 @@ class LegacyAssetOperationGatewayTest {
     }
 
     @Test
+    void mapsPublicReceiveToAmsUseTypeTwoWithoutAnEmployeeIdentity() {
+        ObjectNode fields = mapper.createObjectNode()
+            .put("receiver", "公共领用").put("receiverSubject", AssetPartyResolver.PUBLIC_AREA_SUBJECT)
+            .put("publicReceive", true).put("company", "示例公司").put("department", "IT与信息安全组")
+            .put("location", "总部").put("date", "2026-09-07").put("operatorAccount", "zhouzhou");
+        ObjectNode snapshot = mapper.createObjectNode().put("assetId", 17);
+        ObjectNode refreshed = mapper.createObjectNode().put("id", "legacy-asset-17").put("status", "领用");
+        when(client.queryAssetSnapshot(17)).thenReturn(snapshot);
+        when(assets.find("legacy-asset-17")).thenReturn(refreshed);
+
+        gateway.execute("receive", List.of("legacy-asset-17"), fields);
+
+        var request = org.mockito.ArgumentCaptor.forClass(ObjectNode.class);
+        verify(client).useAssets(request.capture(), eq("zhouzhou"));
+        assertThat(request.getValue().path("useType").asInt()).isEqualTo(2);
+        assertThat(request.getValue().path("departmentName").asText()).isEqualTo("IT与信息安全组");
+        assertThat(request.getValue().path("employeeCode").asText()).isEmpty();
+        verifyNoInteractions(parties);
+    }
+
+    @Test
     void mapsBorrowReturnToTheAmsReturnContract() {
         ObjectNode fields = mapper.createObjectNode()
             .put("location", "会议室").put("date", "2026-09-08").put("note", "归还");

@@ -608,6 +608,7 @@ public class AssetService {
         switch (action) {
             case "receive" -> {
                 requireStatus(asset, ASSIGNABLE);
+                boolean publicReceive = isPublicReceive(fields);
                 String receiver = requiredField(fields, "receiver");
                 String receiverSubject = requiredField(fields, "receiverSubject");
                 String location = requiredField(fields, "location");
@@ -618,6 +619,9 @@ public class AssetService {
                 asset.put("location", location);
                 copyText(fields, asset, "custodian");
                 asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);
+                asset.put("receiveType", publicReceive ? "公共领用" : "个人领用");
+                asset.put("publicReceive", publicReceive);
+                asset.put("legacyUseType", publicReceive ? 2 : 1);
                 asset.put("status", requiresSignature ? "领用待签字" : "领用");
                 asset.put("receiveDate", date(requiredField(fields, "date")));
                 lifecycle(asset, fields, requiresSignature ? "发起资产领用" : "资产领用",
@@ -831,6 +835,12 @@ public class AssetService {
             }
             default -> throw new IllegalArgumentException("Unsupported asset action: " + action);
         }
+    }
+
+    private boolean isPublicReceive(JsonNode fields) {
+        return fields.path("publicReceive").asBoolean(false)
+            || "公共领用".equals(fields.path("receiveType").asText())
+            || AssetPartyResolver.PUBLIC_AREA_SUBJECT.equals(fields.path("receiverSubject").asText());
     }
 
     private boolean isImportAction(String action) {

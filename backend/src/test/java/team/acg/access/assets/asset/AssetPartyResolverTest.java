@@ -66,6 +66,23 @@ class AssetPartyResolverTest {
     }
 
     @Test
+    void controlsThePublicReceiveSubjectWithoutQueryingTheDirectory() {
+        ObjectProvider<EcpDirectoryUserService> provider = mock(ObjectProvider.class);
+        ObjectProvider<EcpSelectableDirectoryService> selectableProvider = mock(ObjectProvider.class);
+        EcpSecurityPolicy policy = mock(EcpSecurityPolicy.class);
+        when(policy.enabled()).thenReturn(true);
+        AssetPartyResolver resolver = new AssetPartyResolver(provider, selectableProvider, policy);
+        ObjectNode fields = mapper.createObjectNode()
+            .put("publicReceive", true).put("receiver", "伪造人员").put("receiverSubject", "forged");
+
+        resolver.normalizeCommand("receive", fields);
+
+        assertThat(fields.path("receiver").asText()).isEqualTo("公共领用");
+        assertThat(fields.path("receiverSubject").asText()).isEqualTo(AssetPartyResolver.PUBLIC_AREA_SUBJECT);
+        verify(provider, org.mockito.Mockito.never()).getIfAvailable();
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void normalizesEveryPartyInsideAReceiveImport() {
         ObjectProvider<EcpDirectoryUserService> provider = mock(ObjectProvider.class);

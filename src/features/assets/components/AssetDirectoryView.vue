@@ -32,6 +32,7 @@ type AdvancedPanelTab = 'search' | 'columns'
 type DateRange = [string, string] | null
 type ActionForm = {
   action: AssetCommand
+  receiveType: 'personal' | 'public'
   assetIds: string[]
   person: string
   personSubject: string
@@ -951,7 +952,7 @@ const submitCreate = async (): Promise<void> => {
 }
 
 const actionForm = reactive<ActionForm>({
-  action: 'receive', assetIds: [], person: '', personSubject: '', personEmail: '', company: '', department: '', operator: '',
+  action: 'receive', receiveType: 'personal', assetIds: [], person: '', personSubject: '', personEmail: '', company: '', department: '', operator: '',
   handoverType: 'personal', location: '', date: new Date().toISOString().slice(0, 10), expectedReturnDate: '', expectedReturnDates: {}, note: ''
 })
 const actionLabels: Partial<Record<AssetCommand, string>> = { receive: '领用', return: '退库', borrow: '借用', 'borrow-return': '归还', handover: '交接', delete: '删除', edit: '编辑', 'batch-edit': '批量修改', 'cancel-inbound': '撤销入库', 'repair-start': '报修', 'repair-complete': '完成维修', 'update-import': '更新导入', 'receive-import': '领用导入' }
@@ -971,13 +972,13 @@ const actionAssets = computed(() => actionForm.assetIds.map((id) => assets.value
 const selectedActionAssetIds = computed(() => actionForm.assetIds.filter((id) => actionSelectedIds.value.includes(id)))
 const allActionAssetsSelected = computed(() => actionAssets.value.length > 0 && actionAssets.value.every((item) => actionSelectedIds.value.includes(item.id)))
 const canSubmitAction = computed(() => actionForm.action === 'cancel-inbound' || selectedActionAssetIds.value.length > 0)
-const needsPerson = computed(() => actionForm.action === 'receive' || actionForm.action === 'borrow' || (actionForm.action === 'handover' && actionForm.handoverType === 'personal'))
+const needsPerson = computed(() => (actionForm.action === 'receive' && actionForm.receiveType === 'personal') || actionForm.action === 'borrow' || (actionForm.action === 'handover' && actionForm.handoverType === 'personal'))
 const initializeActionForm = (items: AssetRecord[], action: AssetCommand): void => {
   const first = items[0]
   const clearsDepartment = action === 'receive' || action === 'borrow' || action === 'handover'
   const clearsUsage = action === 'return' || action === 'borrow-return'
   Object.assign(actionForm, {
-    action, assetIds: items.map((item) => item.id), person: '', personSubject: '', personEmail: '',
+    action, receiveType: 'personal', assetIds: items.map((item) => item.id), person: '', personSubject: '', personEmail: '',
     company: clearsUsage ? '' : first?.company || user.value?.company || '',
     department: clearsDepartment || clearsUsage ? '' : first?.department || '',
     operator: user.value?.name || '', handoverType: 'personal', location: first?.location || '',
@@ -1009,6 +1010,14 @@ const clearActionPersonIdentity = (): void => {
     actionForm.department = ''
   }
 }
+const setReceiveType = (type: 'personal' | 'public'): void => {
+  actionForm.receiveType = type
+  if (type === 'public') {
+    actionForm.person = ''
+    actionForm.personSubject = ''
+    actionForm.personEmail = ''
+  }
+}
 const reopenActionPicker = (): void => {
   pickerAction.value = actionForm.action
   pickerSelection.value = [...actionAssets.value]
@@ -1037,7 +1046,19 @@ const submitAction = async (): Promise<void> => {
       location: actionForm.location, date: actionForm.date, note: actionForm.note,
       operator: actionForm.operator
     }
-    if (actionForm.action === 'receive') Object.assign(fields, { receiver: actionForm.person, receiverSubject: actionForm.personSubject, receiverEmail: actionForm.personEmail, email: actionForm.personEmail, company: actionForm.company, department: actionForm.department })
+    if (actionForm.action === 'receive') {
+      const publicReceive = actionForm.receiveType === 'public'
+      Object.assign(fields, {
+        receiver: publicReceive ? '公共领用' : actionForm.person,
+        receiverSubject: publicReceive ? 'asset:public-area' : actionForm.personSubject,
+        receiverEmail: publicReceive ? '' : actionForm.personEmail,
+        email: publicReceive ? '' : actionForm.personEmail,
+        company: actionForm.company,
+        department: actionForm.department,
+        receiveType: publicReceive ? '公共领用' : '个人领用',
+        publicReceive
+      })
+    }
     if (actionForm.action === 'borrow') Object.assign(fields, { borrower: actionForm.person, borrowerSubject: actionForm.personSubject, borrowerEmail: actionForm.personEmail, email: actionForm.personEmail, company: actionForm.company, department: actionForm.department, expectedReturnDate: actionForm.expectedReturnDate, expectedReturnDates: actionForm.expectedReturnDates })
     if (actionForm.action === 'handover') Object.assign(fields, {
       receiver: actionForm.handoverType === 'personal' ? actionForm.person : '公共区域',
@@ -1978,11 +1999,12 @@ onMounted(() => {
       <el-alert v-if="actionForm.action === 'cancel-inbound'" title="撤销后对应资产将从资产列表移除，请确认尚未投入使用。" type="warning" :closable="false" />
       <el-form v-else label-position="left" class="asset-flow-form" :class="{ 'receive-flow-form': actionForm.action === 'receive', 'borrow-flow-form': actionForm.action === 'borrow', 'handover-flow-form': actionForm.action === 'handover' }">
         <section class="asset-flow-section">
+          <div v-if="actionForm.action === 'receive'" class="handover-mode-row receive-type-row" role="radiogroup" aria-label="领用类型"><span class="handover-mode-label">领用类型：</span><el-radio-group v-model="actionForm.receiveType" @change="setReceiveType"><el-radio value="personal">个人领用</el-radio><el-radio value="public">公共领用</el-radio></el-radio-group></div>
           <div v-if="actionForm.action === 'handover'" class="handover-mode-row" role="radiogroup" aria-label="交接类型"><span class="handover-mode-label">交接类型：</span><el-radio-group v-model="actionForm.handoverType"><el-radio value="personal">员工交接</el-radio><el-radio value="public">公共交接</el-radio></el-radio-group></div>
           <div class="asset-flow-grid">
             <el-form-item v-if="needsPerson" class="field" :style="actionForm.action === 'handover' ? { order: 1 } : undefined" :label="actionForm.action === 'handover' ? '接收人：' : actionForm.action === 'borrow' ? '借用人：' : '领用人'" required><el-autocomplete v-model="actionForm.person" clearable :fetch-suggestions="personSearch" :trigger-on-focus="false" placeholder="搜索姓名、工号、邮箱或手机号" @input="clearActionPersonIdentity" @select="selectPerson"><template #default="{ item }"><div class="standard-person-option"><strong>{{ item.name }}</strong><span>{{ item.account }} · {{ item.department }}</span></div></template></el-autocomplete></el-form-item>
             <el-form-item v-if="actionForm.action === 'receive' || actionForm.action === 'borrow' || (actionForm.action === 'handover' && actionForm.handoverType === 'personal')" class="field" :style="actionForm.action === 'handover' ? { order: 2 } : undefined" :label="actionForm.action === 'handover' ? '接收公司：' : '所属公司'" required><el-input v-model="actionForm.company" readonly /></el-form-item>
-            <el-form-item v-if="actionForm.action === 'receive' || actionForm.action === 'borrow'" class="field" :label="actionForm.action === 'borrow' ? '所在部门：' : '所在部门'"><el-input v-model="actionForm.department" readonly /></el-form-item>
+            <el-form-item v-if="actionForm.action === 'receive' || actionForm.action === 'borrow'" class="field" :label="actionForm.action === 'borrow' ? '所在部门：' : '所在部门'"><el-select v-if="actionForm.action === 'receive' && actionForm.receiveType === 'public'" v-model="actionForm.department" filterable allow-create placement="bottom-start" placeholder="请选择使用部门"><el-option v-for="item in formDepartments" :key="item" :label="item" :value="item" /></el-select><el-input v-else v-model="actionForm.department" readonly /></el-form-item>
             <el-form-item v-if="actionForm.action === 'handover'" class="field" :style="{ order: 3 }" label="接收部门："><el-select v-model="actionForm.department" :disabled="actionForm.handoverType === 'personal' && !actionForm.personSubject" filterable allow-create placement="bottom-start" placeholder=""><el-option v-for="item in formDepartments" :key="item" :label="item" :value="item" /></el-select></el-form-item>
             <el-form-item class="field" :style="actionForm.action === 'return' ? { order: 1 } : actionForm.action === 'handover' ? { order: 5 } : undefined" :label="actionForm.action === 'return' ? '退库日期' : actionForm.action === 'borrow-return' ? '归还日期：' : actionForm.action === 'borrow' ? '借用日期：' : actionForm.action === 'handover' ? '交接日期：' : '领用日期'" required><el-date-picker v-model="actionForm.date" value-format="YYYY-MM-DD" /></el-form-item>
             <el-form-item v-if="actionForm.action === 'borrow'" class="field" label="预计归还日期："><el-date-picker v-model="actionForm.expectedReturnDate" value-format="YYYY-MM-DD" /></el-form-item>
