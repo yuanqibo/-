@@ -67,6 +67,8 @@ class StocktakeServiceTest {
         String taskId = task.path("id").asText();
         assertThat(task.path("settings").path("adminScanOnly").asBoolean()).isTrue();
         assertThat(task.path("managerSubject").asText()).isEqualTo(manager.subject());
+        assertThat(task.path("createdBy").asText()).isEqualTo(manager.name());
+        assertThat(task.path("createdAt").asText()).isNotBlank();
 
         assertThatThrownBy(() -> stocktakes.count(taskId, "STK-ENFORCED-1",
             new StocktakeService.CountCommand("FOUND", "", "data:image/png;base64,AA==", "", mapper.createObjectNode()), manager))

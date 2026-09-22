@@ -9576,6 +9576,95 @@ button.self-service-category-chip.more:hover {
   overflow: auto;
 }
 
+.stocktake-panel > .stocktake-table-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.stocktake-list-table th[data-column-key="actions"],
+.stocktake-list-table td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: #ffffff;
+  box-shadow: -8px 0 14px rgba(15, 23, 42, 0.08);
+}
+
+.stocktake-list-table th[data-column-key="actions"] {
+  z-index: 4;
+  background: #f8fafc;
+}
+
+.stocktake-select-cell {
+  width: 38px;
+  min-width: 38px;
+  padding-inline: 4px !important;
+  overflow: visible !important;
+  text-align: center;
+}
+
+.stocktake-order-link,
+.stocktake-name-link {
+  max-width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stocktake-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.stocktake-row-actions .link {
+  border: 0;
+  padding: 0;
+  color: #1296db;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.stocktake-row-actions .danger-link { color: #d14343; }
+
+.stocktake-column-section {
+  display: grid;
+  gap: 0;
+  padding: 16px 0;
+}
+
+.stocktake-column-section-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 18px 0;
+  padding-left: 10px;
+  border-left: 3px solid #1296db;
+}
+
+.stocktake-column-section-title h3 {
+  margin: 0;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.stocktake-column-section-title button {
+  border: 0;
+  padding: 0;
+  color: #1296db;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.stocktake-column-section .custom-column-toolbar { padding-block: 12px 8px; }
+
+.stocktake-column-section .custom-column-list label:has(input:disabled) { color: #a8b0bc; }
+
 .stocktake-view .table-wrap th,
 .stocktake-view .table-wrap td {
   height: 34px;

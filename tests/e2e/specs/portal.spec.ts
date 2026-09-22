@@ -2001,7 +2001,7 @@ test.describe('登录后门户质量回归', () => {
     await page.goto('/assets/stocktake')
     await expect(page.locator('.stocktake-view .hero')).toHaveCount(0)
     await expect(page.locator('.stocktake-view .toolbar')).toContainText('新建盘点')
-    await expect(page.locator('.stocktake-view .panel table')).toContainText('任务编号')
+    await expect(page.locator('.stocktake-list-table')).toContainText('盘点状态')
 
     await page.goto('/assets/settings/locations')
     await expect(page.locator('.location-settings-shell')).toBeVisible()
@@ -2146,14 +2146,39 @@ test.describe('登录后门户质量回归', () => {
     expect(request?.body).toMatchObject({ value: [{ id: 'cat-it', name: 'IT设备', enabled: false }] })
   })
 
-  test('盘点与资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {
+  test('盘点列表、列表操作与资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '密集设置表单在桌面项目执行')
     const state = await openApp(page, '/assets/stocktake')
     const stocktakeToolbar = page.locator('.stocktake-toolbar')
     await expect(stocktakeToolbar.locator(':scope > *')).toHaveCount(1)
     await expect(page.getByPlaceholder('盘点任务名称')).toHaveCount(0)
     await expect(page.getByRole('combobox', { name: '盘点状态' })).toHaveCount(0)
-    await expect(page.locator('.stocktake-view .table-wrap')).toHaveCount(0)
+    const stocktakeTable = page.locator('.stocktake-list-table')
+    for (const label of ['盘点状态', '盘点单名称', '盘点类型', '盘点人', '审核人', '计划盘点时间', '创建人', '创建时间', '操作']) {
+      await expect(stocktakeTable.getByText(label, { exact: true })).toHaveCount(1)
+    }
+
+    await page.locator('.stocktake-table-actions .link').filter({ hasText: '高级搜索' }).click()
+    const stocktakeDrawer = page.locator('.stocktake-advanced-drawer:visible').last()
+    await expect(stocktakeDrawer.getByText('列表操作', { exact: true })).toBeVisible()
+    for (const label of ['盘点单号', '盘点状态', '盘点单名称', '盘点类型', '创建时间']) {
+      await expect(stocktakeDrawer.locator('.advanced-filter-field > span').filter({ hasText: label }).first()).toBeVisible()
+    }
+    await stocktakeDrawer.getByRole('button', { name: '自定义列', exact: true }).click()
+    await expect(stocktakeDrawer.getByText('单据字段', { exact: true })).toBeVisible()
+    await expect(stocktakeDrawer.getByText('(9/10)', { exact: true })).toBeVisible()
+    const stocktakeOrderColumn = stocktakeDrawer.locator('.custom-column-list label').filter({ hasText: '盘点单号' })
+    await expect(stocktakeOrderColumn.locator('input[type="checkbox"]')).not.toBeChecked()
+    await expect(stocktakeOrderColumn.locator('input[type="checkbox"]')).toBeEnabled()
+    const stocktakeStatusColumn = stocktakeDrawer.locator('.custom-column-list label').filter({ hasText: '盘点状态' })
+    await expect(stocktakeStatusColumn.locator('input[type="checkbox"]')).toBeChecked()
+    await expect(stocktakeStatusColumn.locator('input[type="checkbox"]')).toBeDisabled()
+    await stocktakeOrderColumn.locator('input[type="checkbox"]').check()
+    await expect(stocktakeTable.getByText('盘点单号', { exact: true })).toHaveCount(1)
+    await stocktakeDrawer.getByRole('button', { name: '高级搜索', exact: true }).click()
+    await stocktakeDrawer.locator('.advanced-filter-field').filter({ hasText: '盘点单号' }).locator('input').fill('STK-001')
+    await stocktakeDrawer.getByRole('button', { name: '查询', exact: true }).click()
+    await expect(stocktakeTable).toContainText('STK-001')
 
     await page.getByRole('button', { name: '新建盘点', exact: true }).click()
     const stocktakeDialog = page.getByRole('dialog', { name: '新建盘点' })

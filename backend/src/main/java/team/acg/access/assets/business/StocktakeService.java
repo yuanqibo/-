@@ -79,6 +79,8 @@ public class StocktakeService {
         item.put("owner", manager); // backwards-compatible summary field
         item.put("reviewer", reviewer);
         item.put("reviewerSubject", reviewerSubject);
+        item.put("createdBy", actor == null ? manager : actor.name());
+        item.put("createdAt", Instant.now().toString());
         item.put("plannedStart", text(command.plannedStart()));
         item.put("plannedEnd", text(command.plannedEnd()));
         item.put("date", text(command.plannedStart()).isBlank() ? LocalDate.now().toString() : text(command.plannedStart()));

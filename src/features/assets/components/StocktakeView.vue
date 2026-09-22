@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Setting } from '@element-plus/icons-vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useAssets } from '../composables/useAssets'
 import { searchDirectoryPeople } from '../api/assets.api'
 import type { BusinessRecord, DirectoryPerson, StocktakeItem, StocktakeScope } from '../types/assets'
 
 const {
-  state, assets, business, load, createStocktake, countStocktakeAsset,
+  state, assets, business, load, createStocktake, withdrawStocktake, countStocktakeAsset,
   addStocktakeGain, resolveStocktakeException, reviewStocktakeAsset, reviewStocktakeAssets,
   submitEmployeeStocktake, completeStocktake, settleStocktake
 } = useAssets()
@@ -17,6 +18,8 @@ const createOpen = ref(false)
 const createStep = ref<1 | 2>(1)
 const countOpen = ref(false)
 const submitting = ref(false)
+const advancedOpen = ref(false)
+const advancedTab = ref<'search' | 'columns'>('search')
 const resultFilter = ref('ALL')
 const detailTab = ref<'items' | 'employees' | 'exceptions' | 'settlement'>('items')
 const employeeFilter = ref('')
@@ -24,12 +27,82 @@ const countTarget = ref<StocktakeItem | null>(null)
 const gainMode = ref(false)
 const scanCode = ref('')
 const selectedReviewIds = ref<string[]>([])
+const selectedTaskIds = ref<string[]>([])
+
+type StocktakeColumnKey = 'order' | 'status' | 'name' | 'type' | 'manager' | 'reviewer' | 'plannedAt' | 'creator' | 'createdAt' | 'actions'
+type StocktakeColumn = { key: StocktakeColumnKey; label: string; width: number; required?: boolean; defaultVisible?: boolean }
+type StocktakeAdvancedSearch = { order: string; progress: string; name: string; type: string; createdRange: [string, string] | null }
+
+const stocktakeColumns: StocktakeColumn[] = [
+  { key: 'order', label: '盘点单号', width: 190 },
+  { key: 'status', label: '盘点状态', width: 110, required: true, defaultVisible: true },
+  { key: 'name', label: '盘点单名称', width: 180, required: true, defaultVisible: true },
+  { key: 'type', label: '盘点类型', width: 116, required: true, defaultVisible: true },
+  { key: 'manager', label: '盘点人', width: 108, required: true, defaultVisible: true },
+  { key: 'reviewer', label: '审核人', width: 108, required: true, defaultVisible: true },
+  { key: 'plannedAt', label: '计划盘点时间', width: 184, required: true, defaultVisible: true },
+  { key: 'creator', label: '创建人', width: 108, required: true, defaultVisible: true },
+  { key: 'createdAt', label: '创建时间', width: 174, required: true, defaultVisible: true },
+  { key: 'actions', label: '操作', width: 156, required: true, defaultVisible: true }
+]
+const stocktakeColumnKeys = stocktakeColumns.map((item) => item.key)
+const stocktakeRequiredColumnKeys = stocktakeColumns.filter((item) => item.required).map((item) => item.key)
+const stocktakeDefaultColumnKeys = stocktakeColumns.filter((item) => item.defaultVisible || item.required).map((item) => item.key)
+const parseStocktakeColumns = (): StocktakeColumnKey[] => {
+  try {
+    const value = JSON.parse(localStorage.getItem('assetStocktakeColumnSettingsV1') || 'null') as unknown
+    const selected = Array.isArray(value)
+      ? value.filter((item): item is StocktakeColumnKey => stocktakeColumnKeys.includes(item as StocktakeColumnKey))
+      : stocktakeDefaultColumnKeys
+    const normalized = new Set([...selected, ...stocktakeRequiredColumnKeys])
+    return stocktakeColumnKeys.filter((item) => normalized.has(item))
+  } catch { return [...stocktakeDefaultColumnKeys] }
+}
+const visibleStocktakeColumns = ref<StocktakeColumnKey[]>(parseStocktakeColumns())
+const displayedStocktakeColumns = computed(() => stocktakeColumns.filter((item) => visibleStocktakeColumns.value.includes(item.key)))
+const stocktakeTableMinWidth = computed(() => 38 + displayedStocktakeColumns.value.reduce((total, item) => total + item.width, 0))
+const stocktakeColumnsAllSelected = computed(() => visibleStocktakeColumns.value.length === stocktakeColumnKeys.length)
+const persistStocktakeColumns = (): void => localStorage.setItem('assetStocktakeColumnSettingsV1', JSON.stringify(visibleStocktakeColumns.value))
+const setStocktakeColumn = (key: StocktakeColumnKey, checked: boolean): void => {
+  if (stocktakeRequiredColumnKeys.includes(key)) return
+  const visible = new Set(visibleStocktakeColumns.value)
+  if (checked) visible.add(key)
+  else visible.delete(key)
+  visibleStocktakeColumns.value = stocktakeColumnKeys.filter((item) => visible.has(item) || stocktakeRequiredColumnKeys.includes(item))
+  persistStocktakeColumns()
+}
+const setAllStocktakeColumns = (checked: boolean): void => {
+  visibleStocktakeColumns.value = checked ? [...stocktakeColumnKeys] : [...stocktakeRequiredColumnKeys]
+  persistStocktakeColumns()
+}
+const resetStocktakeColumns = (): void => {
+  visibleStocktakeColumns.value = [...stocktakeDefaultColumnKeys]
+  persistStocktakeColumns()
+}
+const defaultStocktakeAdvancedSearch = (): StocktakeAdvancedSearch => ({ order: '', progress: '', name: '', type: '', createdRange: null })
+const stocktakeAdvanced = reactive<StocktakeAdvancedSearch>(defaultStocktakeAdvancedSearch())
+const stocktakeAdvancedDraft = reactive<StocktakeAdvancedSearch>(defaultStocktakeAdvancedSearch())
 
 const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const can = (code: string): boolean => permissions.value.has(code)
 const rows = computed(() => business.value.stocktakes || [])
 const isEmployeeWorkspace = computed(() => !can('asset:stocktake:update'))
-const filteredRows = computed(() => rows.value)
+const stocktakeProgresses = computed(() => Array.from(new Set([
+  '未开始', '盘点中', '待审核', '待盈亏处理', '已完成', '已归档', '已撤回',
+  ...rows.value.map((item) => stocktakeProgress(item))
+].filter(Boolean))))
+const filteredRows = computed(() => rows.value.filter((item) => {
+  const filter = stocktakeAdvanced
+  const createdAt = stocktakeCreatedAt(item).slice(0, 10)
+  return stocktakeTextMatches(item.id, filter.order)
+    && (!filter.progress || stocktakeProgress(item) === filter.progress)
+    && stocktakeTextMatches(item.name, filter.name)
+    && stocktakeTextMatches(`${item.type || ''} ${stocktakeType(item)}`, filter.type)
+    && (!filter.createdRange?.[0] || createdAt >= filter.createdRange[0])
+    && (!filter.createdRange?.[1] || createdAt <= filter.createdRange[1])
+}))
+const allVisibleTasksSelected = computed(() => filteredRows.value.length > 0
+  && filteredRows.value.every((item) => selectedTaskIds.value.includes(item.id)))
 const detail = computed<BusinessRecord | null>(() => rows.value.find(item => item.id === detailId.value) || null)
 const detailItems = computed(() => (detail.value?.items || []).filter(item => {
   const resultMatches = resultFilter.value === 'ALL' || item.result === resultFilter.value
@@ -113,6 +186,68 @@ function emptyScope(): StocktakeScope {
 
 function unique(values: Array<string | undefined>): string[] {
   return Array.from(new Set(values.map(value => String(value || '').trim()).filter(Boolean))).sort()
+}
+
+function stocktakeTextMatches(value: unknown, query: string): boolean {
+  return !query.trim() || String(value || '').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+}
+function stocktakeProgress(item: BusinessRecord): string { return String(item.progress || item.status || '未开始') }
+function stocktakeType(item: BusinessRecord): string {
+  return item.type === 'EMPLOYEE' ? '员工盘点' : item.type === 'NORMAL' ? '普通盘点' : String(item.type || '-')
+}
+function stocktakeCreator(item: BusinessRecord): string {
+  return String(item.createdBy || item.creator || item.createdByName || item.manager || item.owner || '-')
+}
+function stocktakeCreatedAt(item: BusinessRecord): string {
+  return String(item.createdAt || item.createdTime || item.date || '')
+}
+function formatStocktakeDateTime(value: unknown): string {
+  const text = String(value || '')
+  return text ? text.replace('T', ' ').slice(0, 16) : '-'
+}
+function stocktakePlanAt(item: BusinessRecord): string {
+  const start = String(item.plannedStart || item.date || '')
+  const end = String(item.plannedEnd || '')
+  return start ? `${start}${end ? ` 至 ${end}` : ''}` : '-'
+}
+function stocktakeProgressClass(progress: string): string {
+  if (progress === '已归档' || progress === '已完成') return 'success'
+  if (progress === '待审核' || progress === '待盈亏处理') return 'warning'
+  if (progress === '已撤回') return 'muted'
+  return 'blue'
+}
+function openStocktakeAdvanced(tab: 'search' | 'columns'): void {
+  advancedTab.value = tab
+  if (tab === 'search') Object.assign(stocktakeAdvancedDraft, stocktakeAdvanced, {
+    createdRange: stocktakeAdvanced.createdRange ? [...stocktakeAdvanced.createdRange] as [string, string] : null
+  })
+  advancedOpen.value = true
+}
+function applyStocktakeAdvanced(): void {
+  Object.assign(stocktakeAdvanced, stocktakeAdvancedDraft, {
+    createdRange: stocktakeAdvancedDraft.createdRange ? [...stocktakeAdvancedDraft.createdRange] as [string, string] : null
+  })
+  selectedTaskIds.value = []
+  advancedOpen.value = false
+}
+function resetStocktakeAdvanced(): void {
+  Object.assign(stocktakeAdvanced, defaultStocktakeAdvancedSearch())
+  Object.assign(stocktakeAdvancedDraft, defaultStocktakeAdvancedSearch())
+  selectedTaskIds.value = []
+  advancedOpen.value = false
+}
+function toggleAllVisibleTasks(checked: boolean): void {
+  const visible = filteredRows.value.map((item) => item.id)
+  const selected = new Set(selectedTaskIds.value)
+  if (checked) visible.forEach((id) => selected.add(id))
+  else visible.forEach((id) => selected.delete(id))
+  selectedTaskIds.value = [...selected]
+}
+function toggleTaskSelection(id: string, checked: boolean): void {
+  const selected = new Set(selectedTaskIds.value)
+  if (checked) selected.add(id)
+  else selected.delete(id)
+  selectedTaskIds.value = [...selected]
 }
 
 function scopeContains(values: string[] | undefined, value: unknown): boolean {
@@ -461,6 +596,19 @@ async function settle(): Promise<void> {
   }
 }
 
+async function withdraw(item: BusinessRecord): Promise<void> {
+  const confirmed = await ElMessageBox.confirm(`确定撤回“${item.name || item.id}”吗？`, '撤回盘点任务', {
+    confirmButtonText: '确定撤回', cancelButtonText: '取消', type: 'warning'
+  }).then(() => true).catch(() => false)
+  if (!confirmed) return
+  try {
+    await withdrawStocktake(item.id)
+    ElMessage.success('盘点任务已撤回')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '撤回盘点任务失败')
+  }
+}
+
 onMounted(() => void load())
 </script>
 
@@ -478,11 +626,64 @@ onMounted(() => void load())
       </div>
     </section>
 
-    <section v-else class="panel stocktake-panel stocktake-create-only-panel">
+    <section v-else class="panel stocktake-panel">
       <div class="toolbar stocktake-toolbar stocktake-create-only-toolbar">
         <div class="stocktake-toolbar-actions"><button v-if="can('asset:stocktake:create')" class="btn primary" type="button" @click="openCreate">新建盘点</button></div>
       </div>
+      <div v-loading="state.loading" class="asset-table-shell stocktake-table-shell">
+        <div class="asset-table-actions stocktake-table-actions">
+          <button class="link" type="button" @click="openStocktakeAdvanced('search')">高级搜索</button>
+          <el-tooltip content="列表设置" placement="top"><button class="list-settings-button" type="button" aria-label="列表设置" @click="openStocktakeAdvanced('columns')"><el-icon><Setting /></el-icon></button></el-tooltip>
+        </div>
+        <div class="asset-table-scroll stocktake-table-scroll">
+          <table v-resizable-columns="'assets:stocktake:custom-v1'" class="asset-list-table stocktake-list-table" :style="{ minWidth: `${stocktakeTableMinWidth}px` }">
+            <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选盘点单" :checked="allVisibleTasksSelected" :disabled="!filteredRows.length" @change="toggleAllVisibleTasks(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeColumns" :key="column.key" :data-column-key="column.key" :style="{ width: `${column.width}px` }">{{ column.label }}</th></tr></thead>
+            <tbody>
+              <tr v-for="item in filteredRows" :key="item.id">
+                <td class="stocktake-select-cell"><input type="checkbox" :aria-label="`选择${item.id}`" :checked="selectedTaskIds.includes(item.id)" @change="toggleTaskSelection(item.id, ($event.target as HTMLInputElement).checked)"></td>
+                <td v-for="column in displayedStocktakeColumns" :key="column.key">
+                  <button v-if="column.key === 'order'" class="link stocktake-order-link" type="button" @click="openDetail(item)">{{ item.id }}</button>
+                  <span v-else-if="column.key === 'status'" class="tag" :class="stocktakeProgressClass(stocktakeProgress(item))">{{ stocktakeProgress(item) }}</span>
+                  <button v-else-if="column.key === 'name'" class="link stocktake-name-link" type="button" @click="openDetail(item)">{{ item.name || '-' }}</button>
+                  <span v-else-if="column.key === 'type'">{{ stocktakeType(item) }}</span>
+                  <span v-else-if="column.key === 'manager'">{{ item.manager || item.owner || '-' }}</span>
+                  <span v-else-if="column.key === 'reviewer'">{{ item.reviewer || '-' }}</span>
+                  <span v-else-if="column.key === 'plannedAt'">{{ stocktakePlanAt(item) }}</span>
+                  <span v-else-if="column.key === 'creator'">{{ stocktakeCreator(item) }}</span>
+                  <span v-else-if="column.key === 'createdAt'">{{ formatStocktakeDateTime(stocktakeCreatedAt(item)) }}</span>
+                  <div v-else class="stocktake-row-actions"><button class="link" type="button" @click="openDetail(item)">查看</button><button v-if="item.progress === '待盈亏处理'" class="link" type="button" @click="openDetail(item, 'settlement')">盈亏处理</button><button v-if="can('asset:stocktake:update') && isEditable(item.progress)" class="link danger-link" type="button" @click="withdraw(item)">撤回</button></div>
+                </td>
+              </tr>
+              <tr v-if="!filteredRows.length" class="empty-row"><td :colspan="displayedStocktakeColumns.length + 1">当前筛选条件下没有盘点任务。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </section>
+
+    <el-drawer v-model="advancedOpen" class="asset-advanced-search-drawer stocktake-advanced-drawer" size="min(520px, 94vw)" :show-close="false" append-to-body>
+      <template #header="{ close, titleId, titleClass }"><div class="asset-advanced-drawer-title"><h2 :id="titleId" :class="titleClass">列表操作</h2></div><button class="asset-advanced-drawer-close" type="button" aria-label="关闭" @click="close">×</button></template>
+      <form class="advanced-search-form" @submit.prevent="applyStocktakeAdvanced">
+        <div class="advanced-search-tabs"><button type="button" :class="{ active: advancedTab === 'search' }" @click="openStocktakeAdvanced('search')">高级搜索</button><button type="button" :class="{ active: advancedTab === 'columns' }" @click="advancedTab = 'columns'">自定义列</button></div>
+        <template v-if="advancedTab === 'search'">
+          <div class="advanced-filter-section stocktake-advanced-fields">
+            <label class="advanced-filter-field"><span>盘点单号</span><input v-model="stocktakeAdvancedDraft.order" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>盘点状态</span><el-select v-model="stocktakeAdvancedDraft.progress" class="advanced-filter-default-select" aria-label="盘点状态" clearable placeholder="盘点状态"><el-option v-for="status in stocktakeProgresses" :key="status" :label="status" :value="status" /></el-select></label>
+            <label class="advanced-filter-field"><span>盘点单名称</span><input v-model="stocktakeAdvancedDraft.name" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>盘点类型</span><input v-model="stocktakeAdvancedDraft.type" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>创建时间</span><el-date-picker v-model="stocktakeAdvancedDraft.createdRange" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始日期" end-placeholder="结束日期" range-separator="→" style="width: 100%" /></label>
+          </div>
+          <div class="advanced-search-actions"><button class="btn primary" type="submit">查询</button><button class="btn" type="button" @click="resetStocktakeAdvanced">重置</button></div>
+        </template>
+        <template v-else>
+          <section class="stocktake-column-section">
+            <div class="stocktake-column-section-title"><h3>单据字段</h3><button type="button" @click="resetStocktakeColumns">重置</button></div>
+            <div class="custom-column-toolbar"><label><input type="checkbox" aria-label="全选单据字段" :checked="stocktakeColumnsAllSelected" :indeterminate.prop="visibleStocktakeColumns.length > 0 && !stocktakeColumnsAllSelected" @change="setAllStocktakeColumns(($event.target as HTMLInputElement).checked)"> 全选</label><span>({{ visibleStocktakeColumns.length }}/{{ stocktakeColumnKeys.length }})</span></div>
+            <div class="custom-column-list"><label v-for="column in stocktakeColumns" :key="column.key"><input type="checkbox" :checked="visibleStocktakeColumns.includes(column.key)" :disabled="column.required" @change="setStocktakeColumn(column.key, ($event.target as HTMLInputElement).checked)"> {{ column.label }}</label></div>
+          </section>
+        </template>
+      </form>
+    </el-drawer>
 
     <el-drawer :model-value="Boolean(detail)" size="min(1080px, 96vw)" append-to-body @close="detailId = ''">
       <template #header><div><span class="eyebrow">{{ isEmployeeWorkspace ? '员工自助盘点' : '盘点明细' }}</span><h2>{{ detail?.name }}</h2><div class="panel-subtitle">{{ detail?.scopeSummary || scopeLabel(detail?.scope) }} · {{ detail?.manager || detail?.owner }}</div></div></template>
