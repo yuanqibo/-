@@ -2141,10 +2141,10 @@ test.describe('登录后门户质量回归', () => {
     test.skip(Boolean(isMobile), '密集设置表单在桌面项目执行')
     const state = await openApp(page, '/assets/stocktake')
     const stocktakeToolbar = page.locator('.stocktake-toolbar')
-    await expect(stocktakeToolbar.locator(':scope > *')).toHaveCount(2)
+    await expect(stocktakeToolbar.locator(':scope > *')).toHaveCount(1)
     await expect(page.getByPlaceholder('盘点任务名称')).toHaveCount(0)
     await expect(page.getByRole('combobox', { name: '盘点状态' })).toHaveCount(0)
-    await expect(page.locator('.stocktake-view .table-wrap th').first()).toHaveCSS('font-size', '12px')
+    await expect(page.locator('.stocktake-view .table-wrap')).toHaveCount(0)
 
     await page.getByRole('button', { name: '新建盘点', exact: true }).click()
     const stocktakeDialog = page.getByRole('dialog', { name: '新建盘点' })

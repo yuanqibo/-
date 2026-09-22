@@ -7,7 +7,7 @@ import { searchDirectoryPeople } from '../api/assets.api'
 import type { BusinessRecord, DirectoryPerson, StocktakeItem, StocktakeScope } from '../types/assets'
 
 const {
-  state, assets, business, load, createStocktake, withdrawStocktake, countStocktakeAsset,
+  state, assets, business, load, createStocktake, countStocktakeAsset,
   addStocktakeGain, resolveStocktakeException, reviewStocktakeAsset, reviewStocktakeAssets,
   submitEmployeeStocktake, completeStocktake, settleStocktake
 } = useAssets()
@@ -20,8 +20,6 @@ const submitting = ref(false)
 const resultFilter = ref('ALL')
 const detailTab = ref<'items' | 'employees' | 'exceptions' | 'settlement'>('items')
 const employeeFilter = ref('')
-const taskQuery = ref('')
-const taskProgressFilter = ref('ALL')
 const countTarget = ref<StocktakeItem | null>(null)
 const gainMode = ref(false)
 const scanCode = ref('')
@@ -31,12 +29,7 @@ const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const can = (code: string): boolean => permissions.value.has(code)
 const rows = computed(() => business.value.stocktakes || [])
 const isEmployeeWorkspace = computed(() => !can('asset:stocktake:update'))
-const filteredRows = computed(() => rows.value.filter(item => {
-  const query = taskQuery.value.trim().toLowerCase()
-  const textMatches = !query || [item.id, item.name, item.manager, item.reviewer, item.scopeSummary]
-    .some(value => String(value || '').toLowerCase().includes(query))
-  return textMatches && (taskProgressFilter.value === 'ALL' || item.progress === taskProgressFilter.value)
-}))
+const filteredRows = computed(() => rows.value)
 const detail = computed<BusinessRecord | null>(() => rows.value.find(item => item.id === detailId.value) || null)
 const detailItems = computed(() => (detail.value?.items || []).filter(item => {
   const resultMatches = resultFilter.value === 'ALL' || item.result === resultFilter.value
@@ -468,19 +461,6 @@ async function settle(): Promise<void> {
   }
 }
 
-async function withdraw(item: BusinessRecord): Promise<void> {
-  const confirmed = await ElMessageBox.confirm(`确定撤回“${item.name || item.id}”吗？`, '撤回盘点任务', {
-    confirmButtonText: '确定撤回', cancelButtonText: '取消', type: 'warning'
-  }).then(() => true).catch(() => false)
-  if (!confirmed) return
-  try {
-    await withdrawStocktake(item.id)
-    ElMessage.success('盘点任务已撤回')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '撤回盘点任务失败')
-  }
-}
-
 onMounted(() => void load())
 </script>
 
@@ -498,29 +478,9 @@ onMounted(() => void load())
       </div>
     </section>
 
-    <section v-else class="panel stocktake-panel">
-      <div class="toolbar stocktake-toolbar">
-        <div><span class="eyebrow">资产 / 盘点管理</span><h2>盘点任务</h2></div>
-        <div class="stocktake-toolbar-actions"><el-select v-model="taskProgressFilter" aria-label="按进度筛选" style="width: 116px"><el-option label="全部进度" value="ALL" /><el-option label="未开始" value="未开始" /><el-option label="盘点中" value="盘点中" /><el-option label="待审核" value="待审核" /><el-option label="待盈亏处理" value="待盈亏处理" /><el-option label="已归档" value="已归档" /></el-select><el-input v-model="taskQuery" clearable placeholder="搜索任务、管理员" aria-label="搜索盘点任务" style="width: 188px" /><button v-if="can('asset:stocktake:create')" class="btn primary" type="button" @click="openCreate">新建盘点</button></div>
-      </div>
-      <div v-loading="state.loading" class="table-wrap">
-        <table v-resizable-columns="'assets:stocktake'">
-          <thead><tr><th>任务编号</th><th>盘点任务</th><th>类型</th><th>范围</th><th>管理员 / 审核人</th><th>进度</th><th>差异 / 异常</th><th>计划时间</th><th>操作</th></tr></thead>
-          <tbody>
-            <tr v-for="item in filteredRows" :key="item.id">
-              <td class="mono">{{ item.id }}</td>
-              <td><strong>{{ item.name }}</strong><div class="panel-subtitle">{{ item.total || 0 }} 项资产</div></td>
-              <td>{{ item.type === 'EMPLOYEE' ? '员工盘点' : '普通盘点' }}</td>
-              <td>{{ item.scopeSummary || scopeLabel(item.scope) }}</td>
-              <td>{{ item.manager || item.owner || '-' }}<div class="panel-subtitle">审核：{{ item.reviewer || '-' }}</div></td>
-              <td><span class="tag" :class="item.progress === '已归档' ? 'success' : item.progress === '待审核' ? 'warning' : 'blue'">{{ labelProgress(item.progress) }}</span><div class="panel-subtitle">{{ item.checked || 0 }}/{{ item.total || 0 }} · {{ item.total ? Math.round(Number(item.checked || 0) * 100 / Number(item.total)) : 0 }}%</div></td>
-              <td>{{ item.diff || 0 }} / {{ item.exceptions || 0 }}</td>
-              <td>{{ item.plannedStart || item.date || '-' }}<span v-if="item.plannedEnd"> 至 {{ item.plannedEnd }}</span></td>
-              <td><button class="btn" type="button" @click="openDetail(item)">查看明细</button> <button v-if="item.progress === '待盈亏处理'" class="btn" type="button" @click="openDetail(item, 'settlement')">盈亏处理</button> <button v-if="can('asset:stocktake:update') && isEditable(item.progress)" class="btn stocktake-withdraw-btn" type="button" @click="withdraw(item)">撤回</button></td>
-            </tr>
-            <tr v-if="!filteredRows.length" class="empty-row"><td colspan="9">当前筛选条件下没有盘点任务。</td></tr>
-          </tbody>
-        </table>
+    <section v-else class="panel stocktake-panel stocktake-create-only-panel">
+      <div class="toolbar stocktake-toolbar stocktake-create-only-toolbar">
+        <div class="stocktake-toolbar-actions"><button v-if="can('asset:stocktake:create')" class="btn primary" type="button" @click="openCreate">新建盘点</button></div>
       </div>
     </section>
 

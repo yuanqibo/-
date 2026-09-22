@@ -9516,6 +9516,11 @@ button.self-service-category-chip.more:hover {
   margin-bottom: 10px;
 }
 
+.stocktake-create-only-toolbar,
+.stocktake-create-only-toolbar .stocktake-toolbar-actions {
+  justify-content: flex-start;
+}
+
 .stocktake-toolbar-actions {
   min-width: 0;
   display: flex;
