@@ -11575,28 +11575,32 @@ td .link {
 }
 
 .public-receive-corner {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   position: absolute;
   top: 0;
   left: 0;
   display: block;
   overflow: hidden;
-  color: #ffffff;
-  background: #1989fa;
-  clip-path: polygon(0 0, 100% 0, 0 100%);
   pointer-events: none;
 }
 
 .public-receive-corner > span {
   position: absolute;
-  top: 2px;
-  left: 2px;
-  display: block;
-  font-size: 7px;
+  top: 6px;
+  left: -5px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 14px;
+  padding: 0 4px;
+  color: #ffffff;
+  background: #1989fa;
+  font-size: 8px;
   font-weight: 650;
   line-height: 1;
   white-space: nowrap;
+  transform: rotate(-45deg);
+  transform-origin: center;
 }
 
 .public-receive-table .receive-return-status-pill {
