@@ -651,7 +651,8 @@ public class StocktakeService {
     }
 
     private boolean matchesScope(JsonNode asset, JsonNode scope) {
-        return match(scope, "companies", asset.path("company").asText())
+        return matchesOrganizationScopes(asset, scope)
+            && match(scope, "companies", asset.path("company").asText())
             && match(scope, "departments", asset.path("department").asText())
             && match(scope, "ownerCompanies", asset.path("ownerCompany").asText())
             && match(scope, "categories", asset.path("category").asText())
@@ -661,6 +662,50 @@ public class StocktakeService {
             && match(scope, "purchaseMethods", asset.path("purchaseMethod").asText())
             && match(scope, "statuses", asset.path("status").asText())
             && dateBetween(asset.path("purchaseDate").asText(), scope.path("purchaseStart").asText(), scope.path("purchaseEnd").asText());
+    }
+
+    /** Organization selections are a union; every other scope condition still narrows that union. */
+    private boolean matchesOrganizationScopes(JsonNode asset, JsonNode scope) {
+        JsonNode selections = scope.path("organizationScopes");
+        if (!selections.isArray() || selections.isEmpty()) return true;
+        for (JsonNode selection : selections) {
+            String type = text(selection.path("type").asText());
+            String companyUnionId = text(selection.path("companyUnionId").asText());
+            String companyName = text(selection.path("companyName").asText());
+            if (companyName.isEmpty()) companyName = text(selection.path("name").asText());
+            boolean sameCompany = matchesOrganizationIdentity(asset.path("companyUnionId").asText(), asset.path("company").asText(),
+                companyUnionId, companyName);
+            if ("company".equals(type) && sameCompany) return true;
+            if ("department".equals(type) && sameCompany
+                && matchesOrganizationAny(asset.path("departmentUnionId").asText(), asset.path("department").asText(),
+                selection.path("departmentUnionIds"), selection.path("departmentNames"))) return true;
+        }
+        return false;
+    }
+
+    private boolean matchesOrganizationIdentity(String assetUnionId, String assetName, String selectedUnionId, String selectedName) {
+        String normalizedAssetUnionId = text(assetUnionId);
+        String normalizedSelectedUnionId = text(selectedUnionId);
+        if (!normalizedSelectedUnionId.isEmpty() && !normalizedAssetUnionId.isEmpty()) {
+            return normalizedSelectedUnionId.equals(normalizedAssetUnionId);
+        }
+        return !text(selectedName).isEmpty() && text(selectedName).equals(text(assetName));
+    }
+
+    private boolean matchesOrganizationAny(String assetUnionId, String assetName, JsonNode selectedUnionIds, JsonNode selectedNames) {
+        String normalizedAssetUnionId = text(assetUnionId);
+        if (!normalizedAssetUnionId.isEmpty() && selectedUnionIds.isArray() && selectedUnionIds.size() > 0) {
+            for (JsonNode selected : selectedUnionIds) {
+                if (normalizedAssetUnionId.equals(text(selected.asText()))) return true;
+            }
+            return false;
+        }
+        String normalizedAssetName = text(assetName);
+        if (normalizedAssetName.isEmpty() || !selectedNames.isArray()) return false;
+        for (JsonNode selected : selectedNames) {
+            if (normalizedAssetName.equals(text(selected.asText()))) return true;
+        }
+        return false;
     }
 
     private boolean match(JsonNode scope, String key, String value) {
@@ -679,6 +724,16 @@ public class StocktakeService {
 
     private String scopeSummary(JsonNode scope) {
         List<String> parts = new ArrayList<>();
+        JsonNode organizationScopes = scope.path("organizationScopes");
+        if (organizationScopes.isArray() && !organizationScopes.isEmpty()) {
+            List<String> names = new ArrayList<>();
+            for (JsonNode selection : organizationScopes) {
+                String name = text(selection.path("name").asText());
+                if (name.isEmpty()) name = text(selection.path("companyName").asText());
+                if (!name.isEmpty()) names.add(name);
+            }
+            if (!names.isEmpty()) parts.add("使用公司/部门：" + String.join("、", names));
+        }
         Map<String, String> labels = Map.of("companies", "公司", "departments", "部门", "ownerCompanies", "所属公司",
             "categories", "分类", "locations", "位置", "administrators", "管理员", "users", "使用人", "purchaseMethods", "购置方式", "statuses", "状态");
         labels.forEach((key, label) -> {

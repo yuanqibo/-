@@ -3,9 +3,14 @@ import vue from '@vitejs/plugin-vue'
 
 const browserQaApi = (): Plugin => {
   const assets: Array<Record<string, unknown>> = [
-    { id: 'QA-LX-001', name: '凌雄租赁笔记本', status: '空闲', category: 'IT设备', type: '设备', owner: '未分配', ownerSubject: '', department: '', company: '示例公司', ownerCompany: '示例公司', location: '杭州仓库', custodian: '测试管理员', model: 'ThinkBook 14+', brand: 'Lenovo', sn: 'LX-QA-001', assetTag: '', supplier: '凌雄租赁', price: 6800, purchaseDate: '2026-07-01', warrantyDate: '', note: '' },
-    { id: 'QA-OWN-002', name: '自有显示器', status: '空闲', category: '显示器', type: '设备', owner: '未分配', ownerSubject: '', department: '', company: '示例公司', ownerCompany: '示例公司', location: '杭州仓库', custodian: '测试管理员', model: 'U2724D', brand: 'Dell', sn: 'QA-OWN-002', assetTag: '', supplier: '普通供应商', price: 3200, purchaseDate: '2026-07-01', warrantyDate: '', note: '' }
+    { id: 'QA-LX-001', name: '凌雄租赁笔记本', status: '空闲', category: 'IT设备', type: '设备', owner: '未分配', ownerSubject: '', department: '研发部', departmentUnionId: 'dep-rd', company: '示例公司', companyUnionId: 'company-1', ownerCompany: '示例公司', location: '杭州仓库', custodian: '测试管理员', model: 'ThinkBook 14+', brand: 'Lenovo', sn: 'LX-QA-001', assetTag: '', supplier: '凌雄租赁', price: 6800, purchaseDate: '2026-07-01', warrantyDate: '', note: '' },
+    { id: 'QA-OWN-002', name: '自有显示器', status: '空闲', category: '显示器', type: '设备', owner: '未分配', ownerSubject: '', department: '前端组', departmentUnionId: 'dep-fe', company: '示例公司', companyUnionId: 'company-1', ownerCompany: '示例公司', location: '杭州仓库', custodian: '测试管理员', model: 'U2724D', brand: 'Dell', sn: 'QA-OWN-002', assetTag: '', supplier: '普通供应商', price: 3200, purchaseDate: '2026-07-01', warrantyDate: '', note: '' }
   ]
+  const stocktakeOrganization = {
+    accountSets: [],
+    roots: [{ key: 'company-1', unionId: 'company-1', externalId: null, name: '示例公司', nodeType: 'company', path: '/', fullPath: '/示例公司', status: 'enabled', sourceType: 'ECP', accountSetUnionId: null, companyUnionId: 'company-1', parentUnionId: null, leaderName: '', level: 0, directSubjects: [], memberSubjects: [], children: [{ key: 'dep-rd', unionId: 'dep-rd', externalId: null, name: '研发部', nodeType: 'department', path: '/示例公司', fullPath: '/示例公司/研发部', status: 'enabled', sourceType: 'ECP', accountSetUnionId: null, companyUnionId: 'company-1', parentUnionId: 'company-1', leaderName: '', level: 1, directSubjects: [], memberSubjects: [], children: [{ key: 'dep-fe', unionId: 'dep-fe', externalId: null, name: '前端组', nodeType: 'department', path: '/示例公司/研发部', fullPath: '/示例公司/研发部/前端组', status: 'enabled', sourceType: 'ECP', accountSetUnionId: null, companyUnionId: 'company-1', parentUnionId: 'dep-rd', leaderName: '', level: 2, directSubjects: [], memberSubjects: [], children: [] }] }] }],
+    users: [], capabilities: { sync: false, syncConfiguration: false, accountSetSettings: false, unavailableReason: null }, warnings: [], fetchedAt: null
+  }
   const disposals: Array<Record<string, unknown>> = []
   const json = (response: import('node:http').ServerResponse, value: unknown, status = 200): void => {
     response.statusCode = status
@@ -65,6 +70,7 @@ const browserQaApi = (): Plugin => {
             { subject: 'qa-admin-2', name: '测试资产管理员', company: '示例公司', department: '信息部' }
           ]
         })
+        if (path === '/api/ecp/organization/stocktake-scope' && request.method === 'GET') return json(response, stocktakeOrganization)
         if (path === '/api/ecp/request-operators' && request.method === 'GET') return json(response, {
           items: [{ subject: 'qa-admin', name: '测试资产管理员', company: '示例公司', department: '信息部' }]
         })

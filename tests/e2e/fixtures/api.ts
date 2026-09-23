@@ -33,7 +33,8 @@ const assets = Array.from({ length: 45 }, (_, index) => ({
   status: index % 5 === 0 ? '领用' : index % 7 === 0 ? '借用中' : '闲置',
   category: index % 2 === 0 ? 'IT设备' : '显示器',
   type: '设备', owner: index % 5 === 0 ? '张三' : '未分配', ownerSubject: index % 5 === 0 ? 'sub-1' : '',
-  department: index % 5 === 0 ? '研发部' : index === 1 ? '历史使用部门' : '', company: '示例公司', location: '杭州仓库', custodian: '管理员',
+  department: index % 5 === 0 ? '研发部' : index === 2 ? '前端组' : index === 1 ? '历史使用部门' : '',
+  departmentUnionId: index % 5 === 0 ? 'dep-rd' : index === 2 ? 'dep-fe' : '', company: '示例公司', companyUnionId: 'company-1', location: '杭州仓库', custodian: '管理员',
   model: `M-${index + 1}`, brand: '测试品牌', sn: `SN-${index + 1}`, assetTag: '', supplier: '测试供应商',
   price: 5000 + index, purchaseDate: '2026-07-01', warrantyDate: '2029-07-01', note: '', lifecycle: [['2026-07-01', '资产入库', '管理员']]
 }))
@@ -62,7 +63,7 @@ const employees = Array.from({ length: 60 }, (_, index) => ({
 
 const organization = {
   accountSets: [{ unionId: 'set-1', name: '飞书账号集', code: 'FS', status: 'enabled', sourceType: 'FEISHU', setType: 'internal', configStatus: 'ready', syncMode: 'auto', syncStatus: 'ok', syncVersion: 1, dataVersion: 1, lastSyncAt: '2026-07-19T10:00:00Z' }],
-  roots: [{ key: 'root', unionId: 'dep-root', externalId: null, name: '示例公司', nodeType: 'company', path: '/', fullPath: '/示例公司', status: 'enabled', sourceType: 'FEISHU', accountSetUnionId: 'set-1', companyUnionId: 'company-1', parentUnionId: null, leaderName: '管理员', level: 0, directSubjects: ['sub-1'], memberSubjects: employees.slice(0, 45).map((item) => item.subject), children: [{ key: 'dep-rd', unionId: 'dep-rd', externalId: null, name: '研发部', nodeType: 'department', path: '/示例公司', fullPath: '/示例公司/研发部', status: 'enabled', sourceType: 'FEISHU', accountSetUnionId: 'set-1', companyUnionId: 'company-1', parentUnionId: 'dep-root', leaderName: '张三', level: 1, directSubjects: ['sub-1'], memberSubjects: ['sub-1'], children: [] }] }],
+  roots: [{ key: 'root', unionId: 'company-1', externalId: null, name: '示例公司', nodeType: 'company', path: '/', fullPath: '/示例公司', status: 'enabled', sourceType: 'FEISHU', accountSetUnionId: 'set-1', companyUnionId: 'company-1', parentUnionId: null, leaderName: '管理员', level: 0, directSubjects: ['sub-1'], memberSubjects: employees.slice(0, 45).map((item) => item.subject), children: [{ key: 'dep-rd', unionId: 'dep-rd', externalId: null, name: '研发部', nodeType: 'department', path: '/示例公司', fullPath: '/示例公司/研发部', status: 'enabled', sourceType: 'FEISHU', accountSetUnionId: 'set-1', companyUnionId: 'company-1', parentUnionId: 'company-1', leaderName: '张三', level: 1, directSubjects: ['sub-1'], memberSubjects: ['sub-1'], children: [{ key: 'dep-fe', unionId: 'dep-fe', externalId: null, name: '前端组', nodeType: 'department', path: '/示例公司/研发部', fullPath: '/示例公司/研发部/前端组', status: 'enabled', sourceType: 'FEISHU', accountSetUnionId: 'set-1', companyUnionId: 'company-1', parentUnionId: 'dep-rd', leaderName: '张三', level: 2, directSubjects: ['sub-3'], memberSubjects: ['sub-3'], children: [] }] }, { key: 'dep-general', unionId: 'dep-general', externalId: null, name: '综合部', nodeType: 'department', path: '/示例公司', fullPath: '/示例公司/综合部', status: 'enabled', sourceType: 'FEISHU', accountSetUnionId: 'set-1', companyUnionId: 'company-1', parentUnionId: 'company-1', leaderName: '', level: 1, directSubjects: [], memberSubjects: [], children: [] }] }],
   users: employees.slice(0, 45).map((item) => ({ ...item, companyUnionId: 'company-1', companyName: '示例公司', departments: item.departments.map((department) => ({ ...department, nodeType: 'department', leaderName: '张三' })) })),
   capabilities: { sync: false, syncConfiguration: false, accountSetSettings: false, unavailableReason: null }, warnings: [], fetchedAt: '2026-07-19T10:00:00Z'
 }
@@ -257,6 +258,7 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
       { subject: 'admin-1', name: '资产管理员甲', company: '示例公司', department: '信息部' },
       { subject: 'admin-2', name: '资产管理员乙', company: '示例公司', department: '信息部' }
     ] })
+    if (url.pathname === '/api/ecp/organization/stocktake-scope') return fulfill(organization)
     if (url.pathname === '/api/ecp/organization') return fulfill(organization)
     if (url.pathname.includes('/api/ecp/control-plane/iam/account-sets')) return fulfill({ items: organization.accountSets })
     if (url.pathname === '/api/ecp/directory/users') {

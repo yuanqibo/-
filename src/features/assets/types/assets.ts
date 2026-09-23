@@ -113,7 +113,17 @@ export type BusinessRecord = {
   [key: string]: unknown
 }
 
+export type StocktakeOrganizationScope = {
+  type: 'company' | 'department'
+  name?: string
+  companyUnionId?: string
+  companyName?: string
+  departmentUnionIds?: string[]
+  departmentNames?: string[]
+}
+
 export type StocktakeScope = {
+  organizationScopes?: StocktakeOrganizationScope[]
   companies?: string[]
   departments?: string[]
   ownerCompanies?: string[]

@@ -2201,9 +2201,21 @@ test.describe('登录后门户质量回归', () => {
     expect(stocktakeDialogLayout.horizontalOverflow).toBe(0)
     expect(stocktakeDialogLayout.verticalOverflow).toBeLessThanOrEqual(80)
     expect(stocktakeDialogLayout.titleToContentGap).toBeLessThanOrEqual(20)
-    for (const label of ['盘点名称', '盘点类型', '盘点管理员', '审核人', '使用公司', '所属/承租公司', '资产分类', '盘点设置']) {
+    for (const label of ['盘点名称', '盘点类型', '盘点管理员', '审核人', '使用公司/部门', '所属/承租公司', '资产分类', '盘点设置']) {
       await expect(stocktakeDialog.locator('.el-form-item').filter({ hasText: label })).toHaveCount(1)
     }
+    const organizationScope = stocktakeDialog.locator('.stocktake-organization-scope')
+    await organizationScope.getByRole('combobox').click()
+    const organizationTree = page.locator('.el-select-dropdown:visible .el-tree').last()
+    const companyNode = organizationTree.getByRole('treeitem', { name: '示例公司', exact: true })
+    await expect(companyNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
+    await companyNode.locator(':scope > .el-tree-node__content .el-tree-node__expand-icon').click()
+    const departmentNode = organizationTree.getByRole('treeitem', { name: '研发部', exact: true })
+    await expect(departmentNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
+    await departmentNode.locator(':scope > .el-tree-node__content .el-tree-node__expand-icon').click()
+    const childDepartmentNode = organizationTree.getByRole('treeitem', { name: '前端组', exact: true })
+    await expect(childDepartmentNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
+    await departmentNode.locator(':scope > .el-tree-node__content .el-checkbox').click()
     await stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点名称' }).locator('input').fill('迁移回归盘点')
     const managerSelect = stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点管理员' })
     await expect(managerSelect).toContainText('测试管理员')
@@ -2223,7 +2235,9 @@ test.describe('登录后门户质量回归', () => {
     await stocktakeDialog.getByRole('button', { name: '创建盘点单', exact: true }).click()
     await expect(stocktakeDialog).toBeHidden()
     expect(state.requests.find((item) => item.method === 'POST' && item.path === '/api/business-data/stocktakes')?.body).toMatchObject({
-      name: '迁移回归盘点', type: 'NORMAL', manager: '资产管理员乙', managerSubject: 'admin-2', reviewer: '资产管理员乙', reviewerSubject: 'admin-2', scope: { categories: [], ownerCompanies: [] }
+      name: '迁移回归盘点', type: 'NORMAL', manager: '资产管理员乙', managerSubject: 'admin-2', reviewer: '资产管理员乙', reviewerSubject: 'admin-2', scope: {
+        categories: [], ownerCompanies: [], organizationScopes: [{ type: 'department', name: '研发部', companyUnionId: 'company-1', departmentUnionIds: ['dep-fe', 'dep-rd'] }]
+      }
     })
 
     await page.goto('/assets/settings/locations')

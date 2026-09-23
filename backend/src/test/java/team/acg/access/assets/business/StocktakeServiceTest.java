@@ -171,6 +171,67 @@ class StocktakeServiceTest {
         assertThat(submitted.item().path("employeeSubmissions").path(employee.subject()).path("submittedAt").asText()).isNotBlank();
     }
 
+    @Test
+    void includesEveryEcpSubdepartmentAndUnionsSelectedOrganizationNodes() {
+        insertOrganizationAsset("STK-ORG-PARENT", "company-1", "示例公司", "dep-rd", "研发部");
+        insertOrganizationAsset("STK-ORG-CHILD", "company-1", "示例公司", "dep-fe", "前端组");
+        insertOrganizationAsset("STK-ORG-OTHER", "company-2", "第二公司", "dep-sales", "销售部");
+
+        ObjectNode departmentScope = mapper.createObjectNode();
+        ObjectNode parentDepartment = departmentScope.putArray("organizationScopes").addObject();
+        parentDepartment.put("type", "department");
+        parentDepartment.put("name", "研发部");
+        parentDepartment.put("companyUnionId", "company-1");
+        parentDepartment.put("companyName", "示例公司");
+        parentDepartment.putArray("departmentUnionIds").add("dep-rd").add("dep-fe");
+        parentDepartment.putArray("departmentNames").add("研发部").add("前端组");
+        ObjectNode departmentTask = stocktakes.create(new StocktakeService.CreateCommand(
+            "研发部盘点", "NORMAL", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, departmentScope, mapper.createObjectNode()), manager);
+
+        assertThat(departmentTask.path("total").asInt()).isEqualTo(2);
+        assertThat(departmentTask.path("items")).extracting(item -> item.path("assetId").asText())
+            .containsExactlyInAnyOrder("STK-ORG-PARENT", "STK-ORG-CHILD");
+        assertThat(departmentTask.path("scopeSummary").asText()).isEqualTo("使用公司/部门：研发部");
+
+        ObjectNode unionScope = mapper.createObjectNode();
+        var selections = unionScope.putArray("organizationScopes");
+        ObjectNode selectedDepartment = selections.addObject();
+        selectedDepartment.put("type", "department");
+        selectedDepartment.put("name", "研发部");
+        selectedDepartment.put("companyUnionId", "company-1");
+        selectedDepartment.put("companyName", "示例公司");
+        selectedDepartment.putArray("departmentUnionIds").add("dep-rd").add("dep-fe");
+        selectedDepartment.putArray("departmentNames").add("研发部").add("前端组");
+        ObjectNode otherCompany = selections.addObject();
+        otherCompany.put("type", "company");
+        otherCompany.put("name", "第二公司");
+        otherCompany.put("companyUnionId", "company-2");
+        otherCompany.put("companyName", "第二公司");
+        ObjectNode unionTask = stocktakes.create(new StocktakeService.CreateCommand(
+            "跨公司盘点", "NORMAL", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, unionScope, mapper.createObjectNode()), manager);
+
+        assertThat(unionTask.path("total").asInt()).isEqualTo(3);
+        assertThat(unionTask.path("items")).extracting(item -> item.path("assetId").asText())
+            .containsExactlyInAnyOrder("STK-ORG-PARENT", "STK-ORG-CHILD", "STK-ORG-OTHER");
+    }
+
+    private void insertOrganizationAsset(String id, String companyUnionId, String company, String departmentUnionId, String department) {
+        ObjectNode asset = mapper.createObjectNode();
+        asset.put("id", id);
+        asset.put("assetCode", id);
+        asset.put("name", id);
+        asset.put("status", "空闲");
+        asset.put("companyUnionId", companyUnionId);
+        asset.put("company", company);
+        asset.put("departmentUnionId", departmentUnionId);
+        asset.put("department", department);
+        asset.set("lifecycle", mapper.createArrayNode());
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            id, "空闲", asset.toString(), 1L, Timestamp.from(Instant.now()));
+    }
+
     private static RequestIdentityService.Identity identity(String name, String subject) {
         return new RequestIdentityService.Identity(name, subject, subject, subject, "tenant", "资产部", "示例公司",
             Set.of("assets"), "admin", Set.of("asset:stocktake:update", "asset:stocktake:count"));

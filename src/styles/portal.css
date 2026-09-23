@@ -18577,6 +18577,14 @@ body:has(.mobile-self-service-page) {
 
 .stocktake-scope-preview strong { color: #256f9f; font-size: 13px; }
 
+.stocktake-organization-error {
+  display: block;
+  margin-top: 4px;
+  color: #b42318;
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .stocktake-settings-grid {
   padding-top: 18px;
   display: grid;

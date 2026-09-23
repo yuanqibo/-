@@ -27,4 +27,11 @@ public class EcpOrganizationController {
         RequestIdentityService.Identity identity = identityService.current(request).orElseThrow();
         return organizationService.load(identity.tenantId(), request.getHeader(HttpHeaders.AUTHORIZATION));
     }
+
+    @GetMapping("/stocktake-scope")
+    @RequirePermission(permissions = "asset:stocktake:create")
+    public EcpOrganizationService.OrganizationConsole stocktakeScope(HttpServletRequest request) {
+        RequestIdentityService.Identity identity = identityService.current(request).orElseThrow();
+        return organizationService.load(identity.tenantId(), request.getHeader(HttpHeaders.AUTHORIZATION));
+    }
 }
