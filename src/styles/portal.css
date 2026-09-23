@@ -18473,15 +18473,30 @@ body:has(.mobile-self-service-page) {
   }
 
   .stocktake-create-dialog .business-form .el-form-item {
+    display: grid;
+    grid-template-columns: 106px minmax(0, 1fr);
+    align-items: center;
     min-width: 0;
     margin-bottom: 0;
   }
 
   .stocktake-create-dialog .business-form .el-form-item__label {
-    padding-bottom: 4px;
+    box-sizing: border-box;
+    width: auto !important;
+    min-height: 34px;
+    padding: 0 10px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
     color: #475467;
     font-size: 13px;
     line-height: 20px;
+    white-space: nowrap;
+  }
+
+  .stocktake-create-dialog .business-form .el-form-item__content {
+    min-width: 0;
+    margin-left: 0 !important;
   }
 
   .stocktake-create-dialog .business-form .el-input__wrapper,

@@ -2183,6 +2183,7 @@ test.describe('登录后门户质量回归', () => {
     await page.getByRole('button', { name: '新建盘点', exact: true }).click()
     const stocktakeDialog = page.getByRole('dialog', { name: '新增盘点单' })
     await expect(stocktakeDialog.locator('.business-form')).toHaveCSS('grid-template-columns', /.+ .+/)
+    await expect(stocktakeDialog.locator('.business-form .el-form-item').first()).toHaveCSS('grid-template-columns', /^106px /)
     await expect(stocktakeDialog.locator('.el-input__wrapper').first()).toBeVisible()
     const stocktakeDialogLayout = await stocktakeDialog.evaluate((dialog) => {
       const body = dialog.querySelector<HTMLElement>('.el-dialog__body')
@@ -2194,7 +2195,7 @@ test.describe('登录后门户质量回归', () => {
     })
     expect(stocktakeDialogLayout.top).toBeLessThanOrEqual(24)
     expect(stocktakeDialogLayout.horizontalOverflow).toBe(0)
-    expect(stocktakeDialogLayout.verticalOverflow).toBeLessThanOrEqual(320)
+    expect(stocktakeDialogLayout.verticalOverflow).toBeLessThanOrEqual(120)
     for (const label of ['盘点名称', '盘点类型', '盘点管理员', '审核人', '使用公司', '所属/承租公司', '资产分类', '盘点设置']) {
       await expect(stocktakeDialog.locator('.el-form-item').filter({ hasText: label })).toHaveCount(1)
     }
