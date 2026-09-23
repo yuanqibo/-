@@ -2182,20 +2182,25 @@ test.describe('登录后门户质量回归', () => {
 
     await page.getByRole('button', { name: '新建盘点', exact: true }).click()
     const stocktakeDialog = page.getByRole('dialog', { name: '新增盘点单' })
+    await expect(stocktakeDialog.locator('.stocktake-create-steps')).toHaveCount(0)
     await expect(stocktakeDialog.locator('.business-form')).toHaveCSS('grid-template-columns', /.+ .+/)
     await expect(stocktakeDialog.locator('.business-form .el-form-item').first()).toHaveCSS('grid-template-columns', /^106px /)
     await expect(stocktakeDialog.locator('.el-input__wrapper').first()).toBeVisible()
     const stocktakeDialogLayout = await stocktakeDialog.evaluate((dialog) => {
       const body = dialog.querySelector<HTMLElement>('.el-dialog__body')
+      const title = dialog.querySelector<HTMLElement>('.el-dialog__title')
+      const firstSection = dialog.querySelector<HTMLElement>('.stocktake-form-section')
       return {
         top: dialog.getBoundingClientRect().top,
         horizontalOverflow: body ? body.scrollWidth - body.clientWidth : 0,
-        verticalOverflow: body ? body.scrollHeight - body.clientHeight : 0
+        verticalOverflow: body ? body.scrollHeight - body.clientHeight : 0,
+        titleToContentGap: title && firstSection ? firstSection.getBoundingClientRect().top - title.getBoundingClientRect().bottom : 0
       }
     })
     expect(stocktakeDialogLayout.top).toBeLessThanOrEqual(24)
     expect(stocktakeDialogLayout.horizontalOverflow).toBe(0)
-    expect(stocktakeDialogLayout.verticalOverflow).toBeLessThanOrEqual(120)
+    expect(stocktakeDialogLayout.verticalOverflow).toBeLessThanOrEqual(80)
+    expect(stocktakeDialogLayout.titleToContentGap).toBeLessThanOrEqual(20)
     for (const label of ['盘点名称', '盘点类型', '盘点管理员', '审核人', '使用公司', '所属/承租公司', '资产分类', '盘点设置']) {
       await expect(stocktakeDialog.locator('.el-form-item').filter({ hasText: label })).toHaveCount(1)
     }

@@ -18429,15 +18429,17 @@ body:has(.mobile-self-service-page) {
   .stocktake-create-dialog .el-dialog__header {
     flex: 0 0 auto;
     margin: 0;
-    padding: 16px 24px 14px;
+    padding: 8px 24px;
     border-bottom: 1px solid #e7edf2;
   }
+
+  .stocktake-create-dialog .el-dialog__headerbtn { top: 10px; }
 
   .stocktake-create-dialog .el-dialog__body {
     min-height: 0;
     max-height: calc(100vh - 154px);
     flex: 1 1 auto;
-    padding: 12px 24px 14px;
+    padding: 8px 24px 12px;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -18448,10 +18450,6 @@ body:has(.mobile-self-service-page) {
     padding: 12px 24px 14px;
     border-top: 1px solid #e7edf2;
     background: #ffffff;
-  }
-
-  .stocktake-create-dialog .stocktake-create-steps {
-    margin-bottom: 12px;
   }
 
   .stocktake-create-dialog .stocktake-form-section {
@@ -18540,13 +18538,6 @@ body:has(.mobile-self-service-page) {
   .stocktake-create-dialog .date-range .el-date-editor {
     min-width: 0;
   }
-}
-
-.stocktake-create-steps {
-  margin: 0 0 18px;
-  border: 1px solid #e3eaf0;
-  border-radius: 6px;
-  background: #f8fafc;
 }
 
 .stocktake-form-section {
