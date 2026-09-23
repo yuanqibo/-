@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Setting } from '@element-plus/icons-vue'
+import { ArrowDown, MoreFilled, Search, Setting } from '@element-plus/icons-vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useAssets } from '../composables/useAssets'
 import { fetchStocktakeManagers } from '../api/assets.api'
@@ -24,6 +24,8 @@ const submitting = ref(false)
 const advancedOpen = ref(false)
 const advancedTab = ref<'search' | 'columns'>('search')
 const resultFilter = ref('ALL')
+const reviewFilter = ref('ALL')
+const detailKeyword = ref('')
 const detailTab = ref<'items' | 'employees' | 'exceptions' | 'settlement'>('items')
 const employeeFilter = ref('')
 const countTarget = ref<StocktakeItem | null>(null)
@@ -107,10 +109,44 @@ const filteredRows = computed(() => rows.value.filter((item) => {
 const allVisibleTasksSelected = computed(() => filteredRows.value.length > 0
   && filteredRows.value.every((item) => selectedTaskIds.value.includes(item.id)))
 const detail = computed<BusinessRecord | null>(() => rows.value.find(item => item.id === detailId.value) || null)
+const detailResultFilters = [
+  { value: 'ALL', label: '全部' },
+  { value: 'PENDING', label: '未盘' },
+  { value: 'COUNTED', label: '已盘' },
+  { value: 'GAIN', label: '盘盈' },
+  { value: 'LOSS', label: '盘亏' },
+  { value: 'SUSPECT', label: '存疑' }
+] as const
+const detailReviewFilters = [
+  { value: 'ALL', label: '全部' },
+  { value: 'PENDING', label: '未审核' },
+  { value: 'APPROVED', label: '已审核' },
+  { value: 'REJECTED', label: '已驳回' }
+] as const
+function detailResultMatches(item: StocktakeItem, filter: string): boolean {
+  const result = String(item.result || 'PENDING')
+  if (filter === 'ALL') return true
+  if (filter === 'COUNTED') return result !== 'PENDING'
+  return result === filter
+}
+function detailReviewMatches(item: StocktakeItem, filter: string): boolean {
+  const status = String(item.reviewStatus || 'PENDING')
+  if (filter === 'ALL') return true
+  if (filter === 'APPROVED') return status === 'APPROVED'
+  return status === filter
+}
+const detailResultCount = (filter: string): number => (detail.value?.items || [])
+  .filter((item) => detailResultMatches(item, filter)).length
+const detailReviewCount = (filter: string): number => (detail.value?.items || [])
+  .filter((item) => detailReviewMatches(item, filter)).length
 const detailItems = computed(() => (detail.value?.items || []).filter(item => {
-  const resultMatches = resultFilter.value === 'ALL' || item.result === resultFilter.value
+  const resultMatches = detailResultMatches(item, resultFilter.value)
+  const reviewMatches = detailReviewMatches(item, reviewFilter.value)
   const employeeMatches = !employeeFilter.value || item.ownerSubject === employeeFilter.value
-  return resultMatches && employeeMatches
+  const keyword = detailKeyword.value.trim().toLocaleLowerCase()
+  const keywordMatches = !keyword || [item.name, item.assetCode, item.assetId, item.owner, item.location]
+    .some((value) => String(value || '').toLocaleLowerCase().includes(keyword))
+  return resultMatches && reviewMatches && employeeMatches && keywordMatches
 }))
 const exceptionItems = computed(() => (detail.value?.items || []).filter(item => item.result === 'SUSPECT'))
 const settlementItems = computed(() => (detail.value?.items || []).filter(item => ['GAIN', 'LOSS'].includes(String(item.result))))
@@ -579,12 +615,24 @@ function openDetail(item: BusinessRecord, tab: 'items' | 'employees' | 'exceptio
   selectedReviewIds.value = []
   employeeFilter.value = ''
   resultFilter.value = 'ALL'
+  reviewFilter.value = 'ALL'
+  detailKeyword.value = ''
   detailTab.value = tab
   detailId.value = item.id
 }
 function showEmployeeAssets(subject: string): void {
   employeeFilter.value = subject
   resultFilter.value = 'ALL'
+  reviewFilter.value = 'ALL'
+  detailKeyword.value = ''
+  detailTab.value = 'items'
+}
+function selectDetailResultFilter(filter: string): void {
+  resultFilter.value = filter
+  detailTab.value = 'items'
+}
+function selectDetailReviewFilter(filter: string): void {
+  reviewFilter.value = filter
   detailTab.value = 'items'
 }
 
@@ -992,10 +1040,38 @@ onMounted(() => void load())
       </form>
     </el-drawer>
 
-    <el-drawer :model-value="Boolean(detail)" size="min(1080px, 96vw)" append-to-body @close="detailId = ''">
-      <template #header><div><span class="eyebrow">{{ isEmployeeWorkspace ? '员工自助盘点' : '盘点明细' }}</span><h2>{{ detail?.name }}</h2><div class="panel-subtitle">{{ detail?.scopeSummary || scopeLabel(detail?.scope) }} · {{ detail?.manager || detail?.owner }}</div></div></template>
+    <el-drawer :model-value="Boolean(detail)" :class="{ 'stocktake-detail-drawer': !isEmployeeWorkspace }" :size="isEmployeeWorkspace ? 'min(1080px, 96vw)' : 'calc(100vw - 40px)'" :show-close="isEmployeeWorkspace" append-to-body @close="detailId = ''">
+      <template #header>
+        <div v-if="isEmployeeWorkspace"><span class="eyebrow">员工自助盘点</span><h2>{{ detail?.name }}</h2><div class="panel-subtitle">{{ detail?.scopeSummary || scopeLabel(detail?.scope) }} · {{ detail?.manager || detail?.owner }}</div></div>
+        <div v-else class="stocktake-detail-drawer-title"><button class="stocktake-back-list" type="button" @click="detailId = ''">返回列表</button><h2>{{ detail?.name || '盘点单' }}</h2></div>
+      </template>
       <template v-if="detail">
-        <div class="stocktake-detail-toolbar">
+        <section v-if="!isEmployeeWorkspace" class="stocktake-detail-workbench-toolbar">
+          <div class="stocktake-detail-filters">
+            <div class="stocktake-filter-group"><span>盘点情况：</span><div class="stocktake-filter-options" role="group" aria-label="盘点情况"><button v-for="filter in detailResultFilters" :key="filter.value" type="button" :class="{ active: resultFilter === filter.value }" @click="selectDetailResultFilter(filter.value)">{{ filter.label }} {{ detailResultCount(filter.value) }}</button></div></div>
+            <div class="stocktake-filter-group"><span>审核情况：</span><div class="stocktake-filter-options" role="group" aria-label="审核情况"><button v-for="filter in detailReviewFilters" :key="filter.value" type="button" :class="{ active: reviewFilter === filter.value }" @click="selectDetailReviewFilter(filter.value)">{{ filter.label }} {{ detailReviewCount(filter.value) }}</button></div></div>
+          </div>
+          <div class="stocktake-detail-actionbar">
+            <button v-if="can('asset:stocktake:update') && isEditable(detail.progress)" class="btn primary" type="button" @click="complete">整单完成</button>
+            <el-dropdown v-if="can('asset:stocktake:update')" trigger="click">
+              <button class="btn" type="button">审核<el-icon><ArrowDown /></el-icon></button>
+              <template #dropdown><el-dropdown-menu><el-dropdown-item :disabled="!selectedReviewIds.length || submitting" @click="reviewSelected('APPROVED')">批量通过（{{ selectedReviewIds.length }}）</el-dropdown-item><el-dropdown-item :disabled="!selectedReviewIds.length || submitting" @click="reviewSelected('REJECTED')">批量驳回</el-dropdown-item></el-dropdown-menu></template>
+            </el-dropdown>
+            <el-dropdown v-if="can('asset:stocktake:count') && canAddGain() && isEditable(detail.progress)" trigger="click">
+              <button class="btn" type="button">编辑<el-icon><ArrowDown /></el-icon></button>
+              <template #dropdown><el-dropdown-menu><el-dropdown-item @click="openGain">新增盘盈</el-dropdown-item></el-dropdown-menu></template>
+            </el-dropdown>
+            <button v-if="detail.type === 'EMPLOYEE'" class="btn" type="button" @click="detailTab = 'employees'">员工盘点查询</button>
+            <button class="btn" type="button" @click="detailTab = 'exceptions'">异常情况</button>
+            <el-dropdown trigger="click">
+              <button class="stocktake-more-button" type="button" aria-label="更多操作"><el-icon><MoreFilled /></el-icon></button>
+              <template #dropdown><el-dropdown-menu><el-dropdown-item @click="detailTab = 'items'">盘点资产清单</el-dropdown-item><el-dropdown-item v-if="detail.type === 'EMPLOYEE'" @click="detailTab = 'employees'">员工盘点查询</el-dropdown-item><el-dropdown-item @click="detailTab = 'exceptions'">异常处理</el-dropdown-item><el-dropdown-item v-if="detail.progress === '待盈亏处理' || detail.settlementStatus === 'APPLIED'" @click="detailTab = 'settlement'">盈亏处理</el-dropdown-item></el-dropdown-menu></template>
+            </el-dropdown>
+            <el-input v-model="detailKeyword" class="stocktake-detail-search" clearable placeholder="模糊查询" :prefix-icon="Search" />
+            <el-input v-if="requiresScan()" v-model="scanCode" class="stocktake-detail-scan" placeholder="扫描资产编码" @keyup.enter="openScannedAsset" />
+          </div>
+        </section>
+        <div v-else class="stocktake-detail-toolbar">
           <div class="detail-grid">
             <div class="detail-item"><span class="detail-label">状态</span><strong class="detail-value">{{ labelProgress(detail.progress) }}</strong></div>
             <div class="detail-item"><span class="detail-label">已盘 / 总数</span><strong class="detail-value">{{ detail.checked || 0 }} / {{ detail.total || 0 }}</strong></div>
@@ -1015,7 +1091,6 @@ onMounted(() => void load())
             <button v-if="can('asset:stocktake:update') && detail.progress === '待盈亏处理'" class="btn danger" type="button" @click="settle">进入盈亏处理</button>
           </div>
         </div>
-        <nav v-if="!isEmployeeWorkspace" class="stocktake-detail-tabs" aria-label="盘点详情视图"><button type="button" :class="{ active: detailTab === 'items' }" @click="detailTab = 'items'">盘点资产清单</button><button v-if="detail.type === 'EMPLOYEE'" type="button" :class="{ active: detailTab === 'employees' }" @click="detailTab = 'employees'">使用人盘点情况</button><button type="button" :class="{ active: detailTab === 'exceptions' }" @click="detailTab = 'exceptions'">异常处理<span v-if="detail.exceptions">{{ detail.exceptions }}</span></button><button v-if="detail.progress === '待盈亏处理' || detail.settlementStatus === 'APPLIED'" type="button" :class="{ active: detailTab === 'settlement' }" @click="detailTab = 'settlement'">盈亏处理</button></nav>
         <div v-if="detailTab === 'items' || isEmployeeWorkspace" class="table-wrap stocktake-items">
           <table>
             <thead><tr><th>资产</th><th>归属</th><th>当前位置</th><th>盘点结果</th><th>审核</th><th>盘点时间</th><th>操作</th></tr></thead>

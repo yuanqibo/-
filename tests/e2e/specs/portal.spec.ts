@@ -2146,6 +2146,26 @@ test.describe('登录后门户质量回归', () => {
     expect(request?.body).toMatchObject({ value: [{ id: 'cat-it', name: 'IT设备', enabled: false }] })
   })
 
+  test('管理端盘点详情使用工作台布局与状态筛选', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '盘点详情工作台在桌面项目执行')
+    await openApp(page, '/assets/stocktake')
+
+    await page.getByRole('button', { name: '季度盘点', exact: true }).click()
+    const detailDrawer = page.locator('.stocktake-detail-drawer:visible')
+    await expect(detailDrawer).toBeVisible()
+    await expect(detailDrawer.getByRole('button', { name: '返回列表', exact: true })).toBeVisible()
+    await expect(detailDrawer.getByText('盘点情况：', { exact: true })).toBeVisible()
+    await expect(detailDrawer.getByText('审核情况：', { exact: true })).toBeVisible()
+    await expect(detailDrawer.locator('.stocktake-filter-options')).toHaveCount(2)
+    await expect(detailDrawer.getByRole('button', { name: '审核', exact: true })).toBeVisible()
+    await expect(detailDrawer.getByRole('button', { name: '异常情况', exact: true })).toBeVisible()
+    await expect(detailDrawer.getByPlaceholder('模糊查询')).toBeVisible()
+
+    const pendingFilter = detailDrawer.getByRole('button', { name: '未盘 0', exact: true })
+    await pendingFilter.click()
+    await expect(pendingFilter).toHaveClass(/active/)
+  })
+
   test('盘点列表、列表操作与资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '密集设置表单在桌面项目执行')
     const state = await openApp(page, '/assets/stocktake')
