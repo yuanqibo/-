@@ -9756,22 +9756,22 @@ button.self-service-category-chip.more:hover {
 
 .stocktake-detail-workbench-toolbar {
   flex: 0 0 auto;
-  padding: 0 2px 16px;
+  padding: 0 0 12px;
 }
 
 .stocktake-detail-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 28px;
+  gap: 8px 24px;
 }
 
 .stocktake-filter-group {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   color: #344256;
-  font-size: 15px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
@@ -9784,15 +9784,15 @@ button.self-service-category-chip.more:hover {
 }
 
 .stocktake-filter-options button {
-  min-width: 72px;
-  min-height: 34px;
+  min-width: 68px;
+  min-height: 32px;
   border: 0;
   border-right: 1px solid #d7dde5;
-  padding: 0 12px;
+  padding: 0 10px;
   color: #3f4c5d;
   background: #fff;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -9803,38 +9803,55 @@ button.self-service-category-chip.more:hover {
   background: #1296db;
 }
 
+.stocktake-filter-options button.active.all-active {
+  color: #3f4c5d;
+  background: #fff;
+}
+
 .stocktake-filter-options button:hover:not(.active),
 .stocktake-filter-options button:focus-visible:not(.active) { color: #087ec0; background: #f0f9ff; }
 
 .stocktake-detail-actionbar {
   min-width: 0;
-  margin-top: 18px;
+  min-height: 32px;
+  margin-top: 12px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .stocktake-detail-actionbar .btn,
 .stocktake-detail-actionbar .el-dropdown > .btn {
-  min-height: 36px;
-  padding-inline: 16px;
-  font-size: 14px;
-}
-
-.stocktake-detail-actionbar .btn .el-icon {
-  margin-left: 6px;
+  min-height: 32px;
+  padding-inline: 14px;
   font-size: 13px;
 }
 
+.stocktake-detail-actionbar .btn.primary {
+  border-color: #1296db;
+  background: #1296db;
+}
+
+.stocktake-detail-actionbar .btn.primary:hover,
+.stocktake-detail-actionbar .btn.primary:focus-visible {
+  border-color: #087ec0;
+  background: #087ec0;
+}
+
+.stocktake-detail-actionbar .btn .el-icon {
+  margin-left: 5px;
+  font-size: 12px;
+}
+
 .stocktake-more-button {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border: 0;
   padding: 0;
   color: #344256;
   background: transparent;
-  font-size: 22px;
+  font-size: 20px;
   cursor: pointer;
 }
 
@@ -9842,10 +9859,10 @@ button.self-service-category-chip.more:hover {
 .stocktake-more-button:focus-visible { color: #078bd8; background: #f0f8fc; }
 
 .stocktake-detail-search {
-  width: 238px !important;
+  width: 220px !important;
   min-width: 0;
-  max-width: 238px;
-  flex: 0 0 238px;
+  max-width: 220px;
+  flex: 0 0 220px;
   margin-left: auto;
 }
 
@@ -9853,9 +9870,12 @@ button.self-service-category-chip.more:hover {
 
 .stocktake-detail-search .el-input__wrapper,
 .stocktake-detail-scan .el-input__wrapper {
-  min-height: 36px;
+  min-height: 32px;
   border-radius: 6px;
 }
+
+.stocktake-detail-search .el-input__inner,
+.stocktake-detail-scan .el-input__inner { font-size: 13px; }
 
 .stocktake-detail-table-shell {
   flex: 1 1 auto;

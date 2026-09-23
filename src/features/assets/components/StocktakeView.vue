@@ -1305,8 +1305,8 @@ onMounted(() => void load())
       <template v-if="detail">
         <section v-if="!isEmployeeWorkspace" class="stocktake-detail-workbench-toolbar">
           <div class="stocktake-detail-filters">
-            <div class="stocktake-filter-group"><span>盘点情况：</span><div class="stocktake-filter-options" role="group" aria-label="盘点情况"><button v-for="filter in detailResultFilters" :key="filter.value" type="button" :class="{ active: resultFilter === filter.value }" @click="selectDetailResultFilter(filter.value)">{{ filter.label }} {{ detailResultCount(filter.value) }}</button></div></div>
-            <div class="stocktake-filter-group"><span>审核情况：</span><div class="stocktake-filter-options" role="group" aria-label="审核情况"><button v-for="filter in detailReviewFilters" :key="filter.value" type="button" :class="{ active: reviewFilter === filter.value }" @click="selectDetailReviewFilter(filter.value)">{{ filter.label }} {{ detailReviewCount(filter.value) }}</button></div></div>
+            <div class="stocktake-filter-group"><span>盘点情况：</span><div class="stocktake-filter-options" role="group" aria-label="盘点情况"><button v-for="filter in detailResultFilters" :key="filter.value" type="button" :class="{ active: resultFilter === filter.value, 'all-active': filter.value === 'ALL' }" @click="selectDetailResultFilter(filter.value)">{{ filter.label }} {{ detailResultCount(filter.value) }}</button></div></div>
+            <div class="stocktake-filter-group"><span>审核情况：</span><div class="stocktake-filter-options" role="group" aria-label="审核情况"><button v-for="filter in detailReviewFilters" :key="filter.value" type="button" :class="{ active: reviewFilter === filter.value, 'all-active': filter.value === 'ALL' }" @click="selectDetailReviewFilter(filter.value)">{{ filter.label }} {{ detailReviewCount(filter.value) }}</button></div></div>
           </div>
           <div class="stocktake-detail-actionbar">
             <button v-if="can('asset:stocktake:update') && isEditable(detail.progress)" class="btn primary" type="button" @click="complete">整单完成</button>
