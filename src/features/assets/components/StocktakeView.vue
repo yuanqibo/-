@@ -24,6 +24,7 @@ const submitting = ref(false)
 const advancedOpen = ref(false)
 const detailAdvancedOpen = ref(false)
 const advancedTab = ref<'search' | 'columns'>('search')
+const detailAdvancedTab = ref<'search' | 'columns'>('search')
 const resultFilter = ref('ALL')
 const reviewFilter = ref('ALL')
 const detailKeyword = ref('')
@@ -38,7 +39,15 @@ const selectedTaskIds = ref<string[]>([])
 type StocktakeColumnKey = 'order' | 'status' | 'name' | 'type' | 'manager' | 'reviewer' | 'plannedAt' | 'creator' | 'createdAt' | 'actions'
 type StocktakeColumn = { key: StocktakeColumnKey; label: string; width: number; required?: boolean; defaultVisible?: boolean }
 type StocktakeAdvancedSearch = { order: string; progress: string; name: string; type: string; createdRange: [string, string] | null }
-type StocktakeDetailAdvancedSearch = { assetCode: string; assetName: string; owner: string; location: string; result: string; review: string; countedRange: [string, string] | null }
+type StocktakeDetailColumnKey = 'reviewStatus' | 'assetCode' | 'result' | 'method' | 'counter' | 'countedAt' | 'reviewer' | 'reviewedAt' | 'employeeConfirmation' | 'suspectNote' | 'note' | 'changes' | 'company' | 'department' | 'owner' | 'assetStatus' | 'receiveBorrowAt' | 'sn' | 'category' | 'name' | 'brand' | 'model' | 'location' | 'custodian' | 'price' | 'purchaseMethod' | 'ownerCompany' | 'purchaseDate' | 'condition' | 'extendedInfo' | 'actions'
+type StocktakeDetailColumn = { key: StocktakeDetailColumnKey; label: string; width: number; required?: boolean; defaultVisible?: boolean }
+type StocktakeDetailAdvancedSearch = {
+  assetCode: string; result: string; changed: string; method: string; counter: string; countedStart: string; countedEnd: string
+  reviewer: string; reviewedStart: string; reviewedEnd: string; employeeConfirmation: string; company: string; department: string
+  owner: string; assetStatus: string; receiveBorrowStart: string; receiveBorrowEnd: string; sn: string; category: string
+  name: string; brand: string; model: string; location: string; custodian: string; purchaseMethod: string; ownerCompany: string
+  purchaseStart: string; purchaseEnd: string; condition: string; publicReceive: string
+}
 
 const stocktakeColumns: StocktakeColumn[] = [
   { key: 'order', label: '盘点单号', width: 190 },
@@ -50,6 +59,39 @@ const stocktakeColumns: StocktakeColumn[] = [
   { key: 'plannedAt', label: '计划盘点时间', width: 184, required: true, defaultVisible: true },
   { key: 'creator', label: '创建人', width: 108, required: true, defaultVisible: true },
   { key: 'createdAt', label: '创建时间', width: 174, required: true, defaultVisible: true },
+  { key: 'actions', label: '操作', width: 156, required: true, defaultVisible: true }
+]
+const stocktakeDetailColumns: StocktakeDetailColumn[] = [
+  { key: 'reviewStatus', label: '审核状态', width: 94, required: true, defaultVisible: true },
+  { key: 'assetCode', label: '资产编码', width: 128, defaultVisible: true },
+  { key: 'result', label: '盘点状态', width: 94, required: true, defaultVisible: true },
+  { key: 'method', label: '盘点方式', width: 106, defaultVisible: true },
+  { key: 'counter', label: '盘点人', width: 96, defaultVisible: true },
+  { key: 'countedAt', label: '盘点时间', width: 144, defaultVisible: true },
+  { key: 'reviewer', label: '审核人', width: 96, defaultVisible: true },
+  { key: 'reviewedAt', label: '审核时间', width: 144, defaultVisible: true },
+  { key: 'employeeConfirmation', label: '员工确认标签', width: 122, defaultVisible: true },
+  { key: 'suspectNote', label: '存疑备注', width: 160, defaultVisible: true },
+  { key: 'note', label: '盘点备注', width: 160, defaultVisible: true },
+  { key: 'changes', label: '盘点变更情况', width: 122, required: true, defaultVisible: true },
+  { key: 'company', label: '使用公司', width: 132, defaultVisible: true },
+  { key: 'department', label: '部门', width: 120, defaultVisible: true },
+  { key: 'owner', label: '使用人', width: 96 },
+  { key: 'assetStatus', label: '资产状态', width: 96, defaultVisible: true },
+  { key: 'receiveBorrowAt', label: '领用/借用日期', width: 134, defaultVisible: true },
+  { key: 'sn', label: '设备序列号', width: 142, defaultVisible: true },
+  { key: 'category', label: '资产分类', width: 112, defaultVisible: true },
+  { key: 'name', label: '资产名称', width: 142, defaultVisible: true },
+  { key: 'brand', label: '品牌', width: 96, defaultVisible: true },
+  { key: 'model', label: '型号', width: 124, defaultVisible: true },
+  { key: 'location', label: '所在位置', width: 132, defaultVisible: true },
+  { key: 'custodian', label: '管理员', width: 96, defaultVisible: true },
+  { key: 'price', label: '金额', width: 96, defaultVisible: true },
+  { key: 'purchaseMethod', label: '购置方式', width: 106, defaultVisible: true },
+  { key: 'ownerCompany', label: '所属/承租公司', width: 142, defaultVisible: true },
+  { key: 'purchaseDate', label: '购置/起租日期', width: 132, defaultVisible: true },
+  { key: 'condition', label: '资产状况', width: 112 },
+  { key: 'extendedInfo', label: '扩展信息', width: 142, defaultVisible: true },
   { key: 'actions', label: '操作', width: 156, required: true, defaultVisible: true }
 ]
 const stocktakeColumnKeys = stocktakeColumns.map((item) => item.key)
@@ -86,10 +128,48 @@ const resetStocktakeColumns = (): void => {
   visibleStocktakeColumns.value = [...stocktakeDefaultColumnKeys]
   persistStocktakeColumns()
 }
+const stocktakeDetailColumnKeys = stocktakeDetailColumns.map((item) => item.key)
+const stocktakeDetailRequiredColumnKeys = stocktakeDetailColumns.filter((item) => item.required).map((item) => item.key)
+const stocktakeDetailDefaultColumnKeys = stocktakeDetailColumns.filter((item) => item.defaultVisible || item.required).map((item) => item.key)
+const parseStocktakeDetailColumns = (): StocktakeDetailColumnKey[] => {
+  try {
+    const value = JSON.parse(localStorage.getItem('assetStocktakeDetailColumnSettingsV1') || 'null') as unknown
+    const selected = Array.isArray(value)
+      ? value.filter((item): item is StocktakeDetailColumnKey => stocktakeDetailColumnKeys.includes(item as StocktakeDetailColumnKey))
+      : stocktakeDetailDefaultColumnKeys
+    const normalized = new Set([...selected, ...stocktakeDetailRequiredColumnKeys])
+    return stocktakeDetailColumnKeys.filter((item) => normalized.has(item))
+  } catch { return [...stocktakeDetailDefaultColumnKeys] }
+}
+const visibleStocktakeDetailColumns = ref<StocktakeDetailColumnKey[]>(parseStocktakeDetailColumns())
+const displayedStocktakeDetailColumns = computed(() => stocktakeDetailColumns.filter((item) => item.key !== 'actions' && visibleStocktakeDetailColumns.value.includes(item.key)))
+const stocktakeDetailTableMinWidth = computed(() => 156 + displayedStocktakeDetailColumns.value.reduce((total, item) => total + item.width, 0))
+const stocktakeDetailColumnsAllSelected = computed(() => visibleStocktakeDetailColumns.value.length === stocktakeDetailColumnKeys.length)
+const persistStocktakeDetailColumns = (): void => localStorage.setItem('assetStocktakeDetailColumnSettingsV1', JSON.stringify(visibleStocktakeDetailColumns.value))
+const setStocktakeDetailColumn = (key: StocktakeDetailColumnKey, checked: boolean): void => {
+  if (stocktakeDetailRequiredColumnKeys.includes(key)) return
+  const visible = new Set(visibleStocktakeDetailColumns.value)
+  if (checked) visible.add(key)
+  else visible.delete(key)
+  visibleStocktakeDetailColumns.value = stocktakeDetailColumnKeys.filter((item) => visible.has(item) || stocktakeDetailRequiredColumnKeys.includes(item))
+  persistStocktakeDetailColumns()
+}
+const setAllStocktakeDetailColumns = (checked: boolean): void => {
+  visibleStocktakeDetailColumns.value = checked ? [...stocktakeDetailColumnKeys] : [...stocktakeDetailRequiredColumnKeys]
+  persistStocktakeDetailColumns()
+}
+const resetStocktakeDetailColumns = (): void => {
+  visibleStocktakeDetailColumns.value = [...stocktakeDetailDefaultColumnKeys]
+  persistStocktakeDetailColumns()
+}
 const defaultStocktakeAdvancedSearch = (): StocktakeAdvancedSearch => ({ order: '', progress: '', name: '', type: '', createdRange: null })
 const stocktakeAdvanced = reactive<StocktakeAdvancedSearch>(defaultStocktakeAdvancedSearch())
 const stocktakeAdvancedDraft = reactive<StocktakeAdvancedSearch>(defaultStocktakeAdvancedSearch())
-const defaultStocktakeDetailAdvancedSearch = (): StocktakeDetailAdvancedSearch => ({ assetCode: '', assetName: '', owner: '', location: '', result: '', review: '', countedRange: null })
+const defaultStocktakeDetailAdvancedSearch = (): StocktakeDetailAdvancedSearch => ({
+  assetCode: '', result: '', changed: '', method: '', counter: '', countedStart: '', countedEnd: '', reviewer: '', reviewedStart: '', reviewedEnd: '', employeeConfirmation: '',
+  company: '', department: '', owner: '', assetStatus: '', receiveBorrowStart: '', receiveBorrowEnd: '', sn: '', category: '', name: '', brand: '', model: '', location: '',
+  custodian: '', purchaseMethod: '', ownerCompany: '', purchaseStart: '', purchaseEnd: '', condition: '', publicReceive: ''
+})
 const detailAdvanced = reactive<StocktakeDetailAdvancedSearch>(defaultStocktakeDetailAdvancedSearch())
 const detailAdvancedDraft = reactive<StocktakeDetailAdvancedSearch>(defaultStocktakeDetailAdvancedSearch())
 
@@ -144,16 +224,112 @@ const detailResultCount = (filter: string): number => (detail.value?.items || []
   .filter((item) => detailResultMatches(item, filter)).length
 const detailReviewCount = (filter: string): number => (detail.value?.items || [])
   .filter((item) => detailReviewMatches(item, filter)).length
+function recordValue(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+function stocktakeDetailAssetField(item: StocktakeItem, field: string): unknown {
+  const current = item[field]
+  if (current !== undefined && current !== null && current !== '') return current
+  const snapshot = recordValue(item.assetSnapshot)
+  const captured = snapshot[field]
+  if (captured !== undefined && captured !== null && captured !== '') return captured
+  const asset = assets.value.find((value) => value.id === item.assetId || value.id === item.materializedAssetId)
+  return asset?.[field]
+}
+function stocktakeDetailChanged(item: StocktakeItem): string {
+  return Object.keys(recordValue(item.changes)).length ? '有变更' : '无变更'
+}
+function stocktakeDetailMethod(item: StocktakeItem): string {
+  const configured = String(item.countMethod || item.countingMethod || item.method || '').trim()
+  if (configured) return configured
+  return detail.value?.settings?.adminScanOnly ? '扫码盘点' : '手工盘点'
+}
+function stocktakeDetailEmployeeConfirmation(item: StocktakeItem): string {
+  if (detail.value?.type !== 'EMPLOYEE') return '-'
+  const submissions = recordValue(detail.value?.employeeSubmissions)
+  return item.ownerSubject && submissions[item.ownerSubject] ? '已确认' : '未确认'
+}
+function stocktakeDetailReceiveBorrowAt(item: StocktakeItem): string {
+  return String(stocktakeDetailAssetField(item, 'receiveDate') || stocktakeDetailAssetField(item, 'borrowDate') || '')
+}
+function stocktakeDetailPublicReceive(item: StocktakeItem): string {
+  const publicReceive = stocktakeDetailAssetField(item, 'publicReceive')
+  const receiveType = String(stocktakeDetailAssetField(item, 'receiveType') || '').toUpperCase()
+  return publicReceive === true || ['PUBLIC', 'PUBLIC_RECEIVE'].includes(receiveType) ? '公用' : '非公用'
+}
+function stocktakeDetailExtendedInfo(item: StocktakeItem): string {
+  const tags = stocktakeDetailAssetField(item, 'tags')
+  const assetTag = String(stocktakeDetailAssetField(item, 'assetTag') || '').trim()
+  const tagText = Array.isArray(tags) ? tags.map((value) => String(value || '').trim()).filter(Boolean).join('、') : ''
+  return assetTag || tagText || '-'
+}
+function stocktakeDetailCell(item: StocktakeItem, key: StocktakeDetailColumnKey): string {
+  if (key === 'reviewStatus') return reviewLabel(item.reviewStatus)
+  if (key === 'assetCode') return String(item.assetCode || stocktakeDetailAssetField(item, 'assetCode') || item.assetId || '-')
+  if (key === 'result') return labelResult(item.result)
+  if (key === 'method') return stocktakeDetailMethod(item)
+  if (key === 'counter') return String(item.countedBy || '-')
+  if (key === 'countedAt') return formatStocktakeDateTime(item.countedAt)
+  if (key === 'reviewer') return String(item.reviewedBy || '-')
+  if (key === 'reviewedAt') return formatStocktakeDateTime(item.reviewedAt)
+  if (key === 'employeeConfirmation') return stocktakeDetailEmployeeConfirmation(item)
+  if (key === 'suspectNote') return item.result === 'SUSPECT' ? String(item.exceptionNote || item.note || '-') : '-'
+  if (key === 'note') return String(item.note || '-')
+  if (key === 'changes') return stocktakeDetailChanged(item)
+  if (key === 'receiveBorrowAt') return stocktakeDetailReceiveBorrowAt(item) || '-'
+  if (key === 'extendedInfo') return stocktakeDetailExtendedInfo(item)
+  const sourceKey = key === 'assetStatus' ? 'status' : key
+  const value = stocktakeDetailAssetField(item, sourceKey)
+  if (key === 'price' && value !== undefined && value !== null && value !== '') return Number(value).toLocaleString('zh-CN')
+  return value === undefined || value === null || value === '' ? '-' : String(value)
+}
+function stocktakeDetailDateMatches(value: unknown, start: string, end: string): boolean {
+  if (!start && !end) return true
+  const date = String(value || '').slice(0, 10)
+  return Boolean(date) && (!start || date >= start) && (!end || date <= end)
+}
+const stocktakeDetailAdvancedOptions = computed(() => {
+  const items = detail.value?.items || []
+  return {
+    methods: unique(items.map((item) => stocktakeDetailMethod(item))),
+    companies: unique(items.map((item) => String(stocktakeDetailAssetField(item, 'company') || ''))),
+    departments: unique(items.map((item) => String(stocktakeDetailAssetField(item, 'department') || ''))),
+    assetStatuses: unique(items.map((item) => String(stocktakeDetailAssetField(item, 'status') || ''))),
+    categories: unique(items.map((item) => String(stocktakeDetailAssetField(item, 'category') || ''))),
+    locations: unique(items.map((item) => String(stocktakeDetailAssetField(item, 'location') || ''))),
+    administrators: unique(items.map((item) => String(stocktakeDetailAssetField(item, 'custodian') || ''))),
+    purchaseMethods: unique([...ASSET_PURCHASE_METHOD_OPTIONS, ...items.map((item) => String(stocktakeDetailAssetField(item, 'purchaseMethod') || ''))]),
+    ownerCompanies: unique(items.map((item) => String(stocktakeDetailAssetField(item, 'ownerCompany') || ''))),
+    conditions: unique(items.map((item) => String(stocktakeDetailAssetField(item, 'condition') || '')))
+  }
+})
 function detailAdvancedMatches(item: StocktakeItem): boolean {
-  const countedAt = String(item.countedAt || '').slice(0, 10)
   return stocktakeTextMatches(item.assetCode || item.assetId, detailAdvanced.assetCode)
-    && stocktakeTextMatches(item.name, detailAdvanced.assetName)
-    && stocktakeTextMatches(item.owner, detailAdvanced.owner)
-    && stocktakeTextMatches(item.location, detailAdvanced.location)
     && (!detailAdvanced.result || String(item.result || 'PENDING') === detailAdvanced.result)
-    && (!detailAdvanced.review || String(item.reviewStatus || 'PENDING') === detailAdvanced.review)
-    && (!detailAdvanced.countedRange?.[0] || countedAt >= detailAdvanced.countedRange[0])
-    && (!detailAdvanced.countedRange?.[1] || countedAt <= detailAdvanced.countedRange[1])
+    && (!detailAdvanced.changed || (detailAdvanced.changed === 'CHANGED' ? stocktakeDetailChanged(item) === '有变更' : stocktakeDetailChanged(item) === '无变更'))
+    && (!detailAdvanced.method || stocktakeDetailMethod(item) === detailAdvanced.method)
+    && stocktakeTextMatches(item.countedBy, detailAdvanced.counter)
+    && stocktakeDetailDateMatches(item.countedAt, detailAdvanced.countedStart, detailAdvanced.countedEnd)
+    && stocktakeTextMatches(item.reviewedBy, detailAdvanced.reviewer)
+    && stocktakeDetailDateMatches(item.reviewedAt, detailAdvanced.reviewedStart, detailAdvanced.reviewedEnd)
+    && (!detailAdvanced.employeeConfirmation || stocktakeDetailEmployeeConfirmation(item) === detailAdvanced.employeeConfirmation)
+    && (!detailAdvanced.company || String(stocktakeDetailAssetField(item, 'company') || '') === detailAdvanced.company)
+    && (!detailAdvanced.department || String(stocktakeDetailAssetField(item, 'department') || '') === detailAdvanced.department)
+    && stocktakeTextMatches(item.owner, detailAdvanced.owner)
+    && (!detailAdvanced.assetStatus || String(stocktakeDetailAssetField(item, 'status') || '') === detailAdvanced.assetStatus)
+    && stocktakeDetailDateMatches(stocktakeDetailReceiveBorrowAt(item), detailAdvanced.receiveBorrowStart, detailAdvanced.receiveBorrowEnd)
+    && stocktakeTextMatches(stocktakeDetailAssetField(item, 'sn'), detailAdvanced.sn)
+    && (!detailAdvanced.category || String(stocktakeDetailAssetField(item, 'category') || '') === detailAdvanced.category)
+    && stocktakeTextMatches(stocktakeDetailAssetField(item, 'name'), detailAdvanced.name)
+    && stocktakeTextMatches(stocktakeDetailAssetField(item, 'brand'), detailAdvanced.brand)
+    && stocktakeTextMatches(stocktakeDetailAssetField(item, 'model'), detailAdvanced.model)
+    && (!detailAdvanced.location || String(stocktakeDetailAssetField(item, 'location') || '') === detailAdvanced.location)
+    && (!detailAdvanced.custodian || String(stocktakeDetailAssetField(item, 'custodian') || '') === detailAdvanced.custodian)
+    && (!detailAdvanced.purchaseMethod || String(stocktakeDetailAssetField(item, 'purchaseMethod') || '') === detailAdvanced.purchaseMethod)
+    && (!detailAdvanced.ownerCompany || String(stocktakeDetailAssetField(item, 'ownerCompany') || '') === detailAdvanced.ownerCompany)
+    && stocktakeDetailDateMatches(stocktakeDetailAssetField(item, 'purchaseDate'), detailAdvanced.purchaseStart, detailAdvanced.purchaseEnd)
+    && (!detailAdvanced.condition || String(stocktakeDetailAssetField(item, 'condition') || '') === detailAdvanced.condition)
+    && (!detailAdvanced.publicReceive || (detailAdvanced.publicReceive === 'PUBLIC' ? stocktakeDetailPublicReceive(item) === '公用' : stocktakeDetailPublicReceive(item) === '非公用'))
 }
 const detailItems = computed(() => (detail.value?.items || []).filter(item => {
   const resultMatches = detailResultMatches(item, resultFilter.value)
@@ -517,16 +693,13 @@ function resetStocktakeAdvanced(): void {
   selectedTaskIds.value = []
   advancedOpen.value = false
 }
-function openDetailAdvancedSearch(): void {
-  Object.assign(detailAdvancedDraft, detailAdvanced, {
-    countedRange: detailAdvanced.countedRange ? [...detailAdvanced.countedRange] as [string, string] : null
-  })
+function openDetailAdvanced(tab: 'search' | 'columns'): void {
+  detailAdvancedTab.value = tab
+  if (tab === 'search') Object.assign(detailAdvancedDraft, detailAdvanced)
   detailAdvancedOpen.value = true
 }
 function applyDetailAdvancedSearch(): void {
-  Object.assign(detailAdvanced, detailAdvancedDraft, {
-    countedRange: detailAdvancedDraft.countedRange ? [...detailAdvancedDraft.countedRange] as [string, string] : null
-  })
+  Object.assign(detailAdvanced, detailAdvancedDraft)
   detailAdvancedOpen.value = false
 }
 function resetDetailAdvancedSearch(): void {
@@ -1076,18 +1249,51 @@ onMounted(() => void load())
     </el-drawer>
 
     <el-drawer v-model="detailAdvancedOpen" class="asset-advanced-search-drawer stocktake-detail-advanced-drawer" size="min(520px, 94vw)" :show-close="false" append-to-body>
-      <template #header="{ close, titleId, titleClass }"><div class="asset-advanced-drawer-title"><h2 :id="titleId" :class="titleClass">高级搜索</h2></div><button class="asset-advanced-drawer-close" type="button" aria-label="关闭" @click="close">×</button></template>
+      <template #header="{ close, titleId, titleClass }"><div class="asset-advanced-drawer-title"><h2 :id="titleId" :class="titleClass">列表操作</h2></div><button class="asset-advanced-drawer-close" type="button" aria-label="关闭" @click="close">×</button></template>
       <form class="advanced-search-form" @submit.prevent="applyDetailAdvancedSearch">
-        <div class="advanced-filter-section stocktake-detail-advanced-fields">
-          <label class="advanced-filter-field"><span>资产编码</span><input v-model="detailAdvancedDraft.assetCode" placeholder="请输入"></label>
-          <label class="advanced-filter-field"><span>资产名称</span><input v-model="detailAdvancedDraft.assetName" placeholder="请输入"></label>
-          <label class="advanced-filter-field"><span>使用人</span><input v-model="detailAdvancedDraft.owner" placeholder="请输入"></label>
-          <label class="advanced-filter-field"><span>所在位置</span><input v-model="detailAdvancedDraft.location" placeholder="请输入"></label>
-          <label class="advanced-filter-field"><span>盘点结果</span><el-select v-model="detailAdvancedDraft.result" class="advanced-filter-default-select" clearable placeholder="全部"><el-option label="未盘" value="PENDING" /><el-option label="正常" value="FOUND" /><el-option label="存疑" value="SUSPECT" /><el-option label="盘亏" value="LOSS" /><el-option label="盘盈" value="GAIN" /></el-select></label>
-          <label class="advanced-filter-field"><span>审核状态</span><el-select v-model="detailAdvancedDraft.review" class="advanced-filter-default-select" clearable placeholder="全部"><el-option label="未审核" value="PENDING" /><el-option label="已审核" value="APPROVED" /><el-option label="已驳回" value="REJECTED" /></el-select></label>
-          <label class="advanced-filter-field"><span>盘点时间</span><el-date-picker v-model="detailAdvancedDraft.countedRange" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始日期" end-placeholder="结束日期" range-separator="→" style="width: 100%" /></label>
-        </div>
-        <div class="advanced-search-actions"><button class="btn primary" type="submit">查询</button><button class="btn" type="button" @click="resetDetailAdvancedSearch">重置</button></div>
+        <div class="advanced-search-tabs"><button type="button" :class="{ active: detailAdvancedTab === 'search' }" @click="openDetailAdvanced('search')">高级搜索</button><button type="button" :class="{ active: detailAdvancedTab === 'columns' }" @click="detailAdvancedTab = 'columns'">自定义列</button></div>
+        <template v-if="detailAdvancedTab === 'search'">
+          <div class="advanced-filter-section stocktake-detail-advanced-fields">
+            <label class="advanced-filter-field"><span>资产编码</span><input v-model="detailAdvancedDraft.assetCode" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>盘点状态</span><el-select v-model="detailAdvancedDraft.result" class="advanced-filter-default-select" clearable placeholder="盘点状态"><el-option label="未盘" value="PENDING" /><el-option label="正常" value="FOUND" /><el-option label="存疑" value="SUSPECT" /><el-option label="盘亏" value="LOSS" /><el-option label="盘盈" value="GAIN" /></el-select></label>
+            <label class="advanced-filter-field"><span>是否变更</span><el-select v-model="detailAdvancedDraft.changed" class="advanced-filter-default-select" clearable placeholder="是否变更"><el-option label="有变更" value="CHANGED" /><el-option label="无变更" value="UNCHANGED" /></el-select></label>
+            <label class="advanced-filter-field"><span>盘点方式</span><el-select v-model="detailAdvancedDraft.method" class="advanced-filter-default-select" clearable placeholder="盘点方式"><el-option v-for="option in stocktakeDetailAdvancedOptions.methods" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>盘点人</span><input v-model="detailAdvancedDraft.counter" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>盘点开始时间</span><el-date-picker v-model="detailAdvancedDraft.countedStart" type="date" value-format="YYYY-MM-DD" placeholder="盘点开始时间" style="width: 100%" /></label>
+            <label class="advanced-filter-field"><span>盘点结束时间</span><el-date-picker v-model="detailAdvancedDraft.countedEnd" type="date" value-format="YYYY-MM-DD" placeholder="盘点结束时间" style="width: 100%" /></label>
+            <label class="advanced-filter-field"><span>审核人</span><input v-model="detailAdvancedDraft.reviewer" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>审核开始时间</span><el-date-picker v-model="detailAdvancedDraft.reviewedStart" type="date" value-format="YYYY-MM-DD" placeholder="审核开始时间" style="width: 100%" /></label>
+            <label class="advanced-filter-field"><span>审核结束时间</span><el-date-picker v-model="detailAdvancedDraft.reviewedEnd" type="date" value-format="YYYY-MM-DD" placeholder="审核结束时间" style="width: 100%" /></label>
+            <label class="advanced-filter-field"><span>员工确认标签</span><el-select v-model="detailAdvancedDraft.employeeConfirmation" class="advanced-filter-default-select" clearable placeholder="员工确认标签"><el-option label="已确认" value="已确认" /><el-option label="未确认" value="未确认" /></el-select></label>
+            <label class="advanced-filter-field"><span>使用公司</span><el-select v-model="detailAdvancedDraft.company" class="advanced-filter-default-select" clearable filterable placeholder="使用公司"><el-option v-for="option in stocktakeDetailAdvancedOptions.companies" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>部门</span><el-select v-model="detailAdvancedDraft.department" class="advanced-filter-default-select" clearable filterable placeholder="使用部门"><el-option v-for="option in stocktakeDetailAdvancedOptions.departments" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>使用人</span><input v-model="detailAdvancedDraft.owner" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>资产状态</span><el-select v-model="detailAdvancedDraft.assetStatus" class="advanced-filter-default-select" clearable placeholder="资产状态"><el-option v-for="option in stocktakeDetailAdvancedOptions.assetStatuses" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>领用/借用开始日期</span><el-date-picker v-model="detailAdvancedDraft.receiveBorrowStart" type="date" value-format="YYYY-MM-DD" placeholder="领用/借用开始日期" style="width: 100%" /></label>
+            <label class="advanced-filter-field"><span>领用/借用结束日期</span><el-date-picker v-model="detailAdvancedDraft.receiveBorrowEnd" type="date" value-format="YYYY-MM-DD" placeholder="领用/借用结束日期" style="width: 100%" /></label>
+            <label class="advanced-filter-field"><span>设备序列号</span><input v-model="detailAdvancedDraft.sn" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>资产分类</span><el-select v-model="detailAdvancedDraft.category" class="advanced-filter-default-select" clearable filterable placeholder="资产分类"><el-option v-for="option in stocktakeDetailAdvancedOptions.categories" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>资产名称</span><input v-model="detailAdvancedDraft.name" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>品牌</span><input v-model="detailAdvancedDraft.brand" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>型号</span><input v-model="detailAdvancedDraft.model" placeholder="请输入"></label>
+            <label class="advanced-filter-field"><span>所在位置</span><el-select v-model="detailAdvancedDraft.location" class="advanced-filter-default-select" clearable filterable placeholder="所在位置"><el-option v-for="option in stocktakeDetailAdvancedOptions.locations" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>管理员</span><el-select v-model="detailAdvancedDraft.custodian" class="advanced-filter-default-select" clearable filterable placeholder="管理员"><el-option v-for="option in stocktakeDetailAdvancedOptions.administrators" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>购置方式</span><el-select v-model="detailAdvancedDraft.purchaseMethod" class="advanced-filter-default-select" clearable placeholder="购置方式"><el-option v-for="option in stocktakeDetailAdvancedOptions.purchaseMethods" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>所属/承租公司</span><el-select v-model="detailAdvancedDraft.ownerCompany" class="advanced-filter-default-select" clearable filterable placeholder="所属/承租公司"><el-option v-for="option in stocktakeDetailAdvancedOptions.ownerCompanies" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>购置/起租开始日期</span><el-date-picker v-model="detailAdvancedDraft.purchaseStart" type="date" value-format="YYYY-MM-DD" placeholder="购置/起租开始日期" style="width: 100%" /></label>
+            <label class="advanced-filter-field"><span>购置/起租结束日期</span><el-date-picker v-model="detailAdvancedDraft.purchaseEnd" type="date" value-format="YYYY-MM-DD" placeholder="购置/起租结束日期" style="width: 100%" /></label>
+            <label class="advanced-filter-field"><span>资产状况</span><el-select v-model="detailAdvancedDraft.condition" class="advanced-filter-default-select" clearable placeholder="资产状况"><el-option v-for="option in stocktakeDetailAdvancedOptions.conditions" :key="option" :label="option" :value="option" /></el-select></label>
+            <label class="advanced-filter-field"><span>公用领用</span><el-select v-model="detailAdvancedDraft.publicReceive" class="advanced-filter-default-select" clearable placeholder="公用领用"><el-option label="公用" value="PUBLIC" /><el-option label="非公用" value="PRIVATE" /></el-select></label>
+          </div>
+          <div class="advanced-search-actions"><button class="btn primary" type="submit">查询</button><button class="btn" type="button" @click="resetDetailAdvancedSearch">重置</button></div>
+        </template>
+        <template v-else>
+          <section class="stocktake-column-section">
+            <div class="stocktake-column-section-title"><h3>单据字段</h3><button type="button" @click="resetStocktakeDetailColumns">重置</button></div>
+            <div class="custom-column-toolbar"><label><input type="checkbox" aria-label="全选盘点资产字段" :checked="stocktakeDetailColumnsAllSelected" :indeterminate.prop="visibleStocktakeDetailColumns.length > 0 && !stocktakeDetailColumnsAllSelected" @change="setAllStocktakeDetailColumns(($event.target as HTMLInputElement).checked)"> 全选</label><span>({{ visibleStocktakeDetailColumns.length }}/{{ stocktakeDetailColumnKeys.length }})</span></div>
+            <div class="custom-column-list"><label v-for="column in stocktakeDetailColumns" :key="column.key"><input type="checkbox" :checked="visibleStocktakeDetailColumns.includes(column.key)" :disabled="column.required" @change="setStocktakeDetailColumn(column.key, ($event.target as HTMLInputElement).checked)"> {{ column.label }}</label></div>
+          </section>
+        </template>
       </form>
     </el-drawer>
 
@@ -1143,9 +1349,9 @@ onMounted(() => void load())
           </div>
         </div>
         <div v-if="detailTab === 'items' || isEmployeeWorkspace" :class="isEmployeeWorkspace ? 'table-wrap stocktake-items' : 'asset-table-shell stocktake-detail-table-shell'">
-          <div v-if="!isEmployeeWorkspace" class="asset-table-actions"><button class="link" type="button" @click="openDetailAdvancedSearch">高级搜索</button></div>
+          <div v-if="!isEmployeeWorkspace" class="asset-table-actions"><button class="link" type="button" @click="openDetailAdvanced('search')">高级搜索</button><el-tooltip content="列表设置" placement="top"><button class="list-settings-button" type="button" aria-label="列表设置" @click="openDetailAdvanced('columns')"><el-icon><Setting /></el-icon></button></el-tooltip></div>
           <div :class="isEmployeeWorkspace ? '' : 'asset-table-scroll'">
-          <table :class="{ 'asset-list-table': !isEmployeeWorkspace, 'stocktake-detail-list-table': !isEmployeeWorkspace }">
+          <table v-if="isEmployeeWorkspace" class="stocktake-detail-list-table">
             <thead><tr><th>资产</th><th>归属</th><th>当前位置</th><th>盘点结果</th><th>审核</th><th>盘点时间</th><th>操作</th></tr></thead>
             <tbody>
               <tr v-for="item in detailItems" :key="item.assetId">
@@ -1167,6 +1373,29 @@ onMounted(() => void load())
                 </td>
               </tr>
               <tr v-if="!detailItems.length" class="empty-row"><td colspan="7">当前筛选条件下没有资产。</td></tr>
+            </tbody>
+          </table>
+          <table v-else v-resizable-columns="'assets:stocktake:detail-v1'" class="asset-list-table stocktake-detail-list-table" :style="{ minWidth: `${stocktakeDetailTableMinWidth}px` }">
+            <colgroup><col v-for="column in displayedStocktakeDetailColumns" :key="column.key" :style="{ width: `${column.width}px` }"><col style="width: 156px"></colgroup>
+            <thead><tr><th v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key">{{ column.label }}</th><th style="width: 156px">操作</th></tr></thead>
+            <tbody>
+              <tr v-for="item in detailItems" :key="item.assetId">
+                <td v-for="column in displayedStocktakeDetailColumns" :key="column.key">
+                  <span v-if="column.key === 'result'" class="tag" :class="resultClass(item.result)">{{ stocktakeDetailCell(item, column.key) }}</span>
+                  <span v-else-if="column.key === 'reviewStatus'" class="tag" :class="item.reviewStatus === 'APPROVED' ? 'success' : item.reviewStatus === 'REJECTED' ? 'danger' : 'warning'">{{ stocktakeDetailCell(item, column.key) }}</span>
+                  <span v-else>{{ stocktakeDetailCell(item, column.key) }}</span>
+                </td>
+                <td>
+                  <el-checkbox v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" v-model="selectedReviewIds" :label="item.assetId" aria-label="选择批量审核资产" />
+                  <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" @click="openCount(item)">{{ item.result === 'PENDING' || item.reviewStatus === 'REJECTED' ? '盘点' : '重盘' }}</button>
+                  <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result !== 'LOSS'" class="btn" type="button" @click="openCountAs(item, 'LOSS')">标记盘亏</button>
+                  <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result === 'LOSS'" class="btn" type="button" @click="cancelLoss(item)">取消盘亏</button>
+                  <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result === 'SUSPECT' && !item.exceptionResolved" class="btn" type="button" @click="resolveException(item)">处理异常</button>
+                  <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" class="btn" type="button" @click="review(item, 'APPROVED')">通过</button>
+                  <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" class="btn" type="button" @click="review(item, 'REJECTED')">驳回</button>
+                </td>
+              </tr>
+              <tr v-if="!detailItems.length" class="empty-row"><td :colspan="displayedStocktakeDetailColumns.length + 1">当前筛选条件下没有资产。</td></tr>
             </tbody>
           </table>
           </div>

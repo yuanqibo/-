@@ -2175,14 +2175,31 @@ test.describe('登录后门户质量回归', () => {
       usesAssetListShell: true,
       usesAssetListTable: true
     })
+    await expect(detailDrawer.locator('.stocktake-detail-list-table thead th')).toHaveText([
+      '审核状态', '资产编码', '盘点状态', '盘点方式', '盘点人', '盘点时间', '审核人', '审核时间', '员工确认标签', '存疑备注', '盘点备注', '盘点变更情况',
+      '使用公司', '部门', '资产状态', '领用/借用日期', '设备序列号', '资产分类', '资产名称', '品牌', '型号', '所在位置', '管理员', '金额', '购置方式', '所属/承租公司', '购置/起租日期', '扩展信息', '操作'
+    ])
 
     const pendingFilter = detailDrawer.getByRole('button', { name: '未盘 0', exact: true })
     await pendingFilter.click()
     await expect(pendingFilter).toHaveClass(/active/)
     await detailDrawer.getByRole('button', { name: '高级搜索', exact: true }).click()
     const advancedDrawer = page.locator('.stocktake-detail-advanced-drawer:visible')
-    await expect(advancedDrawer.getByText('高级搜索', { exact: true })).toBeVisible()
+    await expect(advancedDrawer.getByText('列表操作', { exact: true })).toBeVisible()
     await expect(advancedDrawer.getByText('资产编码', { exact: true })).toBeVisible()
+    await expect(advancedDrawer.getByText('购置/起租结束日期', { exact: true })).toBeVisible()
+    await advancedDrawer.getByRole('button', { name: '自定义列', exact: true }).click()
+    await expect(advancedDrawer.getByText('单据字段', { exact: true })).toBeVisible()
+    await expect(advancedDrawer.getByText('(29/31)', { exact: true })).toBeVisible()
+    const actionColumn = advancedDrawer.locator('.custom-column-list label').filter({ hasText: '操作' })
+    await expect(actionColumn.locator('input[type="checkbox"]')).toBeDisabled()
+    const ownerColumn = advancedDrawer.locator('.custom-column-list label').filter({ hasText: '使用人' })
+    await expect(ownerColumn.locator('input[type="checkbox"]')).not.toBeChecked()
+    await ownerColumn.locator('input[type="checkbox"]').check()
+    await expect(detailDrawer.locator('.stocktake-detail-list-table thead th')).toHaveText([
+      '审核状态', '资产编码', '盘点状态', '盘点方式', '盘点人', '盘点时间', '审核人', '审核时间', '员工确认标签', '存疑备注', '盘点备注', '盘点变更情况',
+      '使用公司', '部门', '使用人', '资产状态', '领用/借用日期', '设备序列号', '资产分类', '资产名称', '品牌', '型号', '所在位置', '管理员', '金额', '购置方式', '所属/承租公司', '购置/起租日期', '扩展信息', '操作'
+    ])
   })
 
   test('盘点列表、列表操作与资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {
