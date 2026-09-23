@@ -131,7 +131,7 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
     const fulfill = (value: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) })
 
     if (url.pathname === '/api/auth/ecp/me' && method === 'GET') {
-      return fulfill({ user: { roleCode: 'super_admin', department: '研发部', departmentUnionIds: ['dep-rd'], permissionCodes: [], featureCodes: [] } })
+      return fulfill({ user: { directorySubject: 'admin-1', roleCode: 'super_admin', department: '研发部', departmentUnionIds: ['dep-rd'], permissionCodes: [], featureCodes: [] } })
     }
     if (url.pathname === '/api/assets' && method === 'GET') return options.failAssets
       ? fulfill({ error: '资产服务暂不可用' }, 503)
@@ -249,6 +249,10 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
     if (url.pathname === '/api/store' && method === 'GET') return fulfill({ values: currentStoreValues })
     if (url.pathname === '/api/store' && method === 'POST') return fulfill({ values: currentStoreValues })
     if (url.pathname.startsWith('/api/config/')) return fulfill({ ok: true })
+    if (url.pathname === '/api/ecp/request-operators/stocktake-managers') return fulfill({ items: [
+      { subject: 'admin-1', name: '测试管理员', company: '示例公司', department: '信息部' },
+      { subject: 'admin-2', name: '资产管理员乙', company: '示例公司', department: '信息部' }
+    ] })
     if (url.pathname === '/api/ecp/request-operators') return fulfill({ items: [
       { subject: 'admin-1', name: '资产管理员甲', company: '示例公司', department: '信息部' },
       { subject: 'admin-2', name: '资产管理员乙', company: '示例公司', department: '信息部' }

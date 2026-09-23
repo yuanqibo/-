@@ -15,6 +15,7 @@ export type PortalUser = {
   loginType: string
   identitySource: string
   externalSubject: string
+  directorySubject: string
   bindStatus: string
   avatar?: string
   permissionCodes: string[]

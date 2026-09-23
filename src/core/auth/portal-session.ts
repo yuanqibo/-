@@ -5,7 +5,7 @@ import { ecp, waitForEcpReady, withLocalAppAdminGrants } from '../../ecp'
 import type { PortalMenuItem, PortalUser } from './portal-context'
 import { resolvePortalRoleCode } from './portal-role'
 import { revokeEcpSession } from './ecp-session-logout'
-import { applyTrustedPortalIdentity, loadTrustedPortalIdentity } from './trusted-identity'
+import { applyTrustedPortalIdentity, loadTrustedPortalIdentity, type TrustedPortalIdentity } from './trusted-identity'
 import {
   ensureEmployeeSelfServiceMenu,
   primeEmployeeSelfServiceSession
@@ -79,7 +79,7 @@ const loadAccessiblePortalMenu = async (): Promise<PortalMenuItem[]> => {
   return ensureEmployeeSelfServiceMenu(accessibleMenu)
 }
 
-const buildPortalUser = (session: AuthzSessionContext): PortalUser => {
+const buildPortalUser = (session: AuthzSessionContext, identity?: TrustedPortalIdentity | null): PortalUser => {
   const permissionCodes = session.permissionCodes || []
   const roleCode = resolvePortalRoleCode(session.roles)
   const roleName = roleCode === 'super_admin'
@@ -105,6 +105,7 @@ const buildPortalUser = (session: AuthzSessionContext): PortalUser => {
     loginType: 'ECP统一认证',
     identitySource: 'ECP',
     externalSubject: `ecp:${session.user.accountId}`,
+    directorySubject: String(identity?.directorySubject || '').trim(),
     bindStatus: '已绑定',
     avatar: session.user.avatar || '',
     permissionCodes
@@ -151,7 +152,7 @@ const applySession = async (session: AuthzSessionContext, router: Router): Promi
   const trustedSession = applyTrustedPortalIdentity(session, trustedIdentity)
   const augmentedSession = withLocalAppAdminGrants(primeEmployeeSelfServiceSession(trustedSession))
   state.session = augmentedSession
-  state.user = buildPortalUser(augmentedSession)
+  state.user = buildPortalUser(augmentedSession, trustedIdentity)
   state.menuItems = await loadAccessiblePortalMenu()
   installPortalContext(router)
 }

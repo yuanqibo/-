@@ -39,6 +39,9 @@ const browserQaApi = (): Plugin => {
         if (path === '/api/system/integrations' && request.method === 'GET') return json(response, {
           items: [{ id: 'int-1', code: 'ECP', name: 'ECP平台', provider: 'ECP', baseUrl: 'https://ecp.example.com', enabled: true, config: {}, secretConfigured: true, version: 1, updatedAt: '2026-07-19T10:00:00Z' }]
         })
+        if (path === '/api/auth/ecp/me' && request.method === 'GET') return json(response, {
+          user: { directorySubject: 'qa-admin', roleCode: 'super_admin', department: '信息部', departmentUnionIds: ['dep-it'], permissionCodes: [], featureCodes: [] }
+        })
         if (path === '/api/assets' && request.method === 'GET') return json(response, { items: assets, disposedCount: 1 })
         if (path === '/api/assets/self-service/available' && request.method === 'GET') return json(response, { items: assets.filter((asset) => asset.status === '空闲') })
         if (path === '/api/asset-operations') return json(response, { items: [], total: 0 })
@@ -56,6 +59,12 @@ const browserQaApi = (): Plugin => {
             signSettings: {}
           }
         } })
+        if (path === '/api/ecp/request-operators/stocktake-managers' && request.method === 'GET') return json(response, {
+          items: [
+            { subject: 'qa-admin', name: '测试管理员', company: '示例公司', department: '信息部' },
+            { subject: 'qa-admin-2', name: '测试资产管理员', company: '示例公司', department: '信息部' }
+          ]
+        })
         if (path === '/api/ecp/request-operators' && request.method === 'GET') return json(response, {
           items: [{ subject: 'qa-admin', name: '测试资产管理员', company: '示例公司', department: '信息部' }]
         })

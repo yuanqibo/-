@@ -11,6 +11,7 @@ import {
   fetchAssets,
   fetchBusinessData,
   fetchPortalStore,
+  fetchStocktakeManagers,
   invalidateAssetDataCache,
   runAssetCommand,
   reviewStocktakeAssets,
@@ -131,5 +132,18 @@ describe('assets feature API', () => {
       subject: 'sub-yqb', name: '袁其博', account: 'A002', email: '', department: '', company: ''
     }])
     expect(new URL(String(apiRequest.mock.calls[1][0]), 'http://localhost').searchParams.get('query')).toBe('')
+  })
+
+  it('normalizes system stocktake managers from the authorized operator endpoint', async () => {
+    apiRequest.mockResolvedValue({ items: [
+      { subject: ' admin-1 ', name: ' 测试管理员 ', company: ' 示例公司 ', department: ' 信息部 ' },
+      { subject: '', name: '缺少标识' },
+      { subject: 'admin-2', name: '' }
+    ] })
+
+    await expect(fetchStocktakeManagers()).resolves.toEqual([{
+      subject: 'admin-1', name: '测试管理员', account: '', email: '', company: '示例公司', department: '信息部'
+    }])
+    expect(apiRequest).toHaveBeenCalledWith('/api/ecp/request-operators/stocktake-managers')
   })
 })

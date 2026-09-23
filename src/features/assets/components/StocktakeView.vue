@@ -4,7 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Setting } from '@element-plus/icons-vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useAssets } from '../composables/useAssets'
-import { searchDirectoryPeople } from '../api/assets.api'
+import { fetchStocktakeManagers, searchDirectoryPeople } from '../api/assets.api'
 import type { BusinessRecord, DirectoryPerson, StocktakeItem, StocktakeScope } from '../types/assets'
 
 const {
@@ -168,6 +168,32 @@ const createForm = reactive({
   hideHistoricalImages: false, overwriteAssetImage: false,
   employeeFields: emptyEmployeeFields()
 })
+const stocktakeManagers = ref<DirectoryPerson[]>([])
+const stocktakeManagersLoading = ref(false)
+let stocktakeManagersPending: Promise<void> | null = null
+const currentStocktakeManager = computed<DirectoryPerson | null>(() => {
+  const current = user.value
+  const subject = String(current?.directorySubject || '').trim()
+  const name = String(current?.name || '').trim()
+  if (!subject || !name) return null
+  return {
+    subject,
+    name,
+    account: String(current?.account || '').trim(),
+    email: String(current?.email || '').trim(),
+    department: String(current?.department || '').trim(),
+    company: String(current?.company || '').trim()
+  }
+})
+const stocktakeManagerOptions = computed<DirectoryPerson[]>(() => {
+  const unique = new Map<string, DirectoryPerson>()
+  const current = currentStocktakeManager.value
+  if (current) unique.set(current.subject, current)
+  stocktakeManagers.value.forEach((item) => {
+    if (!unique.has(item.subject)) unique.set(item.subject, item)
+  })
+  return [...unique.values()]
+})
 const countForm = reactive({
   result: 'FOUND' as 'FOUND' | 'SUSPECT' | 'LOSS' | 'GAIN', note: '', photo: '', scanCode: '',
   fields: {
@@ -311,9 +337,29 @@ async function findPeople(keyword: string, callback: (items: PersonSuggestion[])
     callback(values.map(item => ({ ...item, value: `${item.name} · ${item.account || item.email}` })))
   } catch { callback([]) }
 }
-function selectManager(person: DirectoryPerson): void { createForm.manager = person.name; createForm.managerSubject = person.subject }
+async function loadStocktakeManagers(): Promise<void> {
+  if (stocktakeManagers.value.length) return
+  if (stocktakeManagersPending) return stocktakeManagersPending
+  stocktakeManagersPending = (async () => {
+    stocktakeManagersLoading.value = true
+    try { stocktakeManagers.value = await fetchStocktakeManagers() }
+    catch (error) {
+      stocktakeManagers.value = []
+      console.error('[asset-portal] Unable to load ECP stocktake managers', error)
+    } finally {
+      stocktakeManagersLoading.value = false
+      stocktakeManagersPending = null
+    }
+  })()
+  return stocktakeManagersPending
+}
+function selectManagerSubject(subject: unknown): void {
+  const selected = stocktakeManagerOptions.value.find((item) => item.subject === String(subject || '').trim())
+  createForm.manager = selected?.name || ''
+  createForm.managerSubject = selected?.subject || ''
+}
 function selectReviewer(person: DirectoryPerson): void { createForm.reviewer = person.name; createForm.reviewerSubject = person.subject }
-function clearManager(): void { createForm.managerSubject = '' }
+function clearManager(): void { createForm.manager = ''; createForm.managerSubject = '' }
 function clearReviewer(): void { createForm.reviewerSubject = '' }
 function taskSetting(key: string): boolean { return Boolean(detail.value?.settings?.[key]) }
 function requiresScan(): boolean { return taskSetting(can('asset:stocktake:update') ? 'adminScanOnly' : 'employeeScanOnly') }
@@ -366,8 +412,9 @@ function countCorrectionFields(): Record<string, string> {
 }
 
 function openCreate(): void {
+  const defaultManager = currentStocktakeManager.value
   Object.assign(createForm, {
-    name: '', type: 'NORMAL', manager: '', managerSubject: '', reviewer: '', reviewerSubject: '',
+    name: '', type: 'NORMAL', manager: defaultManager?.name || '', managerSubject: defaultManager?.subject || '', reviewer: '', reviewerSubject: '',
     plannedStart: new Date().toISOString().slice(0, 10), plannedEnd: '', scope: emptyScope(),
     allowUnassignedEmployee: false, adminScanOnly: false, adminPhotoOnly: false, employeeScanOnly: false,
     employeePhotoOnly: false, allowEmployeeAdd: false, remindEmployee: true, hideHistoricalImages: false, overwriteAssetImage: false,
@@ -375,6 +422,7 @@ function openCreate(): void {
   })
   createStep.value = 1
   createOpen.value = true
+  void loadStocktakeManagers()
 }
 
 function nextCreateStep(): void {
@@ -757,7 +805,7 @@ onMounted(() => void load())
 
     <el-dialog v-model="createOpen" class="stocktake-create-dialog" title="新增盘点单" width="min(960px, 96vw)" append-to-body>
       <template v-if="createStep === 1">
-        <section class="stocktake-form-section"><h3>基础信息</h3><el-form label-position="top" class="form-grid business-form"><el-form-item label="盘点名称" required><el-input v-model="createForm.name" maxlength="128" placeholder="请输入盘点名称" /></el-form-item><el-form-item label="盘点类型"><el-radio-group v-model="createForm.type"><el-radio-button label="NORMAL">普通盘点</el-radio-button><el-radio-button label="EMPLOYEE">员工盘点</el-radio-button></el-radio-group></el-form-item><el-form-item label="盘点管理员" required><el-autocomplete v-model="createForm.manager" clearable :fetch-suggestions="findPeople" :trigger-on-focus="false" placeholder="搜索姓名、工号、邮箱或手机号" @input="clearManager" @select="selectManager"><template #default="{ item }"><div class="standard-person-option"><strong>{{ item.name }}</strong><span>{{ item.account }} · {{ item.department }}</span></div></template></el-autocomplete></el-form-item><el-form-item label="审核人" required><el-autocomplete v-model="createForm.reviewer" clearable :fetch-suggestions="findPeople" :trigger-on-focus="false" placeholder="搜索姓名、工号、邮箱或手机号" @input="clearReviewer" @select="selectReviewer"><template #default="{ item }"><div class="standard-person-option"><strong>{{ item.name }}</strong><span>{{ item.account }} · {{ item.department }}</span></div></template></el-autocomplete></el-form-item><el-form-item label="计划开始"><el-date-picker v-model="createForm.plannedStart" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item><el-form-item label="计划结束"><el-date-picker v-model="createForm.plannedEnd" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-form></section>
+        <section class="stocktake-form-section"><h3>基础信息</h3><el-form label-position="top" class="form-grid business-form"><el-form-item label="盘点名称" required><el-input v-model="createForm.name" maxlength="128" placeholder="请输入盘点名称" /></el-form-item><el-form-item label="盘点类型"><el-radio-group v-model="createForm.type"><el-radio-button label="NORMAL">普通盘点</el-radio-button><el-radio-button label="EMPLOYEE">员工盘点</el-radio-button></el-radio-group></el-form-item><el-form-item label="盘点管理员" required><el-select v-model="createForm.managerSubject" clearable filterable :loading="stocktakeManagersLoading" placeholder="请选择系统管理员" @change="selectManagerSubject" @clear="clearManager"><el-option v-for="person in stocktakeManagerOptions" :key="person.subject" :label="person.name" :value="person.subject"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="审核人" required><el-autocomplete v-model="createForm.reviewer" clearable :fetch-suggestions="findPeople" :trigger-on-focus="false" placeholder="搜索姓名、工号、邮箱或手机号" @input="clearReviewer" @select="selectReviewer"><template #default="{ item }"><div class="standard-person-option"><strong>{{ item.name }}</strong><span>{{ item.account }} · {{ item.department }}</span></div></template></el-autocomplete></el-form-item><el-form-item label="计划开始"><el-date-picker v-model="createForm.plannedStart" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item><el-form-item label="计划结束"><el-date-picker v-model="createForm.plannedEnd" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-form></section>
         <section class="stocktake-form-section"><div class="stocktake-section-heading"><h3>盘点范围</h3><span>多个条件同时设置时，取全部条件的交集</span></div><el-form label-position="top" class="form-grid business-form"><el-form-item label="使用公司"><el-select v-model="createForm.scope.companies" multiple filterable style="width: 100%"><el-option v-for="option in companies" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="部门"><el-select v-model="createForm.scope.departments" multiple filterable style="width: 100%"><el-option v-for="option in departments" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="所属/承租公司"><el-select v-model="createForm.scope.ownerCompanies" multiple filterable style="width: 100%"><el-option v-for="option in ownerCompanies" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产分类"><el-select v-model="createForm.scope.categories" multiple filterable style="width: 100%"><el-option v-for="option in categories" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="所在位置"><el-select v-model="createForm.scope.locations" multiple filterable style="width: 100%"><el-option v-for="option in locations" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="管理员"><el-select v-model="createForm.scope.administrators" multiple filterable style="width: 100%"><el-option v-for="option in administrators" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="使用人"><el-select v-model="createForm.scope.users" multiple filterable style="width: 100%"><el-option v-for="option in users" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置方式"><el-select v-model="createForm.scope.purchaseMethods" multiple style="width: 100%"><el-option v-for="option in purchaseMethods" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产状态"><el-select v-model="createForm.scope.statuses" multiple style="width: 100%"><el-option v-for="option in statuses" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置日期"><div class="date-range"><el-date-picker v-model="createForm.scope.purchaseStart" value-format="YYYY-MM-DD" /><span>至</span><el-date-picker v-model="createForm.scope.purchaseEnd" value-format="YYYY-MM-DD" /></div></el-form-item></el-form><div class="stocktake-scope-preview"><span>已设置 {{ scopeFilterCount }} 个范围条件</span><strong>预计纳入 {{ scopePreviewCount }} 项当前可见资产</strong></div></section>
         <section class="stocktake-settings-grid"><div><h3>管理员端设置</h3><el-checkbox v-model="createForm.adminScanOnly">盘点管理员仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.adminPhotoOnly">盘点管理员仅允许拍照上传图片</el-checkbox></div><div><h3>图片设置</h3><el-checkbox v-model="createForm.hideHistoricalImages">不展示历史图片</el-checkbox><el-checkbox v-model="createForm.overwriteAssetImage">本次盘点上传图片覆盖原资产图片</el-checkbox></div><div v-if="createForm.type === 'EMPLOYEE'" class="stocktake-settings-wide"><h3>员工端设置</h3><el-checkbox v-model="createForm.employeeScanOnly">盘点仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.employeePhotoOnly">资产图片仅允许拍照上传图片</el-checkbox><el-checkbox v-model="createForm.allowEmployeeAdd">允许员工添加资产</el-checkbox><el-checkbox v-model="createForm.allowUnassignedEmployee">允许盘点范围内无领用资产员工参与盘点</el-checkbox><el-checkbox v-model="createForm.remindEmployee">发送盘点站内提醒</el-checkbox></div></section>
       </template>

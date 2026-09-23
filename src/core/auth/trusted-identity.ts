@@ -2,6 +2,7 @@ import type { AuthzSessionContext } from '@acg/ecp-sdk'
 import { apiRequest } from '../../shared/api/http'
 
 export type TrustedPortalIdentity = {
+  directorySubject?: string
   department?: string
   departmentUnionIds?: string[]
   roleCode?: string

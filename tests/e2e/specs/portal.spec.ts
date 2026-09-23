@@ -2205,9 +2205,13 @@ test.describe('登录后门户质量回归', () => {
       await expect(stocktakeDialog.locator('.el-form-item').filter({ hasText: label })).toHaveCount(1)
     }
     await stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点名称' }).locator('input').fill('迁移回归盘点')
-    const managerInput = stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点管理员' }).locator('input')
-    await managerInput.fill('张三')
-    await page.locator('.el-autocomplete-suggestion:visible').getByText('张三', { exact: true }).click()
+    const managerSelect = stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点管理员' })
+    await expect(managerSelect).toContainText('测试管理员')
+    await managerSelect.getByRole('combobox').click()
+    const alternateManager = page.getByRole('option').filter({ hasText: '资产管理员乙' }).last()
+    await expect(alternateManager).toBeVisible()
+    await alternateManager.click()
+    await expect(managerSelect).toContainText('资产管理员乙')
     const reviewerInput = stocktakeDialog.locator('.el-form-item').filter({ hasText: '审核人' }).locator('input')
     await reviewerInput.fill('张三')
     await page.locator('.el-autocomplete-suggestion:visible').getByText('张三', { exact: true }).click()
@@ -2215,7 +2219,7 @@ test.describe('登录后门户质量回归', () => {
     await stocktakeDialog.getByRole('button', { name: '创建盘点单', exact: true }).click()
     await expect(stocktakeDialog).toBeHidden()
     expect(state.requests.find((item) => item.method === 'POST' && item.path === '/api/business-data/stocktakes')?.body).toMatchObject({
-      name: '迁移回归盘点', type: 'NORMAL', manager: '张三', managerSubject: 'sub-1', reviewer: '张三', reviewerSubject: 'sub-1', scope: { categories: [], ownerCompanies: [] }
+      name: '迁移回归盘点', type: 'NORMAL', manager: '资产管理员乙', managerSubject: 'admin-2', reviewer: '张三', reviewerSubject: 'sub-1', scope: { categories: [], ownerCompanies: [] }
     })
 
     await page.goto('/assets/settings/locations')

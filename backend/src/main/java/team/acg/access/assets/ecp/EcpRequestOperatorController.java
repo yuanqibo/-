@@ -25,5 +25,11 @@ public class EcpRequestOperatorController {
         return new OperatorResponse(operators.list(request));
     }
 
+    @GetMapping("/stocktake-managers")
+    @RequirePermission(permissions = "asset:stocktake:create")
+    public OperatorResponse stocktakeManagers(HttpServletRequest request) {
+        return new OperatorResponse(operators.list(request));
+    }
+
     public record OperatorResponse(List<EcpRequestOperatorService.RequestOperator> items) {}
 }

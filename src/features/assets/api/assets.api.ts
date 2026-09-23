@@ -10,6 +10,7 @@ type BusinessDataResponse = {
 }
 type StoreResponse = { values?: PortalStoreValues }
 type DirectoryResponse = { items?: Array<Record<string, unknown>> }
+type StocktakeManagerResponse = { items?: Array<{ subject?: unknown; name?: unknown; company?: unknown; department?: unknown }> }
 
 const isObjectRecord = (value: unknown): value is Record<string, unknown> => Boolean(
   value && typeof value === 'object' && !Array.isArray(value)
@@ -274,4 +275,16 @@ export const searchDirectoryPeople = async (keyword: string): Promise<DirectoryP
   const compactKeyword = keyword.trim().replace(/\s+/g, '')
   const isPinyinLookup = /^[a-z]+$/i.test(compactKeyword) && compactKeyword.length >= 2
   return matched.length || !isPinyinLookup ? matched : load('')
+}
+
+export const fetchStocktakeManagers = async (): Promise<DirectoryPerson[]> => {
+  const payload = await apiRequest<StocktakeManagerResponse>('/api/ecp/request-operators/stocktake-managers')
+  return (payload.items || []).map((item) => ({
+    subject: String(item.subject || '').trim(),
+    name: String(item.name || '').trim(),
+    account: '',
+    email: '',
+    company: String(item.company || '').trim(),
+    department: String(item.department || '').trim()
+  })).filter((item) => item.subject && item.name)
 }
