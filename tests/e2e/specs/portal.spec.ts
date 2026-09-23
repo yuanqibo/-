@@ -2237,6 +2237,12 @@ test.describe('登录后门户质量回归', () => {
     await expect(childLocationNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
     await parentLocationNode.locator(':scope > .el-tree-node__content .el-checkbox').click()
     await locationScope.getByRole('combobox').press('Escape')
+    const purchaseMethodScope = stocktakeDialog.locator('.el-form-item').filter({ hasText: '购置方式' })
+    await purchaseMethodScope.getByRole('combobox').click()
+    for (const purchaseMethod of ['采购', '租赁', '自购', '调拨入库']) {
+      await expect(page.getByRole('option', { name: purchaseMethod, exact: true })).toBeVisible()
+    }
+    await purchaseMethodScope.getByRole('combobox').press('Escape')
     const administratorScope = stocktakeDialog.locator('.stocktake-administrator-scope')
     await administratorScope.getByRole('combobox').click()
     await expect(page.getByRole('option', { name: /^测试管理员/ })).toBeVisible()

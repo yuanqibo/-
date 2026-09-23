@@ -1,3 +1,6 @@
+/** Standard acquisition channels supported by the asset system. */
+export const ASSET_PURCHASE_METHOD_OPTIONS = ['采购', '租赁', '自购', '调拨入库'] as const
+
 export type AssetRecord = {
   id: string
   /** Stable target primary key; assetCode is the human-readable source code when available. */

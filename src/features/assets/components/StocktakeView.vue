@@ -7,6 +7,7 @@ import { useAssets } from '../composables/useAssets'
 import { fetchStocktakeManagers } from '../api/assets.api'
 import { getStocktakeOrganizationConsole } from '../../organization/api/organization-directory.api'
 import type { OrganizationNode } from '../../organization/types/organization-directory'
+import { ASSET_PURCHASE_METHOD_OPTIONS } from '../types/assets'
 import type { BusinessRecord, CatalogNode, DirectoryPerson, StocktakeCategoryScope, StocktakeItem, StocktakeLocationScope, StocktakeOrganizationScope, StocktakeScope } from '../types/assets'
 
 const {
@@ -141,7 +142,10 @@ const employeeProgressRows = computed(() => {
 const ownerCompanies = computed(() => unique(assets.value.map(item => item.ownerCompany)))
 const users = computed(() => unique(assets.value.map(item => item.owner).filter(value => value && value !== '未分配')))
 const statuses = computed(() => unique(assets.value.map(item => item.status)))
-const purchaseMethods = computed(() => unique(assets.value.map(item => item.purchaseMethod || '采购')))
+const purchaseMethods = computed(() => unique([
+  ...ASSET_PURCHASE_METHOD_OPTIONS,
+  ...assets.value.map(item => item.purchaseMethod)
+]))
 const isGainForm = computed(() => gainMode.value || Boolean(countTarget.value?.createdAsGain))
 
 const employeeFieldDefinitions = [

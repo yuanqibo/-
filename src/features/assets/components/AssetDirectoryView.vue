@@ -8,7 +8,7 @@ import { searchDirectoryPeople } from '../api/assets.api'
 import { buildManagedCatalogTree, flattenManagedCatalog, managedCatalogNames, type ManagedCatalogOption, type ManagedCatalogTreeOption } from '../composables/managedCatalog'
 import type { AssetImportMode } from '../composables/parseAssetWorkbook'
 import { useAssets } from '../composables/useAssets'
-import { displayAssetCode, displayAssetOwner, displayAssetStatus, isOffboardedAssetOwner, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
+import { ASSET_PURCHASE_METHOD_OPTIONS, displayAssetCode, displayAssetOwner, displayAssetStatus, isOffboardedAssetOwner, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
 import { hasPortalPermission } from '../../../authz/permission-aliases'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 import type { AssetOrderPrintKind } from './AssetOrderPrintPreview.vue'
@@ -384,7 +384,7 @@ const formAdministrators = computed(() => Array.from(new Set([
   ...(authorizedAdministrators.value.length ? [] : [user.value?.name])
 ].filter(Boolean) as string[])))
 const assetConditions = ['正常', '全新', '良好', '维修中', '待验收']
-const purchaseMethods = ['采购', '租赁', '自购', '调拨入库']
+const purchaseMethods = [...ASSET_PURCHASE_METHOD_OPTIONS]
 const uniqueStrings = (values: unknown[]): string[] => Array.from(new Set(values
   .map((value) => String(value || '').trim())
   .filter(Boolean)))
