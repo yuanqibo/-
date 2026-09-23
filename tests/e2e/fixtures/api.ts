@@ -69,7 +69,7 @@ const organization = {
 }
 
 const storeValues = {
-  assetCategoryTree: [{ id: 'cat-it', code: '01', name: 'IT设备', enabled: true, unit: '台', usefulLife: '36', children: [] }],
+  assetCategoryTree: [{ id: 'cat-it', code: '01', name: 'IT设备', enabled: true, unit: '台', usefulLife: '36', children: [{ id: 'cat-laptop', code: '0101', name: '笔记本电脑', enabled: true, children: [] }, { id: 'cat-display', code: '0102', name: '显示器', enabled: true, children: [] }] }],
   assetLocationTree: [{ id: 'loc-hz', code: 'HZ', name: '杭州仓库', enabled: true, children: [] }],
   assetPortalAssetCodeRuleSettingsV1: { selectedFields: ['categoryCode'], serialLength: 5, customTexts: { customText: '' } },
   assetLabelPrintSettingsV2: { templateKey: 'standard', labelWidth: 40, labelHeight: 30, fields: ['name', 'id'], columns: 2, rows: 2, fontSize: 12, showLogo: false },

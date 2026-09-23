@@ -122,8 +122,15 @@ export type StocktakeOrganizationScope = {
   departmentNames?: string[]
 }
 
+export type StocktakeCategoryScope = {
+  name: string
+  categoryIds?: string[]
+  categoryNames?: string[]
+}
+
 export type StocktakeScope = {
   organizationScopes?: StocktakeOrganizationScope[]
+  categoryScopes?: StocktakeCategoryScope[]
   companies?: string[]
   departments?: string[]
   ownerCompanies?: string[]

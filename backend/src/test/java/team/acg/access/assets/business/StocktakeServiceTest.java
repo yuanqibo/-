@@ -217,6 +217,25 @@ class StocktakeServiceTest {
             .containsExactlyInAnyOrder("STK-ORG-PARENT", "STK-ORG-CHILD", "STK-ORG-OTHER");
     }
 
+    @Test
+    void includesEverySubcategoryWhenSelectingAParentCategory() {
+        insertCategoryAsset("STK-CATEGORY-CHILD", "cat-display", "显示器");
+
+        ObjectNode scope = mapper.createObjectNode();
+        ObjectNode parentCategory = scope.putArray("categoryScopes").addObject();
+        parentCategory.put("name", "IT设备");
+        parentCategory.putArray("categoryIds").add("cat-it").add("cat-laptop").add("cat-display");
+        parentCategory.putArray("categoryNames").add("IT设备").add("笔记本电脑").add("显示器");
+        ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
+            "IT设备盘点", "NORMAL", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, scope, mapper.createObjectNode()), manager);
+
+        assertThat(task.path("total").asInt()).isEqualTo(2);
+        assertThat(task.path("items")).extracting(item -> item.path("assetId").asText())
+            .containsExactlyInAnyOrder("STK-ENFORCED-1", "STK-CATEGORY-CHILD");
+        assertThat(task.path("scopeSummary").asText()).isEqualTo("资产分类：IT设备");
+    }
+
     private void insertOrganizationAsset(String id, String companyUnionId, String company, String departmentUnionId, String department) {
         ObjectNode asset = mapper.createObjectNode();
         asset.put("id", id);
@@ -227,6 +246,19 @@ class StocktakeServiceTest {
         asset.put("company", company);
         asset.put("departmentUnionId", departmentUnionId);
         asset.put("department", department);
+        asset.set("lifecycle", mapper.createArrayNode());
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            id, "空闲", asset.toString(), 1L, Timestamp.from(Instant.now()));
+    }
+
+    private void insertCategoryAsset(String id, String categoryId, String category) {
+        ObjectNode asset = mapper.createObjectNode();
+        asset.put("id", id);
+        asset.put("assetCode", id);
+        asset.put("name", id);
+        asset.put("status", "空闲");
+        asset.put("categoryId", categoryId);
+        asset.put("category", category);
         asset.set("lifecycle", mapper.createArrayNode());
         jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
             id, "空闲", asset.toString(), 1L, Timestamp.from(Instant.now()));
