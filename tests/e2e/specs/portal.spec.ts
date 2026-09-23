@@ -631,6 +631,40 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.locator('.asset-subnav').getByRole('button', { name: '资产盘点', exact: true })).toHaveCount(1)
   })
 
+  test('员工端显示分配给本人的普通盘点资产', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '员工端盘点卡片在桌面项目执行')
+    await page.addInitScript(() => localStorage.setItem('assetPortalTerminalMode', 'employee'))
+    await installApiMocks(page)
+    await page.route('**/api/business-data', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        values: {
+          requests: [],
+          stocktakes: [{
+            id: 'STK-LEGACY-OWNER', name: '本月资产盘点', type: 'NORMAL', progress: '盘点中',
+            manager: '测试管理员', managerSubject: 'E2E001', items: [{
+              assetId: 'AST-LEGACY-OWNER', assetCode: 'AST-LEGACY-OWNER', name: '历史领用笔记本',
+              owner: '测试管理员', ownerSubject: '', category: 'IT设备', location: '杭州仓库', result: 'PENDING'
+            }]
+          }],
+          consumables: [], repairs: [], contracts: []
+        },
+        versions: {}
+      })
+    }))
+
+    await page.goto('/assets/stocktake')
+
+    const employeePage = page.locator('.stocktake-employee-page')
+    await expect(employeePage).toBeVisible()
+    await expect(employeePage.locator('.stocktake-employee-header .eyebrow')).toHaveCount(0)
+    await expect(employeePage.getByRole('button', { name: '盘点中 1', exact: true })).toBeVisible()
+    await expect(employeePage).toContainText('本月资产盘点')
+    await expect(employeePage).toContainText('历史领用笔记本')
+    await expect(employeePage.getByRole('button', { name: '提交盘点结果', exact: true })).toHaveCount(0)
+  })
+
   test('管理端铃铛展示待审批消息并可定位到对应审批单', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '管理端侧栏提醒在桌面项目执行')
     const state = await openApp(page, '/')

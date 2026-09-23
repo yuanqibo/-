@@ -201,12 +201,21 @@ function employeeSubjectMatches(value: unknown): boolean {
   const subject = String(value || '').trim()
   return Boolean(subject) && [user.value?.directorySubject, user.value?.externalSubject].some((candidate) => String(candidate || '').trim() === subject)
 }
+function employeeNameMatches(value: unknown): boolean {
+  const name = String(value || '').trim()
+  return Boolean(name) && name !== '未分配' && name === String(user.value?.name || '').trim()
+}
+function currentUserManagesStocktake(task: BusinessRecord): boolean {
+  const managerSubject = String(task.managerSubject || '').trim()
+  return managerSubject ? employeeSubjectMatches(managerSubject) : employeeNameMatches(task.manager)
+}
 function employeeTaskItems(task: BusinessRecord): StocktakeItem[] {
   const items = task.items || []
   if (!isEmployeeTerminal.value || !can('asset:stocktake:update')) return items
   const settings = recordValue(task.settings)
   const allowUnassigned = Boolean(settings.allowUnassignedEmployee)
   return items.filter((item) => employeeSubjectMatches(item.ownerSubject)
+    || !String(item.ownerSubject || '').trim() && employeeNameMatches(item.owner)
     || Boolean(item.createdAsGain) && (employeeSubjectMatches(item.createdBySubject) || employeeSubjectMatches(item.createdByDirectorySubject))
     || !String(item.ownerSubject || '').trim() && allowUnassigned)
 }
@@ -217,7 +226,7 @@ function employeeTaskSubmitted(task: BusinessRecord): boolean {
 function employeeTaskIsOpen(task: BusinessRecord): boolean {
   return !employeeTaskSubmitted(task) && isEditable(stocktakeProgress(task))
 }
-const employeeTasks = computed(() => rows.value.filter((task) => task.type === 'EMPLOYEE' && employeeTaskItems(task).length > 0))
+const employeeTasks = computed(() => rows.value.filter((task) => employeeTaskItems(task).length > 0))
 const employeeOpenTasks = computed(() => employeeTasks.value.filter(employeeTaskIsOpen))
 const employeeSubmittedTasks = computed(() => employeeTasks.value.filter(employeeTaskSubmitted))
 const employeeVisibleTasks = computed(() => employeeTaskTab.value === 'PENDING' ? employeeOpenTasks.value : employeeSubmittedTasks.value)
@@ -225,7 +234,11 @@ function employeeTaskPendingItems(task: BusinessRecord): StocktakeItem[] {
   return employeeTaskItems(task).filter((item) => String(item.result || 'PENDING') === 'PENDING')
 }
 function employeeTaskCanSubmit(task: BusinessRecord): boolean {
-  return employeeTaskIsOpen(task) && employeeTaskItems(task).length > 0 && !employeeTaskPendingItems(task).length
+  return task.type === 'EMPLOYEE'
+    && !currentUserManagesStocktake(task)
+    && employeeTaskIsOpen(task)
+    && employeeTaskItems(task).length > 0
+    && !employeeTaskPendingItems(task).length
 }
 function employeeAssetValue(item: StocktakeItem, field: string): string {
   const value = stocktakeDetailAssetField(item, field)
@@ -1231,7 +1244,7 @@ onMounted(() => void load())
 <template>
   <section class="stocktake-view">
     <section v-if="isEmployeeWorkspace" class="stocktake-employee-page">
-      <header class="stocktake-employee-header"><div><span class="eyebrow">员工自助</span><h2>自助盘点</h2></div><span class="panel-subtitle">仅显示分配给您的待盘资产</span></header>
+      <header class="stocktake-employee-header"><div><h2>自助盘点</h2></div><span class="panel-subtitle">仅显示分配给您的待盘资产</span></header>
       <nav class="stocktake-employee-tabs" aria-label="自助盘点状态">
         <button type="button" :class="{ active: employeeTaskTab === 'PENDING' }" @click="employeeTaskTab = 'PENDING'">盘点中 <span>{{ employeeOpenTasks.length }}</span></button>
         <button type="button" :class="{ active: employeeTaskTab === 'SUBMITTED' }" @click="employeeTaskTab = 'SUBMITTED'">已提交 <span>{{ employeeSubmittedTasks.length }}</span></button>
