@@ -53,7 +53,7 @@ const browserQaApi = (): Plugin => {
         if (path === '/api/business-data') return json(response, { values: { requests: [], stocktakes: [] }, versions: {} })
         if (path === '/api/store') return json(response, { values: {
           assetCategoryTree: [{ id: 'cat-it', code: '01', name: 'IT设备', enabled: true, children: [{ id: 'cat-laptop', code: '0101', name: '笔记本电脑', enabled: true, children: [] }, { id: 'cat-display', code: '0102', name: '显示器', enabled: true, children: [] }] }],
-          assetLocationTree: [{ id: 'loc-hz', code: 'HZ', name: '杭州仓库', enabled: true, children: [] }],
+          assetLocationTree: [{ id: 'loc-campus', code: 'HZ', name: '杭州园区', enabled: true, children: [{ id: 'loc-hz', code: 'HZ-WH', name: '杭州仓库', enabled: true, children: [] }, { id: 'loc-rd', code: 'HZ-RD', name: '研发办公室', enabled: true, children: [] }] }],
           assetPortalSelfServiceSettingsV9: {
             receiveAsset: { enabled: true, approvalRequired: true, remarkRequired: false, remarkPrompt: '', categories: ['IT设备'] },
             borrowAsset: { enabled: true, approvalRequired: true, remarkRequired: false, remarkPrompt: '', categories: ['IT设备'] },

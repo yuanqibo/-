@@ -653,6 +653,7 @@ public class StocktakeService {
     private boolean matchesScope(JsonNode asset, JsonNode scope) {
         return matchesOrganizationScopes(asset, scope)
             && matchesCategoryScopes(asset, scope)
+            && matchesLocationScopes(asset, scope)
             && match(scope, "companies", asset.path("company").asText())
             && match(scope, "departments", asset.path("department").asText())
             && match(scope, "ownerCompanies", asset.path("ownerCompany").asText())
@@ -690,6 +691,16 @@ public class StocktakeService {
         for (JsonNode selection : selections) {
             if (matchesOrganizationAny(asset.path("categoryId").asText(), asset.path("category").asText(),
                 selection.path("categoryIds"), selection.path("categoryNames"))) return true;
+        }
+        return false;
+    }
+
+    private boolean matchesLocationScopes(JsonNode asset, JsonNode scope) {
+        JsonNode selections = scope.path("locationScopes");
+        if (!selections.isArray() || selections.isEmpty()) return true;
+        for (JsonNode selection : selections) {
+            if (matchesOrganizationAny(asset.path("locationId").asText(), asset.path("location").asText(),
+                selection.path("locationIds"), selection.path("locationNames"))) return true;
         }
         return false;
     }
@@ -753,6 +764,15 @@ public class StocktakeService {
                 if (!name.isEmpty()) names.add(name);
             }
             if (!names.isEmpty()) parts.add("资产分类：" + String.join("、", names));
+        }
+        JsonNode locationScopes = scope.path("locationScopes");
+        if (locationScopes.isArray() && !locationScopes.isEmpty()) {
+            List<String> names = new ArrayList<>();
+            for (JsonNode selection : locationScopes) {
+                String name = text(selection.path("name").asText());
+                if (!name.isEmpty()) names.add(name);
+            }
+            if (!names.isEmpty()) parts.add("所在位置：" + String.join("、", names));
         }
         Map<String, String> labels = Map.of("companies", "公司", "departments", "部门", "ownerCompanies", "所属公司",
             "categories", "分类", "locations", "位置", "administrators", "管理员", "users", "使用人", "purchaseMethods", "购置方式", "statuses", "状态");

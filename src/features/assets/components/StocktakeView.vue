@@ -7,7 +7,7 @@ import { useAssets } from '../composables/useAssets'
 import { fetchStocktakeManagers } from '../api/assets.api'
 import { getStocktakeOrganizationConsole } from '../../organization/api/organization-directory.api'
 import type { OrganizationNode } from '../../organization/types/organization-directory'
-import type { BusinessRecord, CatalogNode, DirectoryPerson, StocktakeCategoryScope, StocktakeItem, StocktakeOrganizationScope, StocktakeScope } from '../types/assets'
+import type { BusinessRecord, CatalogNode, DirectoryPerson, StocktakeCategoryScope, StocktakeItem, StocktakeLocationScope, StocktakeOrganizationScope, StocktakeScope } from '../types/assets'
 
 const {
   state, assets, business, store, load, createStocktake, withdrawStocktake, countStocktakeAsset,
@@ -139,7 +139,6 @@ const employeeProgressRows = computed(() => {
   return Array.from(grouped.values()).sort((left, right) => left.name.localeCompare(right.name, 'zh-CN'))
 })
 const ownerCompanies = computed(() => unique(assets.value.map(item => item.ownerCompany)))
-const locations = computed(() => unique(assets.value.map(item => item.location)))
 const users = computed(() => unique(assets.value.map(item => item.owner).filter(value => value && value !== '未分配')))
 const administrators = computed(() => unique(assets.value.map(item => item.custodian)))
 const statuses = computed(() => unique(assets.value.map(item => item.status)))
@@ -177,17 +176,18 @@ type StocktakeOrganizationTreeNode = {
   companyName: string
   children?: StocktakeOrganizationTreeNode[]
 }
-type StocktakeCategoryTreeNode = {
+type StocktakeCatalogTreeNode = {
   value: string
   label: string
-  categoryId: string
-  children?: StocktakeCategoryTreeNode[]
+  catalogId: string
+  children?: StocktakeCatalogTreeNode[]
 }
 const stocktakeOrganizationRoots = ref<OrganizationNode[]>([])
 const stocktakeOrganizationLoading = ref(false)
 const stocktakeOrganizationError = ref('')
 const organizationScopeSelection = ref<string[]>([])
 const categoryScopeSelection = ref<string[]>([])
+const locationScopeSelection = ref<string[]>([])
 let stocktakeOrganizationPending: Promise<void> | null = null
 const currentStocktakeAdministrator = computed<DirectoryPerson | null>(() => {
   const current = user.value
@@ -223,7 +223,7 @@ const correctionFieldKeys = ['location', 'condition', 'name', 'category', 'compa
 
 function emptyScope(): StocktakeScope {
   return {
-    organizationScopes: [], categoryScopes: [], companies: [], departments: [], ownerCompanies: [], categories: [], locations: [], administrators: [], users: [],
+    organizationScopes: [], categoryScopes: [], locationScopes: [], companies: [], departments: [], ownerCompanies: [], categories: [], locations: [], administrators: [], users: [],
     purchaseMethods: [], statuses: [], purchaseStart: '', purchaseEnd: ''
   }
 }
@@ -338,35 +338,36 @@ async function loadStocktakeOrganization(): Promise<void> {
   return stocktakeOrganizationPending
 }
 
-function stocktakeCategoryNodeId(node: CatalogNode): string {
+function stocktakeCatalogNodeId(node: CatalogNode): string {
   return String(node.id || node.code || node.name || '').trim()
 }
-function buildStocktakeCategoryTree(nodes: CatalogNode[]): StocktakeCategoryTreeNode[] {
+function buildStocktakeCatalogTree(nodes: CatalogNode[], prefix: 'category' | 'location'): StocktakeCatalogTreeNode[] {
   return nodes.flatMap((node) => {
-    const categoryId = stocktakeCategoryNodeId(node)
+    const catalogId = stocktakeCatalogNodeId(node)
     const name = String(node.name || '').trim()
-    if (!categoryId || !name) return []
-    const children = buildStocktakeCategoryTree(node.children || [])
-    return [{ value: `category:${categoryId}`, label: name, categoryId, ...(children.length ? { children } : {}) }]
+    if (!catalogId || !name) return []
+    const children = buildStocktakeCatalogTree(node.children || [], prefix)
+    return [{ value: `${prefix}:${catalogId}`, label: name, catalogId, ...(children.length ? { children } : {}) }]
   })
 }
-const stocktakeCategoryOptions = computed(() => buildStocktakeCategoryTree(store.value.assetCategoryTree || []))
-function findStocktakeCategoryNode(nodes: StocktakeCategoryTreeNode[], value: string): StocktakeCategoryTreeNode | null {
+const stocktakeCategoryOptions = computed(() => buildStocktakeCatalogTree(store.value.assetCategoryTree || [], 'category'))
+const stocktakeLocationOptions = computed(() => buildStocktakeCatalogTree(store.value.assetLocationTree || [], 'location'))
+function findStocktakeCatalogNode(nodes: StocktakeCatalogTreeNode[], value: string): StocktakeCatalogTreeNode | null {
   for (const node of nodes) {
     if (node.value === value) return node
-    const child = findStocktakeCategoryNode(node.children || [], value)
+    const child = findStocktakeCatalogNode(node.children || [], value)
     if (child) return child
   }
   return null
 }
-function collectStocktakeCategoryNodes(node: StocktakeCategoryTreeNode): StocktakeCategoryTreeNode[] {
-  return [node, ...(node.children || []).flatMap(collectStocktakeCategoryNodes)]
+function collectStocktakeCatalogNodes(node: StocktakeCatalogTreeNode): StocktakeCatalogTreeNode[] {
+  return [node, ...(node.children || []).flatMap(collectStocktakeCatalogNodes)]
 }
-function stocktakeCategoryScope(node: StocktakeCategoryTreeNode): StocktakeCategoryScope {
-  const categories = collectStocktakeCategoryNodes(node)
+function stocktakeCategoryScope(node: StocktakeCatalogTreeNode): StocktakeCategoryScope {
+  const categories = collectStocktakeCatalogNodes(node)
   return {
     name: node.label,
-    categoryIds: unique(categories.map((item) => item.categoryId)),
+    categoryIds: unique(categories.map((item) => item.catalogId)),
     categoryNames: unique(categories.map((item) => item.label))
   }
 }
@@ -374,8 +375,24 @@ function updateCategoryScope(): void {
   const selected = [...new Set(categoryScopeSelection.value.map((value) => String(value || '').trim()).filter(Boolean))]
   categoryScopeSelection.value = selected
   createForm.scope.categoryScopes = selected.flatMap((value) => {
-    const node = findStocktakeCategoryNode(stocktakeCategoryOptions.value, value)
+    const node = findStocktakeCatalogNode(stocktakeCategoryOptions.value, value)
     return node ? [stocktakeCategoryScope(node)] : []
+  })
+}
+function stocktakeLocationScope(node: StocktakeCatalogTreeNode): StocktakeLocationScope {
+  const locations = collectStocktakeCatalogNodes(node)
+  return {
+    name: node.label,
+    locationIds: unique(locations.map((item) => item.catalogId)),
+    locationNames: unique(locations.map((item) => item.label))
+  }
+}
+function updateLocationScope(): void {
+  const selected = [...new Set(locationScopeSelection.value.map((value) => String(value || '').trim()).filter(Boolean))]
+  locationScopeSelection.value = selected
+  createForm.scope.locationScopes = selected.flatMap((value) => {
+    const node = findStocktakeCatalogNode(stocktakeLocationOptions.value, value)
+    return node ? [stocktakeLocationScope(node)] : []
   })
 }
 
@@ -474,10 +491,20 @@ function categoryScopeMatchesAsset(asset: Record<string, unknown>, scope: Stockt
 function categoryScopesMatchAsset(asset: Record<string, unknown>, scopes: StocktakeCategoryScope[] | undefined): boolean {
   return !scopes?.length || scopes.some((scope) => categoryScopeMatchesAsset(asset, scope))
 }
+function locationScopeMatchesAsset(asset: Record<string, unknown>, scope: StocktakeLocationScope): boolean {
+  const locationIds = scope.locationIds || []
+  const assetLocationId = String(asset.locationId || '').trim()
+  if (assetLocationId && locationIds.length) return locationIds.includes(assetLocationId)
+  return (scope.locationNames || []).includes(String(asset.location || '').trim())
+}
+function locationScopesMatchAsset(asset: Record<string, unknown>, scopes: StocktakeLocationScope[] | undefined): boolean {
+  return !scopes?.length || scopes.some((scope) => locationScopeMatchesAsset(asset, scope))
+}
 function scopeMatchesAsset(asset: Record<string, unknown>, scope: StocktakeScope): boolean {
   const purchaseDate = String(asset.purchaseDate || '')
   return organizationScopesMatchAsset(asset, scope.organizationScopes)
     && categoryScopesMatchAsset(asset, scope.categoryScopes)
+    && locationScopesMatchAsset(asset, scope.locationScopes)
     && scopeContains(scope.companies, asset.company)
     && scopeContains(scope.departments, asset.department)
     && scopeContains(scope.ownerCompanies, asset.ownerCompany)
@@ -493,7 +520,7 @@ function scopeMatchesAsset(asset: Record<string, unknown>, scope: StocktakeScope
 const scopePreviewCount = computed(() => assets.value.filter(asset => scopeMatchesAsset(asset, createForm.scope)).length)
 const scopeFilterCount = computed(() => {
   const scope = createForm.scope
-  return [scope.organizationScopes, scope.categoryScopes, scope.companies, scope.departments, scope.ownerCompanies, scope.categories, scope.locations, scope.administrators,
+  return [scope.organizationScopes, scope.categoryScopes, scope.locationScopes, scope.companies, scope.departments, scope.ownerCompanies, scope.categories, scope.locations, scope.administrators,
     scope.users, scope.purchaseMethods, scope.statuses].filter(values => values?.length).length
     + Number(Boolean(scope.purchaseStart || scope.purchaseEnd))
 })
@@ -514,9 +541,11 @@ function scopeLabel(scope: unknown): string {
   if (scope && typeof scope === 'object') {
     const organizationScopes = (scope as StocktakeScope).organizationScopes || []
     const categoryScopes = (scope as StocktakeScope).categoryScopes || []
+    const locationScopes = (scope as StocktakeScope).locationScopes || []
     const labels = [
       organizationScopes.length && `使用公司/部门：${organizationScopes.map((item) => item.name || item.companyName).filter(Boolean).join('、')}`,
-      categoryScopes.length && `资产分类：${categoryScopes.map((item) => item.name).filter(Boolean).join('、')}`
+      categoryScopes.length && `资产分类：${categoryScopes.map((item) => item.name).filter(Boolean).join('、')}`,
+      locationScopes.length && `所在位置：${locationScopes.map((item) => item.name).filter(Boolean).join('、')}`
     ].filter(Boolean)
     return labels.length ? labels.join('；') : '条件交集'
   }
@@ -620,6 +649,7 @@ function openCreate(): void {
   const defaultAdministrator = currentStocktakeAdministrator.value
   organizationScopeSelection.value = []
   categoryScopeSelection.value = []
+  locationScopeSelection.value = []
   Object.assign(createForm, {
     name: '', type: 'NORMAL', manager: defaultAdministrator?.name || '', managerSubject: defaultAdministrator?.subject || '', reviewer: defaultAdministrator?.name || '', reviewerSubject: defaultAdministrator?.subject || '',
     plannedStart: new Date().toISOString().slice(0, 10), plannedEnd: '', scope: emptyScope(),
@@ -1014,7 +1044,7 @@ onMounted(() => void load())
     <el-dialog v-model="createOpen" class="stocktake-create-dialog" title="新增盘点单" width="min(960px, 96vw)" append-to-body>
       <template v-if="createStep === 1">
         <section class="stocktake-form-section"><h3>基础信息</h3><el-form label-position="top" class="form-grid business-form"><el-form-item label="盘点名称" required><el-input v-model="createForm.name" maxlength="128" placeholder="请输入盘点名称" /></el-form-item><el-form-item label="盘点类型"><el-radio-group v-model="createForm.type"><el-radio-button label="NORMAL">普通盘点</el-radio-button><el-radio-button label="EMPLOYEE">员工盘点</el-radio-button></el-radio-group></el-form-item><el-form-item label="盘点管理员" required><el-select v-model="createForm.managerSubject" clearable filterable :loading="stocktakeAdministratorsLoading" placeholder="请选择系统管理员" @change="selectManagerSubject" @clear="clearManager"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.subject"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="审核人" required><el-select v-model="createForm.reviewerSubject" clearable filterable :loading="stocktakeAdministratorsLoading" placeholder="请选择系统管理员" @change="selectReviewerSubject" @clear="clearReviewer"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.subject"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="计划开始"><el-date-picker v-model="createForm.plannedStart" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item><el-form-item label="计划结束"><el-date-picker v-model="createForm.plannedEnd" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-form></section>
-        <section class="stocktake-form-section"><div class="stocktake-section-heading"><h3>盘点范围</h3></div><el-form label-position="top" class="form-grid business-form"><el-form-item label="使用公司/部门" class="stocktake-organization-scope"><el-tree-select v-model="organizationScopeSelection" :data="stocktakeOrganizationOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" :loading="stocktakeOrganizationLoading" placement="bottom-start" placeholder="请选择使用公司或部门" style="width: 100%" @change="updateOrganizationScope" /><span v-if="stocktakeOrganizationError" class="stocktake-organization-error">{{ stocktakeOrganizationError }}</span></el-form-item><el-form-item label="所属/承租公司"><el-select v-model="createForm.scope.ownerCompanies" multiple filterable style="width: 100%"><el-option v-for="option in ownerCompanies" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产分类" class="stocktake-category-scope"><el-tree-select v-model="categoryScopeSelection" :data="stocktakeCategoryOptions" node-key="value" multiple show-checkbox check-on-click-node check-strictly filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="请选择资产分类" style="width: 100%" @change="updateCategoryScope" /></el-form-item><el-form-item label="所在位置"><el-select v-model="createForm.scope.locations" multiple filterable style="width: 100%"><el-option v-for="option in locations" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="管理员"><el-select v-model="createForm.scope.administrators" multiple filterable style="width: 100%"><el-option v-for="option in administrators" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="使用人"><el-select v-model="createForm.scope.users" multiple filterable style="width: 100%"><el-option v-for="option in users" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置方式"><el-select v-model="createForm.scope.purchaseMethods" multiple style="width: 100%"><el-option v-for="option in purchaseMethods" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产状态"><el-select v-model="createForm.scope.statuses" multiple style="width: 100%"><el-option v-for="option in statuses" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置日期"><div class="date-range"><el-date-picker v-model="createForm.scope.purchaseStart" value-format="YYYY-MM-DD" /><span>至</span><el-date-picker v-model="createForm.scope.purchaseEnd" value-format="YYYY-MM-DD" /></div></el-form-item></el-form><div class="stocktake-scope-preview"><span>已设置 {{ scopeFilterCount }} 个范围条件</span><strong>预计纳入 {{ scopePreviewCount }} 项当前可见资产</strong></div></section>
+        <section class="stocktake-form-section"><div class="stocktake-section-heading"><h3>盘点范围</h3></div><el-form label-position="top" class="form-grid business-form"><el-form-item label="使用公司/部门" class="stocktake-organization-scope"><el-tree-select v-model="organizationScopeSelection" :data="stocktakeOrganizationOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" :loading="stocktakeOrganizationLoading" placement="bottom-start" placeholder="请选择使用公司或部门" style="width: 100%" @change="updateOrganizationScope" /><span v-if="stocktakeOrganizationError" class="stocktake-organization-error">{{ stocktakeOrganizationError }}</span></el-form-item><el-form-item label="所属/承租公司"><el-select v-model="createForm.scope.ownerCompanies" multiple filterable style="width: 100%"><el-option v-for="option in ownerCompanies" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产分类" class="stocktake-category-scope"><el-tree-select v-model="categoryScopeSelection" :data="stocktakeCategoryOptions" node-key="value" multiple show-checkbox check-on-click-node check-strictly filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="请选择资产分类" style="width: 100%" @change="updateCategoryScope" /></el-form-item><el-form-item label="所在位置" class="stocktake-location-scope"><el-tree-select v-model="locationScopeSelection" :data="stocktakeLocationOptions" node-key="value" multiple show-checkbox check-on-click-node check-strictly filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="请选择所在位置" style="width: 100%" @change="updateLocationScope" /></el-form-item><el-form-item label="管理员"><el-select v-model="createForm.scope.administrators" multiple filterable style="width: 100%"><el-option v-for="option in administrators" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="使用人"><el-select v-model="createForm.scope.users" multiple filterable style="width: 100%"><el-option v-for="option in users" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置方式"><el-select v-model="createForm.scope.purchaseMethods" multiple style="width: 100%"><el-option v-for="option in purchaseMethods" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产状态"><el-select v-model="createForm.scope.statuses" multiple style="width: 100%"><el-option v-for="option in statuses" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置日期"><div class="date-range"><el-date-picker v-model="createForm.scope.purchaseStart" value-format="YYYY-MM-DD" /><span>至</span><el-date-picker v-model="createForm.scope.purchaseEnd" value-format="YYYY-MM-DD" /></div></el-form-item></el-form><div class="stocktake-scope-preview"><span>已设置 {{ scopeFilterCount }} 个范围条件</span><strong>预计纳入 {{ scopePreviewCount }} 项当前可见资产</strong></div></section>
         <section class="stocktake-settings-grid"><div><h3>管理员端设置</h3><el-checkbox v-model="createForm.adminScanOnly">盘点管理员仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.adminPhotoOnly">盘点管理员仅允许拍照上传图片</el-checkbox></div><div><h3>图片设置</h3><el-checkbox v-model="createForm.hideHistoricalImages">不展示历史图片</el-checkbox><el-checkbox v-model="createForm.overwriteAssetImage">本次盘点上传图片覆盖原资产图片</el-checkbox></div><div v-if="createForm.type === 'EMPLOYEE'" class="stocktake-settings-wide"><h3>员工端设置</h3><el-checkbox v-model="createForm.employeeScanOnly">盘点仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.employeePhotoOnly">资产图片仅允许拍照上传图片</el-checkbox><el-checkbox v-model="createForm.allowEmployeeAdd">允许员工添加资产</el-checkbox><el-checkbox v-model="createForm.allowUnassignedEmployee">允许盘点范围内无领用资产员工参与盘点</el-checkbox><el-checkbox v-model="createForm.remindEmployee">发送盘点站内提醒</el-checkbox></div></section>
       </template>
       <section v-else class="stocktake-field-policy-step"><div class="stocktake-section-heading"><div><h3>员工盘点信息设置</h3><span>为员工端字段设置必填和修改权限</span></div><span v-if="createForm.type === 'NORMAL'" class="panel-subtitle">普通盘点无需配置，仍可直接创建。</span></div><table><thead><tr><th>盘点字段</th><th>必填</th><th>允许修改</th></tr></thead><tbody><tr v-for="[field, label] in employeeFieldDefinitions" :key="field"><td>{{ label }}</td><td><el-checkbox v-model="createForm.employeeFields[field].required" :disabled="createForm.type === 'NORMAL'" aria-label="设为必填" /></td><td><el-checkbox v-model="createForm.employeeFields[field].editable" :disabled="createForm.type === 'NORMAL'" aria-label="允许修改" /></td></tr></tbody></table></section>
