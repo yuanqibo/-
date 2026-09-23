@@ -2160,10 +2160,29 @@ test.describe('登录后门户质量回归', () => {
     await expect(detailDrawer.getByRole('button', { name: '审核', exact: true })).toBeVisible()
     await expect(detailDrawer.getByRole('button', { name: '异常情况', exact: true })).toBeVisible()
     await expect(detailDrawer.getByPlaceholder('模糊查询')).toBeVisible()
+    const detailLayout = await detailDrawer.evaluate((element) => {
+      const search = element.querySelector<HTMLElement>('.stocktake-detail-search')
+      return {
+        drawerWidth: Math.round(element.getBoundingClientRect().width),
+        searchWidth: Math.round(search?.getBoundingClientRect().width || 0),
+        usesAssetListShell: Boolean(element.querySelector('.stocktake-detail-table-shell.asset-table-shell')),
+        usesAssetListTable: Boolean(element.querySelector('table.asset-list-table.stocktake-detail-list-table'))
+      }
+    })
+    expect(detailLayout).toEqual({
+      drawerWidth: 1120,
+      searchWidth: 238,
+      usesAssetListShell: true,
+      usesAssetListTable: true
+    })
 
     const pendingFilter = detailDrawer.getByRole('button', { name: '未盘 0', exact: true })
     await pendingFilter.click()
     await expect(pendingFilter).toHaveClass(/active/)
+    await detailDrawer.getByRole('button', { name: '高级搜索', exact: true }).click()
+    const advancedDrawer = page.locator('.stocktake-detail-advanced-drawer:visible')
+    await expect(advancedDrawer.getByText('高级搜索', { exact: true })).toBeVisible()
+    await expect(advancedDrawer.getByText('资产编码', { exact: true })).toBeVisible()
   })
 
   test('盘点列表、列表操作与资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {

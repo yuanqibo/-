@@ -22,6 +22,7 @@ const createStep = ref<1 | 2>(1)
 const countOpen = ref(false)
 const submitting = ref(false)
 const advancedOpen = ref(false)
+const detailAdvancedOpen = ref(false)
 const advancedTab = ref<'search' | 'columns'>('search')
 const resultFilter = ref('ALL')
 const reviewFilter = ref('ALL')
@@ -37,6 +38,7 @@ const selectedTaskIds = ref<string[]>([])
 type StocktakeColumnKey = 'order' | 'status' | 'name' | 'type' | 'manager' | 'reviewer' | 'plannedAt' | 'creator' | 'createdAt' | 'actions'
 type StocktakeColumn = { key: StocktakeColumnKey; label: string; width: number; required?: boolean; defaultVisible?: boolean }
 type StocktakeAdvancedSearch = { order: string; progress: string; name: string; type: string; createdRange: [string, string] | null }
+type StocktakeDetailAdvancedSearch = { assetCode: string; assetName: string; owner: string; location: string; result: string; review: string; countedRange: [string, string] | null }
 
 const stocktakeColumns: StocktakeColumn[] = [
   { key: 'order', label: '盘点单号', width: 190 },
@@ -87,6 +89,9 @@ const resetStocktakeColumns = (): void => {
 const defaultStocktakeAdvancedSearch = (): StocktakeAdvancedSearch => ({ order: '', progress: '', name: '', type: '', createdRange: null })
 const stocktakeAdvanced = reactive<StocktakeAdvancedSearch>(defaultStocktakeAdvancedSearch())
 const stocktakeAdvancedDraft = reactive<StocktakeAdvancedSearch>(defaultStocktakeAdvancedSearch())
+const defaultStocktakeDetailAdvancedSearch = (): StocktakeDetailAdvancedSearch => ({ assetCode: '', assetName: '', owner: '', location: '', result: '', review: '', countedRange: null })
+const detailAdvanced = reactive<StocktakeDetailAdvancedSearch>(defaultStocktakeDetailAdvancedSearch())
+const detailAdvancedDraft = reactive<StocktakeDetailAdvancedSearch>(defaultStocktakeDetailAdvancedSearch())
 
 const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const can = (code: string): boolean => permissions.value.has(code)
@@ -139,6 +144,17 @@ const detailResultCount = (filter: string): number => (detail.value?.items || []
   .filter((item) => detailResultMatches(item, filter)).length
 const detailReviewCount = (filter: string): number => (detail.value?.items || [])
   .filter((item) => detailReviewMatches(item, filter)).length
+function detailAdvancedMatches(item: StocktakeItem): boolean {
+  const countedAt = String(item.countedAt || '').slice(0, 10)
+  return stocktakeTextMatches(item.assetCode || item.assetId, detailAdvanced.assetCode)
+    && stocktakeTextMatches(item.name, detailAdvanced.assetName)
+    && stocktakeTextMatches(item.owner, detailAdvanced.owner)
+    && stocktakeTextMatches(item.location, detailAdvanced.location)
+    && (!detailAdvanced.result || String(item.result || 'PENDING') === detailAdvanced.result)
+    && (!detailAdvanced.review || String(item.reviewStatus || 'PENDING') === detailAdvanced.review)
+    && (!detailAdvanced.countedRange?.[0] || countedAt >= detailAdvanced.countedRange[0])
+    && (!detailAdvanced.countedRange?.[1] || countedAt <= detailAdvanced.countedRange[1])
+}
 const detailItems = computed(() => (detail.value?.items || []).filter(item => {
   const resultMatches = detailResultMatches(item, resultFilter.value)
   const reviewMatches = detailReviewMatches(item, reviewFilter.value)
@@ -146,7 +162,7 @@ const detailItems = computed(() => (detail.value?.items || []).filter(item => {
   const keyword = detailKeyword.value.trim().toLocaleLowerCase()
   const keywordMatches = !keyword || [item.name, item.assetCode, item.assetId, item.owner, item.location]
     .some((value) => String(value || '').toLocaleLowerCase().includes(keyword))
-  return resultMatches && reviewMatches && employeeMatches && keywordMatches
+  return resultMatches && reviewMatches && employeeMatches && keywordMatches && detailAdvancedMatches(item)
 }))
 const exceptionItems = computed(() => (detail.value?.items || []).filter(item => item.result === 'SUSPECT'))
 const settlementItems = computed(() => (detail.value?.items || []).filter(item => ['GAIN', 'LOSS'].includes(String(item.result))))
@@ -501,6 +517,23 @@ function resetStocktakeAdvanced(): void {
   selectedTaskIds.value = []
   advancedOpen.value = false
 }
+function openDetailAdvancedSearch(): void {
+  Object.assign(detailAdvancedDraft, detailAdvanced, {
+    countedRange: detailAdvanced.countedRange ? [...detailAdvanced.countedRange] as [string, string] : null
+  })
+  detailAdvancedOpen.value = true
+}
+function applyDetailAdvancedSearch(): void {
+  Object.assign(detailAdvanced, detailAdvancedDraft, {
+    countedRange: detailAdvancedDraft.countedRange ? [...detailAdvancedDraft.countedRange] as [string, string] : null
+  })
+  detailAdvancedOpen.value = false
+}
+function resetDetailAdvancedSearch(): void {
+  Object.assign(detailAdvanced, defaultStocktakeDetailAdvancedSearch())
+  Object.assign(detailAdvancedDraft, defaultStocktakeDetailAdvancedSearch())
+  detailAdvancedOpen.value = false
+}
 function toggleAllVisibleTasks(checked: boolean): void {
   const visible = filteredRows.value.map((item) => item.id)
   const selected = new Set(selectedTaskIds.value)
@@ -617,6 +650,8 @@ function openDetail(item: BusinessRecord, tab: 'items' | 'employees' | 'exceptio
   resultFilter.value = 'ALL'
   reviewFilter.value = 'ALL'
   detailKeyword.value = ''
+  Object.assign(detailAdvanced, defaultStocktakeDetailAdvancedSearch())
+  Object.assign(detailAdvancedDraft, defaultStocktakeDetailAdvancedSearch())
   detailTab.value = tab
   detailId.value = item.id
 }
@@ -1040,7 +1075,23 @@ onMounted(() => void load())
       </form>
     </el-drawer>
 
-    <el-drawer :model-value="Boolean(detail)" :class="{ 'stocktake-detail-drawer': !isEmployeeWorkspace }" :size="isEmployeeWorkspace ? 'min(1080px, 96vw)' : 'calc(100vw - 40px)'" :show-close="isEmployeeWorkspace" append-to-body @close="detailId = ''">
+    <el-drawer v-model="detailAdvancedOpen" class="asset-advanced-search-drawer stocktake-detail-advanced-drawer" size="min(520px, 94vw)" :show-close="false" append-to-body>
+      <template #header="{ close, titleId, titleClass }"><div class="asset-advanced-drawer-title"><h2 :id="titleId" :class="titleClass">高级搜索</h2></div><button class="asset-advanced-drawer-close" type="button" aria-label="关闭" @click="close">×</button></template>
+      <form class="advanced-search-form" @submit.prevent="applyDetailAdvancedSearch">
+        <div class="advanced-filter-section stocktake-detail-advanced-fields">
+          <label class="advanced-filter-field"><span>资产编码</span><input v-model="detailAdvancedDraft.assetCode" placeholder="请输入"></label>
+          <label class="advanced-filter-field"><span>资产名称</span><input v-model="detailAdvancedDraft.assetName" placeholder="请输入"></label>
+          <label class="advanced-filter-field"><span>使用人</span><input v-model="detailAdvancedDraft.owner" placeholder="请输入"></label>
+          <label class="advanced-filter-field"><span>所在位置</span><input v-model="detailAdvancedDraft.location" placeholder="请输入"></label>
+          <label class="advanced-filter-field"><span>盘点结果</span><el-select v-model="detailAdvancedDraft.result" class="advanced-filter-default-select" clearable placeholder="全部"><el-option label="未盘" value="PENDING" /><el-option label="正常" value="FOUND" /><el-option label="存疑" value="SUSPECT" /><el-option label="盘亏" value="LOSS" /><el-option label="盘盈" value="GAIN" /></el-select></label>
+          <label class="advanced-filter-field"><span>审核状态</span><el-select v-model="detailAdvancedDraft.review" class="advanced-filter-default-select" clearable placeholder="全部"><el-option label="未审核" value="PENDING" /><el-option label="已审核" value="APPROVED" /><el-option label="已驳回" value="REJECTED" /></el-select></label>
+          <label class="advanced-filter-field"><span>盘点时间</span><el-date-picker v-model="detailAdvancedDraft.countedRange" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始日期" end-placeholder="结束日期" range-separator="→" style="width: 100%" /></label>
+        </div>
+        <div class="advanced-search-actions"><button class="btn primary" type="submit">查询</button><button class="btn" type="button" @click="resetDetailAdvancedSearch">重置</button></div>
+      </form>
+    </el-drawer>
+
+    <el-drawer :model-value="Boolean(detail)" :class="{ 'stocktake-detail-drawer': !isEmployeeWorkspace }" size="min(1120px, 96vw)" append-to-body @close="detailId = ''">
       <template #header>
         <div v-if="isEmployeeWorkspace"><span class="eyebrow">员工自助盘点</span><h2>{{ detail?.name }}</h2><div class="panel-subtitle">{{ detail?.scopeSummary || scopeLabel(detail?.scope) }} · {{ detail?.manager || detail?.owner }}</div></div>
         <div v-else class="stocktake-detail-drawer-title"><button class="stocktake-back-list" type="button" @click="detailId = ''">返回列表</button><h2>{{ detail?.name || '盘点单' }}</h2></div>
@@ -1091,8 +1142,10 @@ onMounted(() => void load())
             <button v-if="can('asset:stocktake:update') && detail.progress === '待盈亏处理'" class="btn danger" type="button" @click="settle">进入盈亏处理</button>
           </div>
         </div>
-        <div v-if="detailTab === 'items' || isEmployeeWorkspace" class="table-wrap stocktake-items">
-          <table>
+        <div v-if="detailTab === 'items' || isEmployeeWorkspace" :class="isEmployeeWorkspace ? 'table-wrap stocktake-items' : 'asset-table-shell stocktake-detail-table-shell'">
+          <div v-if="!isEmployeeWorkspace" class="asset-table-actions"><button class="link" type="button" @click="openDetailAdvancedSearch">高级搜索</button></div>
+          <div :class="isEmployeeWorkspace ? '' : 'asset-table-scroll'">
+          <table :class="{ 'asset-list-table': !isEmployeeWorkspace, 'stocktake-detail-list-table': !isEmployeeWorkspace }">
             <thead><tr><th>资产</th><th>归属</th><th>当前位置</th><th>盘点结果</th><th>审核</th><th>盘点时间</th><th>操作</th></tr></thead>
             <tbody>
               <tr v-for="item in detailItems" :key="item.assetId">
@@ -1116,6 +1169,7 @@ onMounted(() => void load())
               <tr v-if="!detailItems.length" class="empty-row"><td colspan="7">当前筛选条件下没有资产。</td></tr>
             </tbody>
           </table>
+          </div>
         </div>
         <div v-if="detailTab === 'employees' && !isEmployeeWorkspace" class="table-wrap stocktake-items">
           <table><thead><tr><th>使用人</th><th>部门</th><th>已盘 / 应盘</th><th>未盘</th><th>存疑</th><th>盘盈 / 盘亏</th><th>提交时间</th><th>操作</th></tr></thead><tbody>

@@ -9700,23 +9700,17 @@ button.self-service-category-chip.more:hover {
 }
 
 .el-drawer.stocktake-detail-drawer {
-  top: 20px;
-  right: 20px;
-  height: calc(100% - 40px);
-  max-width: calc(100vw - 40px);
-  border-radius: 14px;
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+  width: min(1120px, 96vw);
 }
 
 .stocktake-detail-drawer .el-drawer__header {
-  min-height: 58px;
   margin: 0;
-  padding: 20px 24px 0;
+  padding: 22px 28px 14px;
 }
 
 .stocktake-detail-drawer .el-drawer__body {
   min-height: 0;
-  padding: 16px 18px 18px;
+  padding: 0 20px 20px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -9848,11 +9842,14 @@ button.self-service-category-chip.more:hover {
 .stocktake-more-button:focus-visible { color: #078bd8; background: #f0f8fc; }
 
 .stocktake-detail-search {
-  width: min(280px, 100%);
+  width: 238px !important;
+  min-width: 0;
+  max-width: 238px;
+  flex: 0 0 238px;
   margin-left: auto;
 }
 
-.stocktake-detail-scan { width: 180px; }
+.stocktake-detail-scan { width: 180px; flex: 0 0 180px; }
 
 .stocktake-detail-search .el-input__wrapper,
 .stocktake-detail-scan .el-input__wrapper {
@@ -9860,16 +9857,32 @@ button.self-service-category-chip.more:hover {
   border-radius: 6px;
 }
 
-.stocktake-detail-drawer .stocktake-items {
+.stocktake-detail-table-shell {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: none;
 }
 
-.stocktake-detail-drawer .stocktake-items th,
-.stocktake-detail-drawer .stocktake-items td {
-  min-height: 48px;
-  padding: 10px 14px;
+.stocktake-detail-list-table { min-width: 980px; }
+
+.stocktake-detail-list-table th,
+.stocktake-detail-list-table td { height: 42px; }
+
+.stocktake-detail-list-table td {
+  vertical-align: middle;
+  white-space: normal;
+}
+
+.stocktake-detail-list-table .panel-subtitle {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stocktake-detail-list-table .btn {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
 }
 
 .stocktake-items {
