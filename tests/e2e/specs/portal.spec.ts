@@ -2243,6 +2243,9 @@ test.describe('登录后门户质量回归', () => {
       await expect(page.getByRole('option', { name: purchaseMethod, exact: true })).toBeVisible()
     }
     await purchaseMethodScope.getByRole('combobox').press('Escape')
+    const purchaseDateScope = stocktakeDialog.locator('.stocktake-purchase-date-range')
+    await expect(purchaseDateScope.locator('input[placeholder="开始日期"]')).toHaveCount(1)
+    await expect(purchaseDateScope.locator('input[placeholder="结束日期"]')).toHaveCount(1)
     const administratorScope = stocktakeDialog.locator('.stocktake-administrator-scope')
     await administratorScope.getByRole('combobox').click()
     await expect(page.getByRole('option', { name: /^测试管理员/ })).toBeVisible()
