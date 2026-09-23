@@ -2186,6 +2186,9 @@ test.describe('登录后门户质量回归', () => {
     await expect(stocktakeDialog.locator('.business-form')).toHaveCSS('grid-template-columns', /.+ .+/)
     await expect(stocktakeDialog.locator('.business-form .el-form-item').first()).toHaveCSS('grid-template-columns', /^106px /)
     await expect(stocktakeDialog.locator('.el-input__wrapper').first()).toBeVisible()
+    const plannedDateScope = stocktakeDialog.locator('.stocktake-planned-date-range')
+    await expect(plannedDateScope.locator('input[placeholder="开始日期"]')).toHaveCount(1)
+    await expect(plannedDateScope.locator('input[placeholder="结束日期"]')).toHaveCount(1)
     const stocktakeDialogLayout = await stocktakeDialog.evaluate((dialog) => {
       const body = dialog.querySelector<HTMLElement>('.el-dialog__body')
       const title = dialog.querySelector<HTMLElement>('.el-dialog__title')
