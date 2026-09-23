@@ -68,17 +68,20 @@ describe('employee self-service access', () => {
 
     const menu = ensureEmployeeSelfServiceMenu([settings, home])
 
-    expect(menu.map((item) => item.id)).toEqual(['home', 'stocktake', 'requests', 'signatures', 'settings'])
+    expect(menu.map((item) => item.id)).toEqual(['home', 'requests', 'signatures', 'stocktake', 'settings'])
     expect(menu.filter((item) => item.id === 'home')).toHaveLength(1)
   })
 
-  it('normalizes stale ECP menu orders so approval remains above signatures', () => {
+  it('normalizes stale ECP menu orders and employee menu titles', () => {
     const stale = EMPLOYEE_SELF_SERVICE_MENU_ITEMS.map((item) => ({
       ...item,
-      order: item.id === 'signatures' ? 35 : item.id === 'requests' ? 40 : item.order
+      title: item.id === 'stocktake' ? '资产盘点' : item.id === 'requests' ? '审批' : item.title,
+      order: item.id === 'signatures' ? 15 : item.id === 'requests' ? 40 : item.id === 'stocktake' ? 10 : item.order
     }))
 
     expect(ensureEmployeeSelfServiceMenu(stale).map((item) => item.id))
-      .toEqual(['home', 'stocktake', 'requests', 'signatures'])
+      .toEqual(['home', 'requests', 'signatures', 'stocktake'])
+    expect(ensureEmployeeSelfServiceMenu(stale).find((item) => item.id === 'requests')?.title).toBe('申请')
+    expect(ensureEmployeeSelfServiceMenu(stale).find((item) => item.id === 'stocktake')?.title).toBe('盘点')
   })
 })

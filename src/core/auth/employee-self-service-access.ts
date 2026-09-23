@@ -30,20 +30,12 @@ export const EMPLOYEE_SELF_SERVICE_MENU_ITEMS: readonly PortalMenuItem[] = [
     order: 10
   },
   {
-    id: 'stocktake',
-    parentId: '',
-    title: '盘点',
-    path: '/assets/stocktake',
-    pageKey: 'asset.portal.stocktake',
-    order: 30
-  },
-  {
     id: 'requests',
     parentId: '',
-    title: '审批',
+    title: '申请',
     path: '/requests',
     pageKey: 'asset.portal.requests',
-    order: 35
+    order: 20
   },
   {
     id: 'signatures',
@@ -51,6 +43,14 @@ export const EMPLOYEE_SELF_SERVICE_MENU_ITEMS: readonly PortalMenuItem[] = [
     title: '签字',
     path: '/signatures',
     pageKey: 'asset.portal.signatures',
+    order: 30
+  },
+  {
+    id: 'stocktake',
+    parentId: '',
+    title: '盘点',
+    path: '/assets/stocktake',
+    pageKey: 'asset.portal.stocktake',
     order: 40
   }
 ] as const
@@ -66,7 +66,11 @@ export const ensureEmployeeSelfServiceMenu = (current: PortalMenuItem[]): Portal
   const currentIds = new Set(current.map((item) => item.id))
   return [
     ...current.map((item) => employeeMenuOrder.has(item.id)
-      ? { ...item, order: employeeMenuOrder.get(item.id)! }
+      ? {
+          ...item,
+          title: item.id === 'stocktake' ? '盘点' : item.id === 'requests' ? '申请' : item.title,
+          order: employeeMenuOrder.get(item.id)!
+        }
       : item),
     ...EMPLOYEE_SELF_SERVICE_MENU_ITEMS
       .filter((item) => !currentIds.has(item.id))
