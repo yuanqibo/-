@@ -2171,7 +2171,7 @@ test.describe('登录后门户质量回归', () => {
     })
     expect(detailLayout).toEqual({
       drawerWidth: 1120,
-      searchWidth: 238,
+      searchWidth: 220,
       usesAssetListShell: true,
       usesAssetListTable: true
     })

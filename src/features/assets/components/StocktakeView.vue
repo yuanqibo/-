@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, MoreFilled, Search, Setting } from '@element-plus/icons-vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
+import { useTerminalMode } from '../../../core/auth/terminal-mode'
 import { useAssets } from '../composables/useAssets'
 import { fetchStocktakeManagers } from '../api/assets.api'
 import { getStocktakeOrganizationConsole } from '../../organization/api/organization-directory.api'
@@ -16,6 +17,7 @@ const {
   submitEmployeeStocktake, completeStocktake, settleStocktake
 } = useAssets()
 const { user } = usePortalSession()
+const { isEmployeeTerminal } = useTerminalMode()
 const detailId = ref('')
 const createOpen = ref(false)
 const createStep = ref<1 | 2>(1)
@@ -35,6 +37,7 @@ const gainMode = ref(false)
 const scanCode = ref('')
 const selectedReviewIds = ref<string[]>([])
 const selectedTaskIds = ref<string[]>([])
+const employeeTaskTab = ref<'PENDING' | 'SUBMITTED'>('PENDING')
 
 type StocktakeColumnKey = 'order' | 'status' | 'name' | 'type' | 'manager' | 'reviewer' | 'plannedAt' | 'creator' | 'createdAt' | 'actions'
 type StocktakeColumn = { key: StocktakeColumnKey; label: string; width: number; required?: boolean; defaultVisible?: boolean }
@@ -176,7 +179,7 @@ const detailAdvancedDraft = reactive<StocktakeDetailAdvancedSearch>(defaultStock
 const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const can = (code: string): boolean => permissions.value.has(code)
 const rows = computed(() => business.value.stocktakes || [])
-const isEmployeeWorkspace = computed(() => !can('asset:stocktake:update'))
+const isEmployeeWorkspace = computed(() => isEmployeeTerminal.value || !can('asset:stocktake:update'))
 const stocktakeProgresses = computed(() => Array.from(new Set([
   '未开始', '盘点中', '待审核', '待盈亏处理', '已完成', '已归档', '已撤回',
   ...rows.value.map((item) => stocktakeProgress(item))
@@ -194,6 +197,48 @@ const filteredRows = computed(() => rows.value.filter((item) => {
 const allVisibleTasksSelected = computed(() => filteredRows.value.length > 0
   && filteredRows.value.every((item) => selectedTaskIds.value.includes(item.id)))
 const detail = computed<BusinessRecord | null>(() => rows.value.find(item => item.id === detailId.value) || null)
+function employeeSubjectMatches(value: unknown): boolean {
+  const subject = String(value || '').trim()
+  return Boolean(subject) && [user.value?.directorySubject, user.value?.externalSubject].some((candidate) => String(candidate || '').trim() === subject)
+}
+function employeeTaskItems(task: BusinessRecord): StocktakeItem[] {
+  const items = task.items || []
+  if (!isEmployeeTerminal.value || !can('asset:stocktake:update')) return items
+  const settings = recordValue(task.settings)
+  const allowUnassigned = Boolean(settings.allowUnassignedEmployee)
+  return items.filter((item) => employeeSubjectMatches(item.ownerSubject)
+    || Boolean(item.createdAsGain) && (employeeSubjectMatches(item.createdBySubject) || employeeSubjectMatches(item.createdByDirectorySubject))
+    || !String(item.ownerSubject || '').trim() && allowUnassigned)
+}
+function employeeTaskSubmitted(task: BusinessRecord): boolean {
+  if (Object.keys(recordValue(task.employeeSubmission)).length > 0) return true
+  return Object.entries(recordValue(task.employeeSubmissions)).some(([subject, value]) => employeeSubjectMatches(subject) && Object.keys(recordValue(value)).length > 0)
+}
+function employeeTaskIsOpen(task: BusinessRecord): boolean {
+  return !employeeTaskSubmitted(task) && isEditable(stocktakeProgress(task))
+}
+const employeeTasks = computed(() => rows.value.filter((task) => task.type === 'EMPLOYEE' && employeeTaskItems(task).length > 0))
+const employeeOpenTasks = computed(() => employeeTasks.value.filter(employeeTaskIsOpen))
+const employeeSubmittedTasks = computed(() => employeeTasks.value.filter(employeeTaskSubmitted))
+const employeeVisibleTasks = computed(() => employeeTaskTab.value === 'PENDING' ? employeeOpenTasks.value : employeeSubmittedTasks.value)
+function employeeTaskPendingItems(task: BusinessRecord): StocktakeItem[] {
+  return employeeTaskItems(task).filter((item) => String(item.result || 'PENDING') === 'PENDING')
+}
+function employeeTaskCanSubmit(task: BusinessRecord): boolean {
+  return employeeTaskIsOpen(task) && employeeTaskItems(task).length > 0 && !employeeTaskPendingItems(task).length
+}
+function employeeAssetValue(item: StocktakeItem, field: string): string {
+  const value = stocktakeDetailAssetField(item, field)
+  return value === undefined || value === null || value === '' ? '-' : String(value)
+}
+function employeeAssetImage(task: BusinessRecord, item: StocktakeItem): string {
+  if (Boolean(recordValue(task.settings).hideHistoricalImages)) return ''
+  const value = stocktakeDetailAssetField(item, 'image')
+  return typeof value === 'string' ? value : ''
+}
+function employeeAssetBrandModel(item: StocktakeItem): string {
+  return [employeeAssetValue(item, 'brand'), employeeAssetValue(item, 'model')].filter((value) => value !== '-').join(' / ') || '-'
+}
 const detailResultFilters = [
   { value: 'ALL', label: '全部' },
   { value: 'PENDING', label: '未盘' },
@@ -828,6 +873,14 @@ function openDetail(item: BusinessRecord, tab: 'items' | 'employees' | 'exceptio
   detailTab.value = tab
   detailId.value = item.id
 }
+function openEmployeeCount(task: BusinessRecord, item: StocktakeItem): void {
+  detailId.value = task.id
+  openCount(item)
+}
+async function submitEmployeeTask(task: BusinessRecord): Promise<void> {
+  detailId.value = task.id
+  await submitEmployeeResult()
+}
 function showEmployeeAssets(subject: string): void {
   employeeFilter.value = subject
   resultFilter.value = 'ALL'
@@ -873,9 +926,9 @@ function selectReviewerSubject(subject: unknown): void {
 function clearManager(): void { createForm.manager = ''; createForm.managerSubject = '' }
 function clearReviewer(): void { createForm.reviewer = ''; createForm.reviewerSubject = '' }
 function taskSetting(key: string): boolean { return Boolean(detail.value?.settings?.[key]) }
-function requiresScan(): boolean { return taskSetting(can('asset:stocktake:update') ? 'adminScanOnly' : 'employeeScanOnly') }
-function requiresPhoto(): boolean { return taskSetting(can('asset:stocktake:update') ? 'adminPhotoOnly' : 'employeePhotoOnly') }
-function isEmployeeCount(): boolean { return detail.value?.type === 'EMPLOYEE' && !can('asset:stocktake:update') }
+function requiresScan(): boolean { return taskSetting(isEmployeeWorkspace.value ? 'employeeScanOnly' : 'adminScanOnly') }
+function requiresPhoto(): boolean { return taskSetting(isEmployeeWorkspace.value ? 'employeePhotoOnly' : 'adminPhotoOnly') }
+function isEmployeeCount(): boolean { return detail.value?.type === 'EMPLOYEE' && isEmployeeWorkspace.value }
 function employeeFieldPolicy(field: EmployeeFieldKey): EmployeeFieldPolicy {
   if (!isEmployeeCount() || isGainForm.value) return { required: false, editable: true }
   const settings = detail.value?.settings?.employeeFields
@@ -1178,14 +1231,31 @@ onMounted(() => void load())
 <template>
   <section class="stocktake-view">
     <section v-if="isEmployeeWorkspace" class="stocktake-employee-page">
-      <header class="stocktake-employee-header"><div><span class="eyebrow">员工自助 / 资产盘点</span><h2>我的盘点任务</h2></div><span class="panel-subtitle">请逐项确认名下资产信息</span></header>
-      <div v-loading="state.loading" class="stocktake-task-cards">
-        <article v-for="item in filteredRows" :key="item.id" class="stocktake-task-card">
-          <div class="stocktake-task-card-head"><div><strong>{{ item.name || '未命名盘点任务' }}</strong><span>{{ item.plannedStart || item.date || '未设计划日期' }}<template v-if="item.plannedEnd"> 至 {{ item.plannedEnd }}</template></span></div><span class="tag" :class="item.progress === '已归档' ? 'success' : item.progress === '待审核' ? 'warning' : 'blue'">{{ labelProgress(item.progress) }}</span></div>
-          <div class="stocktake-task-card-stats"><span>应盘 <b>{{ item.total || 0 }}</b></span><span>已盘 <b>{{ item.checked || 0 }}</b></span><span>异常 <b>{{ item.exceptions || 0 }}</b></span></div>
-          <footer><span>{{ item.scopeSummary || scopeLabel(item.scope) }}</span><button class="btn primary" type="button" @click="openDetail(item)">进入盘点</button></footer>
-        </article>
-        <div v-if="!filteredRows.length" class="stocktake-empty">当前没有需要处理的盘点任务。</div>
+      <header class="stocktake-employee-header"><div><span class="eyebrow">员工自助</span><h2>自助盘点</h2></div><span class="panel-subtitle">仅显示分配给您的待盘资产</span></header>
+      <nav class="stocktake-employee-tabs" aria-label="自助盘点状态">
+        <button type="button" :class="{ active: employeeTaskTab === 'PENDING' }" @click="employeeTaskTab = 'PENDING'">盘点中 <span>{{ employeeOpenTasks.length }}</span></button>
+        <button type="button" :class="{ active: employeeTaskTab === 'SUBMITTED' }" @click="employeeTaskTab = 'SUBMITTED'">已提交 <span>{{ employeeSubmittedTasks.length }}</span></button>
+      </nav>
+      <div v-loading="state.loading" class="stocktake-employee-task-list">
+        <section v-for="task in employeeVisibleTasks" :key="task.id" class="stocktake-employee-task">
+          <header class="stocktake-employee-task-header">
+            <div><h3>{{ task.name || '未命名盘点任务' }}</h3><p>创建时间：{{ formatStocktakeDateTime(stocktakeCreatedAt(task)) }}<template v-if="task.plannedStart || task.date"> · 计划盘点：{{ stocktakePlanAt(task) }}</template></p></div>
+            <div class="stocktake-employee-task-actions"><span v-if="employeeTaskTab === 'PENDING'">待盘 {{ employeeTaskPendingItems(task).length }} / {{ employeeTaskItems(task).length }}</span><span v-else>提交时间：{{ formatStocktakeDateTime(recordValue(task.employeeSubmission).submittedAt) }}</span><button v-if="employeeTaskCanSubmit(task)" class="btn primary" type="button" @click="submitEmployeeTask(task)">提交盘点结果</button><span v-else-if="employeeTaskTab === 'SUBMITTED'" class="tag success">已提交</span></div>
+          </header>
+          <div v-if="employeeTaskTab === 'PENDING' && employeeTaskPendingItems(task).length" class="stocktake-employee-asset-grid">
+            <article v-for="item in employeeTaskPendingItems(task)" :key="item.assetId" class="stocktake-employee-asset-card">
+              <div class="stocktake-employee-asset-main">
+                <img v-if="employeeAssetImage(task, item)" class="stocktake-employee-asset-image" :src="employeeAssetImage(task, item)" :alt="employeeAssetValue(item, 'name')">
+                <div v-else class="stocktake-employee-asset-placeholder">资产</div>
+                <div class="stocktake-employee-asset-info"><div class="stocktake-employee-asset-title"><h4>{{ employeeAssetValue(item, 'name') }}</h4><span class="tag warning">待盘点</span></div><dl><div><dt>资产编码</dt><dd class="mono">{{ employeeAssetValue(item, 'assetCode') }}</dd></div><div><dt>品牌/型号</dt><dd>{{ employeeAssetBrandModel(item) }}</dd></div><div><dt>资产分类</dt><dd>{{ employeeAssetValue(item, 'category') }}</dd></div><div><dt>所在位置</dt><dd>{{ employeeAssetValue(item, 'location') }}</dd></div></dl></div>
+              </div>
+              <footer><button v-if="can('asset:stocktake:count') && isEditable(task.progress)" class="btn primary" type="button" @click="openEmployeeCount(task, item)">盘点</button></footer>
+            </article>
+          </div>
+          <div v-else-if="employeeTaskTab === 'PENDING'" class="stocktake-employee-task-complete">您已完成该任务下的全部资产盘点，请提交盘点结果。</div>
+          <div v-else class="stocktake-employee-submitted-summary">已提交 {{ employeeTaskItems(task).length }} 项资产，等待管理员审核。</div>
+        </section>
+        <div v-if="!employeeVisibleTasks.length" class="stocktake-empty">{{ employeeTaskTab === 'PENDING' ? '当前没有需要盘点的资产。' : '暂无已提交的盘点记录。' }}</div>
       </div>
     </section>
 
@@ -1297,7 +1367,7 @@ onMounted(() => void load())
       </form>
     </el-drawer>
 
-    <el-drawer :model-value="Boolean(detail)" :class="{ 'stocktake-detail-drawer': !isEmployeeWorkspace }" size="min(1120px, 96vw)" append-to-body @close="detailId = ''">
+    <el-drawer v-if="!isEmployeeWorkspace" :model-value="Boolean(detail)" class="stocktake-detail-drawer" size="min(1120px, 96vw)" append-to-body @close="detailId = ''">
       <template #header>
         <div v-if="isEmployeeWorkspace"><span class="eyebrow">员工自助盘点</span><h2>{{ detail?.name }}</h2><div class="panel-subtitle">{{ detail?.scopeSummary || scopeLabel(detail?.scope) }} · {{ detail?.manager || detail?.owner }}</div></div>
         <div v-else class="stocktake-detail-drawer-title"><button class="stocktake-back-list" type="button" @click="detailId = ''">返回列表</button><h2>{{ detail?.name || '盘点单' }}</h2></div>
