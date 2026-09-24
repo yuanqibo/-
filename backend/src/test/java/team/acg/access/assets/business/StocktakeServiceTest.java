@@ -1,5 +1,6 @@
 package team.acg.access.assets.business;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
@@ -169,6 +170,26 @@ class StocktakeServiceTest {
 
         var submitted = stocktakes.submitEmployee(taskId, employee);
         assertThat(submitted.item().path("employeeSubmissions").path(employee.subject()).path("submittedAt").asText()).isNotBlank();
+    }
+
+    @Test
+    void employeeCanSeeLegacyAssignedNormalStocktakeAfterItIsArchived() {
+        ObjectNode task = mapper.createObjectNode();
+        task.put("id", "STK-LEGACY-ARCHIVED");
+        task.put("type", "NORMAL");
+        task.put("progress", "已归档");
+        task.putObject("settings");
+        task.putArray("items").addObject()
+            .put("assetId", "ASSET-LEGACY-1")
+            .put("owner", employee.name())
+            .put("ownerSubject", "")
+            .put("result", "FOUND");
+
+        JsonNode visible = stocktakes.visibleForEmployee(mapper.createArrayNode().add(task), employee);
+
+        assertThat(visible.size()).isEqualTo(1);
+        assertThat(visible.path(0).path("id").asText()).isEqualTo("STK-LEGACY-ARCHIVED");
+        assertThat(visible.path(0).path("items").size()).isEqualTo(1);
     }
 
     @Test

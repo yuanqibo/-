@@ -223,7 +223,12 @@ function employeeTaskItems(task: BusinessRecord): StocktakeItem[] {
 }
 function employeeTaskSubmitted(task: BusinessRecord): boolean {
   if (Object.keys(recordValue(task.employeeSubmission)).length > 0) return true
-  return Object.entries(recordValue(task.employeeSubmissions)).some(([subject, value]) => employeeSubjectMatches(subject) && Object.keys(recordValue(value)).length > 0)
+  if (Object.entries(recordValue(task.employeeSubmissions)).some(([subject, value]) => employeeSubjectMatches(subject) && Object.keys(recordValue(value)).length > 0)) return true
+  return ['已完成', '已归档'].includes(stocktakeProgress(task))
+}
+function employeeTaskSubmittedAt(task: BusinessRecord): string {
+  const submission = recordValue(task.employeeSubmission)
+  return String(submission.submittedAt || task.settledAt || task.completedAt || task.updatedAt || '')
 }
 function employeeTaskIsOpen(task: BusinessRecord): boolean {
   return !employeeTaskSubmitted(task) && isEditable(stocktakeProgress(task))
@@ -1301,7 +1306,7 @@ onMounted(() => void load())
           <header class="stocktake-employee-task-header">
             <div class="stocktake-employee-task-heading"><h3>{{ task.name || '未命名盘点任务' }}</h3><p>创建时间：{{ formatStocktakeDateTime(stocktakeCreatedAt(task)) }}</p></div>
             <div class="stocktake-employee-task-summary">{{ employeeTaskAssetSummary(task) }}</div>
-            <div class="stocktake-employee-task-actions"><span v-if="employeeTaskTab === 'PENDING'">待盘 {{ employeeTaskPendingItems(task).length }} / {{ employeeTaskItems(task).length }}</span><span v-else>提交时间：{{ formatStocktakeDateTime(recordValue(task.employeeSubmission).submittedAt) }}</span><button v-if="employeeTaskCanSubmit(task)" class="btn primary" type="button" @click="submitEmployeeTask(task)">提交盘点结果</button><span v-else-if="employeeTaskTab === 'SUBMITTED'" class="tag success">已提交</span><button class="stocktake-employee-expand" type="button" :aria-expanded="isEmployeeTaskExpanded(task.id)" @click="toggleEmployeeTask(task.id)"><span>{{ isEmployeeTaskExpanded(task.id) ? '收起详情' : '展开详情' }}</span><el-icon><ArrowDown /></el-icon></button></div>
+            <div class="stocktake-employee-task-actions"><span v-if="employeeTaskTab === 'PENDING'">待盘 {{ employeeTaskPendingItems(task).length }} / {{ employeeTaskItems(task).length }}</span><span v-else>提交时间：{{ formatStocktakeDateTime(employeeTaskSubmittedAt(task)) }}</span><button v-if="employeeTaskCanSubmit(task)" class="btn primary" type="button" @click="submitEmployeeTask(task)">提交盘点结果</button><span v-else-if="employeeTaskTab === 'SUBMITTED'" class="tag success">已提交</span><button class="stocktake-employee-expand" type="button" :aria-expanded="isEmployeeTaskExpanded(task.id)" @click="toggleEmployeeTask(task.id)"><span>{{ isEmployeeTaskExpanded(task.id) ? '收起详情' : '展开详情' }}</span><el-icon><ArrowDown /></el-icon></button></div>
           </header>
           <div v-if="isEmployeeTaskExpanded(task.id) && employeeTaskItems(task).length" class="stocktake-employee-asset-grid">
             <article v-for="item in employeeTaskItems(task)" :key="item.assetId" class="stocktake-employee-asset-card">

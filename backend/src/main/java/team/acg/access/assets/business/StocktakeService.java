@@ -116,7 +116,7 @@ public class StocktakeService {
         if (document == null || !document.isArray() || actor == null) return mapper.createArrayNode();
         ArrayNode visible = mapper.createArrayNode();
         for (JsonNode value : document) {
-            if (!value.isObject() || !"EMPLOYEE".equals(value.path("type").asText())) continue;
+            if (!value.isObject()) continue;
             ObjectNode task = (ObjectNode) value.deepCopy();
             ArrayNode filtered = mapper.createArrayNode();
             boolean allowUnassigned = task.path("settings").path("allowUnassignedEmployee").asBoolean(false);
@@ -125,10 +125,11 @@ public class StocktakeService {
                     String subject = row.path("ownerSubject").asText();
                     boolean ownedByEmployee = !subject.isBlank()
                         && (subject.equals(actor.subject()) || subject.equals(actor.directorySubject()));
+                    boolean legacyOwnerMatch = subject.isBlank() && employeeNameMatches(row.path("owner"), actor);
                     boolean addedByEmployee = row.path("createdAsGain").asBoolean(false)
                         && (row.path("createdBySubject").asText().equals(actor.subject())
                             || row.path("createdByDirectorySubject").asText().equals(actor.directorySubject()));
-                    if (ownedByEmployee || addedByEmployee || (subject.isBlank() && allowUnassigned)) filtered.add(row);
+                    if (ownedByEmployee || legacyOwnerMatch || addedByEmployee || (subject.isBlank() && allowUnassigned)) filtered.add(row);
                 }
             }
             // An employee who has no assigned snapshot may still need this task
@@ -557,11 +558,18 @@ public class StocktakeService {
             String ownerSubject = row.path("ownerSubject").asText();
             boolean owned = !ownerSubject.isBlank()
                 && (ownerSubject.equals(actor.subject()) || ownerSubject.equals(actor.directorySubject()));
+            boolean legacyOwnerMatch = ownerSubject.isBlank() && employeeNameMatches(row.path("owner"), actor);
             boolean created = row.path("createdAsGain").asBoolean(false)
                 && (row.path("createdBySubject").asText().equals(actor.subject())
                     || row.path("createdByDirectorySubject").asText().equals(actor.directorySubject()));
-            return owned || created || (allowUnassigned && ownerSubject.isBlank());
+            return owned || legacyOwnerMatch || created || (allowUnassigned && ownerSubject.isBlank());
         }).toList();
+    }
+
+    private boolean employeeNameMatches(JsonNode owner, RequestIdentityService.Identity actor) {
+        String value = text(owner == null ? "" : owner.asText());
+        if (value.isBlank() || "未分配".equals(value)) return false;
+        return value.equals(text(actor.name())) || value.equals(text(actor.account()));
     }
 
     private String employeeSubmissionKey(RequestIdentityService.Identity actor) {

@@ -84,9 +84,19 @@ const primaryMenus = computed(() => (isEmployeeTerminal.value ? employeePrimaryM
 const systemMenus = computed(() => menuItems.value
   .filter((item) => item.parentId === 'settings')
   .sort((left, right) => left.order - right.order))
-const assetMenus = computed(() => menuItems.value
-  .filter((item) => item.parentId === 'assets')
-  .sort((left, right) => left.order - right.order))
+const assetMenus = computed(() => {
+  const items = menuItems.value
+    .filter((item) => item.parentId === 'assets')
+    .sort((left, right) => left.order - right.order)
+  const stocktakeIndex = items.findIndex((item) => item.id === 'stocktake')
+  const settingsIndex = items.findIndex((item) => item.id === 'assetSettings')
+  if (stocktakeIndex > settingsIndex && settingsIndex >= 0) {
+    const [stocktake] = items.splice(stocktakeIndex, 1)
+    items.splice(settingsIndex, 0, stocktake)
+  }
+  return items
+})
+const assetMenuTitle = (item: PortalMenuItem): string => item.id === 'stocktake' ? '资产盘点' : item.title
 const assetRootMenu = computed(() => menuItems.value.find((item) => item.id === 'assets') || null)
 
 const assetChildren = (parentId: string): PortalMenuItem[] => menuItems.value
@@ -481,7 +491,7 @@ onUnmounted(() => {
                   <div v-if="assetChildren(item.id).length" class="asset-subnav-group" :class="{ open: openAssetGroups.has(item.id) }">
                     <button class="asset-subnav-item asset-subnav-parent" :class="{ active: route.path === item.path || hasActiveAssetChild(item) }"
                       type="button" :aria-expanded="openAssetGroups.has(item.id)" @pointerenter="preloadMenuRoute(item)" @focus="preloadMenuRoute(item)" @click="toggleAssetGroup(item.id)">
-                      <span class="asset-subnav-dot" aria-hidden="true"></span><span class="asset-subnav-label">{{ item.title }}</span>
+                      <span class="asset-subnav-dot" aria-hidden="true"></span><span class="asset-subnav-label">{{ assetMenuTitle(item) }}</span>
                       <span class="asset-subnav-caret" aria-hidden="true"></span>
                     </button>
                     <div class="asset-subnav-children" :aria-hidden="!openAssetGroups.has(item.id)" :inert="!openAssetGroups.has(item.id)">
@@ -492,7 +502,7 @@ onUnmounted(() => {
                     </div>
                   </div>
                   <button v-else class="asset-subnav-item" :class="{ active: route.path === item.path }" type="button" @pointerenter="preloadMenuRoute(item)" @focus="preloadMenuRoute(item)" @click="navigate(item)">
-                    <span class="asset-subnav-dot" aria-hidden="true"></span><span class="asset-subnav-label">{{ item.title }}</span>
+                    <span class="asset-subnav-dot" aria-hidden="true"></span><span class="asset-subnav-label">{{ assetMenuTitle(item) }}</span>
                   </button>
                 </template>
               </div>

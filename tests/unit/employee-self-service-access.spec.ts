@@ -82,6 +82,6 @@ describe('employee self-service access', () => {
     expect(ensureEmployeeSelfServiceMenu(stale).map((item) => item.id))
       .toEqual(['home', 'requests', 'signatures', 'stocktake'])
     expect(ensureEmployeeSelfServiceMenu(stale).find((item) => item.id === 'requests')?.title).toBe('申请')
-    expect(ensureEmployeeSelfServiceMenu(stale).find((item) => item.id === 'stocktake')?.title).toBe('盘点')
+    expect(ensureEmployeeSelfServiceMenu(stale).find((item) => item.id === 'stocktake')?.title).toBe('资产盘点')
   })
 })
