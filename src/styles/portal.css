@@ -9603,6 +9603,14 @@ button.self-service-category-chip.more:hover {
   text-align: center;
 }
 
+.stocktake-detail-list-table .stocktake-select-cell .el-checkbox {
+  margin-right: 0;
+}
+
+.stocktake-detail-list-table .stocktake-select-cell .el-checkbox__label {
+  display: none;
+}
+
 .stocktake-order-link,
 .stocktake-name-link {
   max-width: 100%;
