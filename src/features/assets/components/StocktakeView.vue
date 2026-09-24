@@ -1546,7 +1546,7 @@ onMounted(() => void load())
       <template #footer><el-button @click="createOpen = false">取消</el-button><el-button v-if="createStep === 2" @click="createStep = 1">上一步</el-button><el-button v-if="createStep === 1" type="primary" @click="nextCreateStep">下一步</el-button><el-button v-else type="primary" :loading="submitting" @click="submitCreate">创建盘点单</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="countOpen" :class="{ 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm }" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="isEmployeeCount() && !isGainForm ? 'min(1200px, calc(100vw - 48px))' : 'min(620px, 94vw)'" append-to-body>
+    <el-dialog v-model="countOpen" :class="{ 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm }" :modal-class="isEmployeeCount() && !isGainForm ? 'stocktake-employee-count-overlay' : undefined" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="isEmployeeCount() && !isGainForm ? 'min(980px, calc(100vw - 32px))' : 'min(620px, 94vw)'" append-to-body>
       <template v-if="isEmployeeCount() && !isGainForm">
         <div class="stocktake-employee-count-form">
           <div class="stocktake-employee-ownership" role="radiogroup" aria-label="资产确认"><span>资产确认：</span><el-radio-group v-model="employeeOwnership"><el-radio value="MINE">在我名下</el-radio><el-radio value="NOT_MINE">不在我名下</el-radio></el-radio-group></div>
