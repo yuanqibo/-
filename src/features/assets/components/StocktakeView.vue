@@ -148,7 +148,7 @@ const parseStocktakeDetailColumns = (): StocktakeDetailColumnKey[] => {
 }
 const visibleStocktakeDetailColumns = ref<StocktakeDetailColumnKey[]>(parseStocktakeDetailColumns())
 const displayedStocktakeDetailColumns = computed(() => stocktakeDetailColumns.filter((item) => item.key !== 'actions' && visibleStocktakeDetailColumns.value.includes(item.key)))
-const stocktakeDetailTableMinWidth = computed(() => 156 + displayedStocktakeDetailColumns.value.reduce((total, item) => total + item.width, 0))
+const stocktakeDetailTableMinWidth = computed(() => 194 + displayedStocktakeDetailColumns.value.reduce((total, item) => total + item.width, 0))
 const stocktakeDetailColumnsAllSelected = computed(() => visibleStocktakeDetailColumns.value.length === stocktakeDetailColumnKeys.length)
 const persistStocktakeDetailColumns = (): void => localStorage.setItem('assetStocktakeDetailColumnSettingsV1', JSON.stringify(visibleStocktakeDetailColumns.value))
 const setStocktakeDetailColumn = (key: StocktakeDetailColumnKey, checked: boolean): void => {
@@ -424,6 +424,21 @@ const detailItems = computed(() => (detail.value?.items || []).filter(item => {
     .some((value) => String(value || '').toLocaleLowerCase().includes(keyword))
   return resultMatches && reviewMatches && employeeMatches && keywordMatches && detailAdvancedMatches(item)
 }))
+function isReviewableStocktakeItem(item: StocktakeItem): boolean {
+  return Boolean(detail.value && can('asset:stocktake:update') && isEditable(detail.value.progress))
+    && item.result !== 'PENDING'
+    && item.reviewStatus !== 'APPROVED'
+    && Boolean(item.result !== 'SUSPECT' || item.exceptionResolved)
+}
+const reviewableDetailItems = computed(() => detailItems.value.filter(isReviewableStocktakeItem))
+const allReviewableSelected = computed(() => reviewableDetailItems.value.length > 0
+  && reviewableDetailItems.value.every(item => selectedReviewIds.value.includes(item.assetId)))
+function toggleAllReviewable(checked: boolean): void {
+  const reviewableIds = new Set(reviewableDetailItems.value.map(item => item.assetId))
+  selectedReviewIds.value = checked
+    ? Array.from(new Set([...selectedReviewIds.value, ...reviewableIds]))
+    : selectedReviewIds.value.filter(id => !reviewableIds.has(id))
+}
 const exceptionItems = computed(() => (detail.value?.items || []).filter(item => item.result === 'SUSPECT'))
 const settlementItems = computed(() => (detail.value?.items || []).filter(item => ['GAIN', 'LOSS'].includes(String(item.result))))
 const employeeProgressRows = computed(() => {
@@ -1468,9 +1483,10 @@ onMounted(() => void load())
           <div v-if="!isEmployeeWorkspace" class="asset-table-actions"><button class="link" type="button" @click="openDetailAdvanced('search')">高级搜索</button><el-tooltip content="列表设置" placement="top"><button class="list-settings-button" type="button" aria-label="列表设置" @click="openDetailAdvanced('columns')"><el-icon><Setting /></el-icon></button></el-tooltip></div>
           <div :class="isEmployeeWorkspace ? '' : 'asset-table-scroll'">
           <table v-if="isEmployeeWorkspace" class="stocktake-detail-list-table">
-            <thead><tr><th>资产</th><th>归属</th><th>当前位置</th><th>盘点结果</th><th>审核</th><th>盘点时间</th><th>操作</th></tr></thead>
+            <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选可审核资产" :checked="allReviewableSelected" :disabled="!reviewableDetailItems.length" @change="toggleAllReviewable(($event.target as HTMLInputElement).checked)"></th><th>资产</th><th>归属</th><th>当前位置</th><th>盘点结果</th><th>审核</th><th>盘点时间</th><th>操作</th></tr></thead>
             <tbody>
               <tr v-for="item in detailItems" :key="item.assetId">
+                <td class="stocktake-select-cell"><el-checkbox v-if="isReviewableStocktakeItem(item)" v-model="selectedReviewIds" :label="item.assetId" aria-label="选择批量审核资产" /></td>
                 <td><strong>{{ item.name }}</strong><div class="panel-subtitle mono">{{ item.assetCode || item.assetId }} · {{ item.category }}</div></td>
                 <td>{{ item.owner || '未分配' }}<div class="panel-subtitle">{{ item.department || item.company || '-' }}</div></td>
                 <td>{{ item.location || '-' }}</td>
@@ -1478,7 +1494,6 @@ onMounted(() => void load())
                 <td><span class="tag" :class="item.reviewStatus === 'APPROVED' ? 'success' : item.reviewStatus === 'REJECTED' ? 'danger' : 'warning'">{{ reviewLabel(item.reviewStatus) }}</span></td>
                 <td>{{ item.countedAt ? String(item.countedAt).replace('T', ' ').slice(0, 16) : '-' }}</td>
                 <td>
-                  <el-checkbox v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" v-model="selectedReviewIds" :label="item.assetId" aria-label="选择批量审核资产" />
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" @click="openCount(item)">{{ item.result === 'PENDING' || item.reviewStatus === 'REJECTED' ? '盘点' : '重盘' }}</button>
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result !== 'LOSS'" class="btn" type="button" @click="openCountAs(item, 'LOSS')">标记盘亏</button>
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result === 'LOSS'" class="btn" type="button" @click="cancelLoss(item)">取消盘亏</button>
@@ -1488,21 +1503,21 @@ onMounted(() => void load())
                   <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" class="btn" type="button" @click="review(item, 'REJECTED')">驳回</button>
                 </td>
               </tr>
-              <tr v-if="!detailItems.length" class="empty-row"><td colspan="7">当前筛选条件下没有资产。</td></tr>
+              <tr v-if="!detailItems.length" class="empty-row"><td colspan="8">当前筛选条件下没有资产。</td></tr>
             </tbody>
           </table>
           <table v-else v-resizable-columns="'assets:stocktake:detail-v1'" class="asset-list-table stocktake-detail-list-table" :style="{ minWidth: `${stocktakeDetailTableMinWidth}px` }">
-            <colgroup><col v-for="column in displayedStocktakeDetailColumns" :key="column.key" :style="{ width: `${column.width}px` }"><col style="width: 156px"></colgroup>
-            <thead><tr><th v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key">{{ column.label }}</th><th style="width: 156px">操作</th></tr></thead>
+            <colgroup><col style="width: 38px"><col v-for="column in displayedStocktakeDetailColumns" :key="column.key" :style="{ width: `${column.width}px` }"><col style="width: 156px"></colgroup>
+            <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选可审核资产" :checked="allReviewableSelected" :disabled="!reviewableDetailItems.length" @change="toggleAllReviewable(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key">{{ column.label }}</th><th style="width: 156px">操作</th></tr></thead>
             <tbody>
               <tr v-for="item in detailItems" :key="item.assetId">
+                <td class="stocktake-select-cell"><el-checkbox v-if="isReviewableStocktakeItem(item)" v-model="selectedReviewIds" :label="item.assetId" aria-label="选择批量审核资产" /></td>
                 <td v-for="column in displayedStocktakeDetailColumns" :key="column.key">
                   <span v-if="column.key === 'result'" class="tag" :class="resultClass(item.result)">{{ stocktakeDetailCell(item, column.key) }}</span>
                   <span v-else-if="column.key === 'reviewStatus'" class="tag" :class="item.reviewStatus === 'APPROVED' ? 'success' : item.reviewStatus === 'REJECTED' ? 'danger' : 'warning'">{{ stocktakeDetailCell(item, column.key) }}</span>
                   <span v-else>{{ stocktakeDetailCell(item, column.key) }}</span>
                 </td>
                 <td>
-                  <el-checkbox v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" v-model="selectedReviewIds" :label="item.assetId" aria-label="选择批量审核资产" />
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" @click="openCount(item)">{{ item.result === 'PENDING' || item.reviewStatus === 'REJECTED' ? '盘点' : '重盘' }}</button>
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result !== 'LOSS'" class="btn" type="button" @click="openCountAs(item, 'LOSS')">标记盘亏</button>
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result === 'LOSS'" class="btn" type="button" @click="cancelLoss(item)">取消盘亏</button>
@@ -1511,7 +1526,7 @@ onMounted(() => void load())
                   <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" class="btn" type="button" @click="review(item, 'REJECTED')">驳回</button>
                 </td>
               </tr>
-              <tr v-if="!detailItems.length" class="empty-row"><td :colspan="displayedStocktakeDetailColumns.length + 1">当前筛选条件下没有资产。</td></tr>
+              <tr v-if="!detailItems.length" class="empty-row"><td :colspan="displayedStocktakeDetailColumns.length + 2">当前筛选条件下没有资产。</td></tr>
             </tbody>
           </table>
           </div>

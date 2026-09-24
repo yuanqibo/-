@@ -449,6 +449,11 @@ public class AssetService {
         return selected.values().stream().map(JsonNode.class::cast).toList();
     }
 
+    /** The legacy AMS integration owns asset writes while the local catalog is read-only. */
+    public boolean isLegacyAssetCatalogReadOnly() {
+        return legacySyncEnabled && legacySyncReadOnly;
+    }
+
     /** Marks assets as disposed when an approved stocktake confirms a loss. */
     @Transactional
     public void markDisposedForStocktake(Collection<String> assetIds, String stocktakeName, Actor actor) {

@@ -236,10 +236,11 @@ public class StocktakeService {
         if (!"APPROVED".equals(decision)) return mutation;
         ObjectNode row = findRow(mutation.item(), command.assetId());
         if (Set.of("FOUND", "SUSPECT").contains(row.path("result").asText())) {
-            applyAssetCorrection(mutation.item(), row, actor);
+            boolean applied = applyAssetCorrection(mutation.item(), row, actor);
             return mutate(id, task -> {
                 ObjectNode approved = findRow(task, command.assetId());
-                approved.put("assetAppliedAt", Instant.now().toString());
+                if (applied) approved.put("assetAppliedAt", Instant.now().toString());
+                else approved.put("assetCorrectionDeferred", true);
                 return task;
             });
         }
@@ -284,14 +285,18 @@ public class StocktakeService {
         });
         if (!"APPROVED".equals(decision)) return mutation;
 
+        Set<String> appliedAssetIds = new LinkedHashSet<>();
         for (String assetId : selected) {
             ObjectNode row = findRow(mutation.item(), assetId);
-            if (Set.of("FOUND", "SUSPECT").contains(row.path("result").asText())) applyAssetCorrection(mutation.item(), row, actor);
+            if (Set.of("FOUND", "SUSPECT").contains(row.path("result").asText())
+                && applyAssetCorrection(mutation.item(), row, actor)) appliedAssetIds.add(assetId);
         }
         return mutate(id, task -> {
             for (String assetId : selected) {
                 ObjectNode row = findRow(task, assetId);
-                if (Set.of("FOUND", "SUSPECT").contains(row.path("result").asText())) row.put("assetAppliedAt", Instant.now().toString());
+                if (!Set.of("FOUND", "SUSPECT").contains(row.path("result").asText())) continue;
+                if (appliedAssetIds.contains(assetId)) row.put("assetAppliedAt", Instant.now().toString());
+                else row.put("assetCorrectionDeferred", true);
             }
             return task;
         });
@@ -431,8 +436,8 @@ public class StocktakeService {
                 String result = row.path("result").asText();
                 String assetId = row.path("assetId").asText();
                 if (Set.of("FOUND", "SUSPECT").contains(result) && !row.hasNonNull("assetAppliedAt")) {
-                    applyAssetCorrection(task, row, actor);
-                    row.put("assetAppliedAt", Instant.now().toString());
+                    if (applyAssetCorrection(task, row, actor)) row.put("assetAppliedAt", Instant.now().toString());
+                    else row.put("assetCorrectionDeferred", true);
                 } else if ("LOSS".equals(result)) {
                     losses.add(assetId);
                 } else if ("GAIN".equals(result) && !row.hasNonNull("materializedAssetId")) {
@@ -452,16 +457,19 @@ public class StocktakeService {
         });
     }
 
-    private void applyAssetCorrection(ObjectNode task, ObjectNode row, RequestIdentityService.Identity actor) {
+    private boolean applyAssetCorrection(ObjectNode task, ObjectNode row, RequestIdentityService.Identity actor) {
         String assetId = row.path("assetId").asText();
         if (assetId.isBlank()) throw new IllegalArgumentException("Stocktake asset is missing");
         ObjectNode fields = row.path("changes").isObject()
             ? ((ObjectNode) row.path("changes")).deepCopy() : mapper.createObjectNode();
+        if (fields.isEmpty()) return true;
+        if (assetService.isLegacyAssetCatalogReadOnly()) return false;
         fields.put("operator", actor == null ? "系统" : actor.name());
         fields.put("operatorAccount", actor == null ? "" : actor.account());
         fields.put("operatorSubject", actor == null ? "" : actor.directorySubject());
         fields.put("description", "盘点单“" + task.path("name").asText() + "”审核通过");
         assetService.execute("stocktake-correction", List.of(assetId), fields);
+        return true;
     }
 
     private Mutation mutate(String id, Function<ObjectNode, ObjectNode> change) {
