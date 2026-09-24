@@ -38,6 +38,8 @@ const scanCode = ref('')
 const selectedReviewIds = ref<string[]>([])
 const selectedTaskIds = ref<string[]>([])
 const employeeTaskTab = ref<'PENDING' | 'SUBMITTED'>('PENDING')
+const expandedEmployeeTaskIds = ref<Set<string>>(new Set())
+const employeeOwnership = ref<'MINE' | 'NOT_MINE'>('MINE')
 
 type StocktakeColumnKey = 'order' | 'status' | 'name' | 'type' | 'manager' | 'reviewer' | 'plannedAt' | 'creator' | 'createdAt' | 'actions'
 type StocktakeColumn = { key: StocktakeColumnKey; label: string; width: number; required?: boolean; defaultVisible?: boolean }
@@ -251,6 +253,30 @@ function employeeAssetImage(task: BusinessRecord, item: StocktakeItem): string {
 }
 function employeeAssetBrandModel(item: StocktakeItem): string {
   return [employeeAssetValue(item, 'brand'), employeeAssetValue(item, 'model')].filter((value) => value !== '-').join(' / ') || '-'
+}
+function employeeTaskAssetSummary(task: BusinessRecord): string {
+  const counts = new Map<string, number>()
+  employeeTaskItems(task).forEach((item) => {
+    const label = employeeAssetValue(item, 'category') !== '-' ? employeeAssetValue(item, 'category') : employeeAssetValue(item, 'name')
+    if (label !== '-') counts.set(label, (counts.get(label) || 0) + 1)
+  })
+  const summary = [...counts.entries()].map(([label, count]) => `${label}*${count}`).join('；')
+  return summary ? `领用资产：${summary}` : '暂无待盘资产'
+}
+function isEmployeeTaskExpanded(taskId: string): boolean {
+  return expandedEmployeeTaskIds.value.has(taskId)
+}
+function toggleEmployeeTask(taskId: string): void {
+  const next = new Set(expandedEmployeeTaskIds.value)
+  if (next.has(taskId)) next.delete(taskId)
+  else next.add(taskId)
+  expandedEmployeeTaskIds.value = next
+}
+function employeeAssetResultLabel(item: StocktakeItem): string {
+  return item.result === 'PENDING' ? '待确认' : labelResult(item.result)
+}
+function employeeCountAssetValue(field: string): string {
+  return countTarget.value ? employeeAssetValue(countTarget.value, field) : '-'
 }
 const detailResultFilters = [
   { value: 'ALL', label: '全部' },
@@ -1045,11 +1071,12 @@ async function submitCreate(): Promise<void> {
 }
 
 function resetCountForm(item?: StocktakeItem): void {
+  employeeOwnership.value = 'MINE'
   Object.assign(countForm, {
     result: item?.result === 'PENDING' || !item ? (gainMode.value ? 'GAIN' : 'FOUND') : item.result as typeof countForm.result,
     note: item?.note || '', photo: '', scanCode: scanCode.value,
     fields: {
-      location: String(item?.location || ''),
+      location: snapshotField(item || null, 'location'),
       condition: String((item?.assetSnapshot as Record<string, unknown> | undefined)?.condition || ''),
       note: '', name: snapshotField(item || null, 'name'), category: snapshotField(item || null, 'category'),
       company: snapshotField(item || null, 'company'), department: snapshotField(item || null, 'department'),
@@ -1066,6 +1093,11 @@ function openCount(item: StocktakeItem): void {
   countTarget.value = item
   resetCountForm(item)
   countOpen.value = true
+}
+
+async function submitEmployeeCount(result: 'FOUND' | 'SUSPECT' | 'LOSS'): Promise<void> {
+  countForm.result = result
+  await submitCount()
 }
 
 function openCountAs(item: StocktakeItem, result: 'FOUND' | 'SUSPECT' | 'LOSS'): void {
@@ -1252,21 +1284,22 @@ onMounted(() => void load())
       <div v-loading="state.loading" class="stocktake-employee-task-list">
         <section v-for="task in employeeVisibleTasks" :key="task.id" class="stocktake-employee-task">
           <header class="stocktake-employee-task-header">
-            <div><h3>{{ task.name || '未命名盘点任务' }}</h3><p>创建时间：{{ formatStocktakeDateTime(stocktakeCreatedAt(task)) }}<template v-if="task.plannedStart || task.date"> · 计划盘点：{{ stocktakePlanAt(task) }}</template></p></div>
-            <div class="stocktake-employee-task-actions"><span v-if="employeeTaskTab === 'PENDING'">待盘 {{ employeeTaskPendingItems(task).length }} / {{ employeeTaskItems(task).length }}</span><span v-else>提交时间：{{ formatStocktakeDateTime(recordValue(task.employeeSubmission).submittedAt) }}</span><button v-if="employeeTaskCanSubmit(task)" class="btn primary" type="button" @click="submitEmployeeTask(task)">提交盘点结果</button><span v-else-if="employeeTaskTab === 'SUBMITTED'" class="tag success">已提交</span></div>
+            <div class="stocktake-employee-task-heading"><h3>{{ task.name || '未命名盘点任务' }}</h3><p>创建时间：{{ formatStocktakeDateTime(stocktakeCreatedAt(task)) }}<template v-if="task.plannedStart || task.date"> · 计划盘点：{{ stocktakePlanAt(task) }}</template></p></div>
+            <div class="stocktake-employee-task-summary">{{ employeeTaskAssetSummary(task) }}</div>
+            <div class="stocktake-employee-task-actions"><span v-if="employeeTaskTab === 'PENDING'">待盘 {{ employeeTaskPendingItems(task).length }} / {{ employeeTaskItems(task).length }}</span><span v-else>提交时间：{{ formatStocktakeDateTime(recordValue(task.employeeSubmission).submittedAt) }}</span><button v-if="employeeTaskCanSubmit(task)" class="btn primary" type="button" @click="submitEmployeeTask(task)">提交盘点结果</button><span v-else-if="employeeTaskTab === 'SUBMITTED'" class="tag success">已提交</span><button class="stocktake-employee-expand" type="button" :aria-expanded="isEmployeeTaskExpanded(task.id)" @click="toggleEmployeeTask(task.id)"><span>{{ isEmployeeTaskExpanded(task.id) ? '收起详情' : '展开详情' }}</span><el-icon><ArrowDown /></el-icon></button></div>
           </header>
-          <div v-if="employeeTaskTab === 'PENDING' && employeeTaskPendingItems(task).length" class="stocktake-employee-asset-grid">
-            <article v-for="item in employeeTaskPendingItems(task)" :key="item.assetId" class="stocktake-employee-asset-card">
+          <div v-if="isEmployeeTaskExpanded(task.id) && employeeTaskItems(task).length" class="stocktake-employee-asset-grid">
+            <article v-for="item in employeeTaskItems(task)" :key="item.assetId" class="stocktake-employee-asset-card">
               <div class="stocktake-employee-asset-main">
                 <img v-if="employeeAssetImage(task, item)" class="stocktake-employee-asset-image" :src="employeeAssetImage(task, item)" :alt="employeeAssetValue(item, 'name')">
                 <div v-else class="stocktake-employee-asset-placeholder">资产</div>
-                <div class="stocktake-employee-asset-info"><div class="stocktake-employee-asset-title"><h4>{{ employeeAssetValue(item, 'name') }}</h4><span class="tag warning">待盘点</span></div><dl><div><dt>资产编码</dt><dd class="mono">{{ employeeAssetValue(item, 'assetCode') }}</dd></div><div><dt>品牌/型号</dt><dd>{{ employeeAssetBrandModel(item) }}</dd></div><div><dt>资产分类</dt><dd>{{ employeeAssetValue(item, 'category') }}</dd></div><div><dt>所在位置</dt><dd>{{ employeeAssetValue(item, 'location') }}</dd></div></dl></div>
+                <div class="stocktake-employee-asset-info"><div class="stocktake-employee-asset-title"><h4>{{ employeeAssetValue(item, 'name') }}</h4><span class="tag" :class="resultClass(item.result)">{{ employeeAssetResultLabel(item) }}</span></div><dl><div><dt>资产编码</dt><dd class="mono">{{ employeeAssetValue(item, 'assetCode') }}</dd></div><div><dt>品牌/型号</dt><dd>{{ employeeAssetBrandModel(item) }}</dd></div><div><dt>资产分类</dt><dd>{{ employeeAssetValue(item, 'category') }}</dd></div><div><dt>所在位置</dt><dd>{{ employeeAssetValue(item, 'location') }}</dd></div></dl></div>
               </div>
-              <footer><button v-if="can('asset:stocktake:count') && isEditable(task.progress)" class="btn primary" type="button" @click="openEmployeeCount(task, item)">盘点</button></footer>
+              <footer><button v-if="can('asset:stocktake:count') && isEditable(task.progress) && (item.result === 'PENDING' || item.reviewStatus === 'REJECTED')" class="btn primary" type="button" @click="openEmployeeCount(task, item)">{{ item.reviewStatus === 'REJECTED' ? '重盘' : '盘点' }}</button></footer>
             </article>
           </div>
-          <div v-else-if="employeeTaskTab === 'PENDING'" class="stocktake-employee-task-complete">您已完成该任务下的全部资产盘点，请提交盘点结果。</div>
-          <div v-else class="stocktake-employee-submitted-summary">已提交 {{ employeeTaskItems(task).length }} 项资产，等待管理员审核。</div>
+          <div v-else-if="isEmployeeTaskExpanded(task.id) && employeeTaskTab === 'PENDING'" class="stocktake-employee-task-complete">您已完成该任务下的全部资产盘点，请提交盘点结果。</div>
+          <div v-else-if="isEmployeeTaskExpanded(task.id)" class="stocktake-employee-submitted-summary">已提交 {{ employeeTaskItems(task).length }} 项资产，等待管理员审核。</div>
         </section>
         <div v-if="!employeeVisibleTasks.length" class="stocktake-empty">{{ employeeTaskTab === 'PENDING' ? '当前没有需要盘点的资产。' : '暂无已提交的盘点记录。' }}</div>
       </div>
@@ -1513,14 +1546,42 @@ onMounted(() => void load())
       <template #footer><el-button @click="createOpen = false">取消</el-button><el-button v-if="createStep === 2" @click="createStep = 1">上一步</el-button><el-button v-if="createStep === 1" type="primary" @click="nextCreateStep">下一步</el-button><el-button v-else type="primary" :loading="submitting" @click="submitCreate">创建盘点单</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="countOpen" :title="isGainForm ? '新增盘盈资产' : '登记盘点结果'" width="min(620px, 94vw)" append-to-body>
-      <el-form label-position="top">
+    <el-dialog v-model="countOpen" :class="{ 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm }" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="isEmployeeCount() && !isGainForm ? 'min(920px, 94vw)' : 'min(620px, 94vw)'" append-to-body>
+      <template v-if="isEmployeeCount() && !isGainForm">
+        <div class="stocktake-employee-count-form">
+          <div class="stocktake-employee-ownership" role="radiogroup" aria-label="资产确认"><span>资产确认：</span><el-radio-group v-model="employeeOwnership"><el-radio value="MINE">在我名下</el-radio><el-radio value="NOT_MINE">不在我名下</el-radio></el-radio-group></div>
+          <section class="stocktake-employee-count-section">
+            <h3>基本信息</h3>
+            <div v-if="employeeOwnership === 'MINE'" class="stocktake-employee-count-grid">
+              <label class="stocktake-employee-count-field required"><span>资产编码</span><el-input :model-value="employeeCountAssetValue('assetCode')" disabled /></label>
+              <label class="stocktake-employee-count-field required"><span>资产分类</span><el-input v-model="countForm.fields.category" :disabled="!employeeFieldEditable('category')" /></label>
+              <label class="stocktake-employee-count-field"><span>资产名称</span><el-input v-model="countForm.fields.name" :disabled="!employeeFieldEditable('name')" /></label>
+              <label class="stocktake-employee-count-field required"><span>品牌</span><el-input v-model="countForm.fields.brand" :disabled="!employeeFieldEditable('brand')" /></label>
+              <label class="stocktake-employee-count-field"><span>型号</span><el-input v-model="countForm.fields.model" :disabled="!employeeFieldEditable('model')" /></label>
+              <label class="stocktake-employee-count-field required"><span>所在位置</span><el-input v-model="countForm.fields.location" :disabled="!employeeFieldEditable('location')" /></label>
+              <label class="stocktake-employee-count-field stocktake-employee-count-note"><span>盘点备注</span><el-input v-model="countForm.note" type="textarea" :rows="3" :disabled="!employeeFieldEditable('note')" placeholder="请输入" /></label>
+            </div>
+            <div v-else class="stocktake-employee-count-grid stocktake-employee-count-grid-compact">
+              <label class="stocktake-employee-count-field required"><span>资产编码</span><el-input :model-value="employeeCountAssetValue('assetCode')" disabled /></label>
+              <label class="stocktake-employee-count-field stocktake-employee-count-note"><span>盘点备注</span><el-input v-model="countForm.note" type="textarea" :rows="3" placeholder="请输入" /></label>
+            </div>
+          </section>
+          <section v-if="employeeOwnership === 'MINE'" class="stocktake-employee-count-section">
+            <h3>图片信息</h3>
+            <label class="stocktake-employee-upload"><input type="file" accept="image/png,image/jpeg" capture="environment" @change="readPhoto"><template v-if="countForm.photo"><img :src="countForm.photo" alt="盘点照片"><span>重新上传</span></template><template v-else><strong>+</strong><span>上传图片</span></template></label>
+          </section>
+          <section class="stocktake-employee-count-section">
+            <h3>扩展信息</h3>
+            <label class="stocktake-employee-count-field stocktake-employee-serial"><span>设备序列号</span><el-input :model-value="employeeCountAssetValue('sn')" disabled /></label>
+          </section>
+        </div>
+      </template>
+      <el-form v-else label-position="top">
         <el-form-item label="盘点结果"><el-radio-group v-model="countForm.result"><template v-if="!isGainForm"><el-radio-button label="FOUND">正常</el-radio-button><el-radio-button label="SUSPECT">存疑</el-radio-button><el-radio-button label="LOSS">盘亏</el-radio-button></template><el-radio-button v-else label="GAIN">盘盈</el-radio-button></el-radio-group></el-form-item>
         <el-form-item v-if="isGainForm" label="盘盈资产名称" required><el-input v-model="countForm.fields.name" /></el-form-item>
         <el-form-item v-if="isGainForm" label="盘盈资产分类" required><el-input v-model="countForm.fields.category" /></el-form-item>
         <el-form-item v-if="isGainForm" label="盘盈资产位置" required><el-input v-model="countForm.fields.location" /></el-form-item>
-        <template v-if="!isGainForm && isEmployeeCount()"><el-form-item v-for="[field, label] in employeeFieldDefinitions.filter(([field]) => field !== 'note')" :key="field" :label="label" :required="employeeFieldRequired(field)"><el-input v-model="countForm.fields[field]" :disabled="!employeeFieldEditable(field)" /></el-form-item></template>
-        <template v-else-if="!isGainForm"><el-form-item label="盘点后位置"><el-input v-model="countForm.fields.location" /></el-form-item><el-form-item label="资产状态说明"><el-input v-model="countForm.fields.condition" /></el-form-item></template>
+        <template v-if="!isGainForm && !isEmployeeCount()"><el-form-item label="盘点后位置"><el-input v-model="countForm.fields.location" /></el-form-item><el-form-item label="资产状态说明"><el-input v-model="countForm.fields.condition" /></el-form-item></template>
         <template v-if="!isGainForm && !isEmployeeCount()">
           <el-divider content-position="left">资产信息更正</el-divider>
           <div class="form-grid">
@@ -1540,7 +1601,7 @@ onMounted(() => void load())
         <el-form-item v-if="!isGainForm" label="盘点照片" :required="requiresPhoto()"><input type="file" accept="image/png,image/jpeg" capture="environment" @change="readPhoto"></el-form-item>
         <el-form-item label="说明" :required="countForm.result === 'SUSPECT' || countForm.result === 'LOSS' || employeeFieldRequired('note')"><el-input v-model="countForm.note" type="textarea" :rows="3" :disabled="isEmployeeCount() && !employeeFieldEditable('note') && countForm.result !== 'SUSPECT' && countForm.result !== 'LOSS'" /></el-form-item>
       </el-form>
-      <template #footer><el-button @click="countOpen = false">取消</el-button><el-button type="primary" :loading="submitting" @click="submitCount">保存结果</el-button></template>
+      <template #footer><el-button @click="countOpen = false">取消</el-button><template v-if="isEmployeeCount() && !isGainForm"><el-button type="danger" plain :loading="submitting" @click="submitEmployeeCount('SUSPECT')">异常上报</el-button><el-button type="primary" :loading="submitting" @click="submitEmployeeCount(employeeOwnership === 'MINE' ? 'FOUND' : 'LOSS')">确定</el-button></template><el-button v-else type="primary" :loading="submitting" @click="submitCount">保存结果</el-button></template>
     </el-dialog>
   </section>
 </template>
