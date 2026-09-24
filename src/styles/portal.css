@@ -13586,7 +13586,7 @@ body.is-resizing-column * {
   white-space: nowrap;
 }
 
-.advanced-filter-field input {
+.advanced-filter-field > input {
   width: 100%;
   height: 40px;
   border: 1px solid #dbe4ef;
@@ -13609,12 +13609,33 @@ body.is-resizing-column * {
   font-size: 13px;
 }
 
+.advanced-filter-field > .el-date-editor {
+  width: 100%;
+  height: 40px;
+}
+
+.advanced-filter-field > .el-date-editor .el-input__wrapper {
+  box-sizing: border-box;
+  min-height: 40px;
+  height: 40px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px #dbe4ef inset;
+}
+
+.advanced-filter-field > .el-date-editor .el-input__inner {
+  height: 38px;
+  border: 0;
+  box-shadow: none;
+}
+
 /* Keep every search control value quieter than its field label while retaining a clear focus state. */
-.el-drawer.asset-advanced-search-drawer .advanced-filter-field input {
+.el-drawer.asset-advanced-search-drawer .advanced-filter-field > input,
+.el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-date-editor .el-input__inner {
   color: #7c8aa0;
 }
 
-.el-drawer.asset-advanced-search-drawer .advanced-filter-field input::placeholder {
+.el-drawer.asset-advanced-search-drawer .advanced-filter-field > input::placeholder,
+.el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-date-editor .el-input__inner::placeholder {
   color: #aab4c2;
   opacity: 1;
 }
@@ -13666,10 +13687,14 @@ body.is-resizing-column * {
   font-size: 12px;
 }
 
-.advanced-filter-field input:focus {
+.advanced-filter-field > input:focus {
   outline: 0;
   border-color: #60a5fa;
   box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.12);
+}
+
+.advanced-filter-field > .el-date-editor:focus-within .el-input__wrapper {
+  box-shadow: 0 0 0 1px #60a5fa inset, 0 0 0 2px rgba(96, 165, 250, 0.12);
 }
 
 .advanced-date-range-control {
