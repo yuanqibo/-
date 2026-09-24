@@ -10017,7 +10017,6 @@ button.self-service-category-chip.more:hover {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  border-bottom: 1px solid #e5ebf0;
 }
 
 .stocktake-employee-header h2 { margin: 3px 0 0; color: #23364b; font-size: 18px; }
