@@ -1546,7 +1546,7 @@ onMounted(() => void load())
       <template #footer><el-button @click="createOpen = false">取消</el-button><el-button v-if="createStep === 2" @click="createStep = 1">上一步</el-button><el-button v-if="createStep === 1" type="primary" @click="nextCreateStep">下一步</el-button><el-button v-else type="primary" :loading="submitting" @click="submitCreate">创建盘点单</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="countOpen" :class="{ 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm }" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="isEmployeeCount() && !isGainForm ? 'min(920px, 94vw)' : 'min(620px, 94vw)'" append-to-body>
+    <el-dialog v-model="countOpen" :class="{ 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm }" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="isEmployeeCount() && !isGainForm ? 'min(1800px, calc(100vw - 64px))' : 'min(620px, 94vw)'" append-to-body>
       <template v-if="isEmployeeCount() && !isGainForm">
         <div class="stocktake-employee-count-form">
           <div class="stocktake-employee-ownership" role="radiogroup" aria-label="资产确认"><span>资产确认：</span><el-radio-group v-model="employeeOwnership"><el-radio value="MINE">在我名下</el-radio><el-radio value="NOT_MINE">不在我名下</el-radio></el-radio-group></div>
@@ -1554,11 +1554,11 @@ onMounted(() => void load())
             <h3>基本信息</h3>
             <div v-if="employeeOwnership === 'MINE'" class="stocktake-employee-count-grid">
               <label class="stocktake-employee-count-field required"><span>资产编码</span><el-input :model-value="employeeCountAssetValue('assetCode')" disabled /></label>
-              <label class="stocktake-employee-count-field required"><span>资产分类</span><el-input v-model="countForm.fields.category" :disabled="!employeeFieldEditable('category')" /></label>
+              <label class="stocktake-employee-count-field required"><span>资产分类</span><el-select v-model="countForm.fields.category" :disabled="!employeeFieldEditable('category')" class="stocktake-employee-count-select"><el-option :label="countForm.fields.category || '-'" :value="countForm.fields.category" /></el-select></label>
               <label class="stocktake-employee-count-field"><span>资产名称</span><el-input v-model="countForm.fields.name" :disabled="!employeeFieldEditable('name')" /></label>
               <label class="stocktake-employee-count-field required"><span>品牌</span><el-input v-model="countForm.fields.brand" :disabled="!employeeFieldEditable('brand')" /></label>
               <label class="stocktake-employee-count-field"><span>型号</span><el-input v-model="countForm.fields.model" :disabled="!employeeFieldEditable('model')" /></label>
-              <label class="stocktake-employee-count-field required"><span>所在位置</span><el-input v-model="countForm.fields.location" :disabled="!employeeFieldEditable('location')" /></label>
+              <label class="stocktake-employee-count-field required"><span>所在位置</span><el-select v-model="countForm.fields.location" :disabled="!employeeFieldEditable('location')" class="stocktake-employee-count-select"><el-option :label="countForm.fields.location || '-'" :value="countForm.fields.location" /></el-select></label>
               <label class="stocktake-employee-count-field stocktake-employee-count-note"><span>盘点备注</span><el-input v-model="countForm.note" type="textarea" :rows="3" :disabled="!employeeFieldEditable('note')" placeholder="请输入" /></label>
             </div>
             <div v-else class="stocktake-employee-count-grid stocktake-employee-count-grid-compact">

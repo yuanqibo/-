@@ -10177,6 +10177,8 @@ button.self-service-category-chip.more:hover {
 .stocktake-employee-count-field > span { white-space: nowrap; }
 .stocktake-employee-count-field.required > span::before { margin-right: 3px; color: #ef4444; content: '*'; }
 .stocktake-employee-count-field .el-input__wrapper { min-height: 38px; border-radius: 6px; }
+.stocktake-employee-count-select { width: 100%; }
+.stocktake-employee-count-select .el-select__wrapper { min-height: 38px; border-radius: 6px; }
 .stocktake-employee-count-field .el-textarea__inner { min-height: 82px; padding: 9px 11px; border-radius: 6px; }
 .stocktake-employee-count-note { align-items: start; }
 .stocktake-employee-count-note > span { padding-top: 9px; }
