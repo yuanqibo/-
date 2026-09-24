@@ -967,7 +967,7 @@ function clearReviewer(): void { createForm.reviewer = ''; createForm.reviewerSu
 function taskSetting(key: string): boolean { return Boolean(detail.value?.settings?.[key]) }
 function requiresScan(): boolean { return taskSetting(isEmployeeWorkspace.value ? 'employeeScanOnly' : 'adminScanOnly') }
 function requiresPhoto(): boolean { return taskSetting(isEmployeeWorkspace.value ? 'employeePhotoOnly' : 'adminPhotoOnly') }
-function isEmployeeCount(): boolean { return detail.value?.type === 'EMPLOYEE' && isEmployeeWorkspace.value }
+function isEmployeeCount(): boolean { return isEmployeeWorkspace.value }
 function employeeFieldPolicy(field: EmployeeFieldKey): EmployeeFieldPolicy {
   if (!isEmployeeCount() || isGainForm.value) return { required: false, editable: true }
   const settings = detail.value?.settings?.employeeFields
