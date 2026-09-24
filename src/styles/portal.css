@@ -10148,6 +10148,7 @@ button.self-service-category-chip.more:hover {
 .stocktake-empty { grid-column: 1 / -1; padding: 44px 20px; color: #7c8794; border: 1px dashed #d9e2ea; text-align: center; }
 
 .el-dialog.stocktake-employee-count-dialog {
+  width: min(1200px, calc(100vw - 32px)) !important;
   max-width: calc(100vw - 32px);
   overflow: hidden;
   border-radius: 6px;
