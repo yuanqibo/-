@@ -16168,6 +16168,150 @@ body.is-resizing-column * {
   background: #ffffff;
 }
 
+/* Compact reference layout for the new asset form. */
+.asset-create-dialog {
+  width: min(1050px, calc(100vw - 32px)) !important;
+  max-height: calc(100vh - 32px);
+  margin-top: 16px;
+  margin-bottom: 16px;
+}
+
+.asset-create-dialog .el-dialog__header {
+  padding: 16px 18px;
+}
+
+.asset-dialog-header {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.asset-dialog-header-title {
+  min-width: 0;
+  overflow: hidden;
+  color: #1f2937;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-dialog-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.asset-dialog-header-action {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+  color: #9aa3af;
+  background: transparent;
+  cursor: pointer;
+}
+
+.asset-dialog-header-action:hover,
+.asset-dialog-header-action:focus-visible {
+  color: #4b5563;
+}
+
+.asset-dialog-close-action {
+  font-size: 25px;
+  font-weight: 300;
+  line-height: 20px;
+}
+
+.asset-dialog-expand-icon {
+  width: 15px;
+  height: 15px;
+  display: block;
+  color: currentColor;
+  background:
+    linear-gradient(currentColor, currentColor) left top / 6px 1.5px no-repeat,
+    linear-gradient(currentColor, currentColor) left top / 1.5px 6px no-repeat,
+    linear-gradient(currentColor, currentColor) right top / 6px 1.5px no-repeat,
+    linear-gradient(currentColor, currentColor) right top / 1.5px 6px no-repeat,
+    linear-gradient(currentColor, currentColor) left bottom / 6px 1.5px no-repeat,
+    linear-gradient(currentColor, currentColor) left bottom / 1.5px 6px no-repeat,
+    linear-gradient(currentColor, currentColor) right bottom / 6px 1.5px no-repeat,
+    linear-gradient(currentColor, currentColor) right bottom / 1.5px 6px no-repeat;
+}
+
+.asset-create-dialog .el-dialog__body {
+  padding: 18px;
+}
+
+.asset-create-dialog .el-dialog__footer {
+  padding: 12px 18px 14px;
+}
+
+.asset-create-dialog .asset-create-form {
+  gap: 16px;
+}
+
+.asset-create-dialog .asset-form-section {
+  gap: 10px;
+}
+
+.asset-create-dialog .asset-form-section + .asset-form-section {
+  padding-top: 14px;
+}
+
+.asset-create-dialog .asset-form-grid {
+  column-gap: 16px;
+  row-gap: 10px;
+}
+
+.asset-create-dialog .asset-form-grid .field.wide {
+  grid-column: span 2;
+}
+
+.asset-create-dialog .asset-form-grid .field {
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 7px;
+}
+
+.asset-create-dialog .asset-form-grid .el-form-item__label {
+  width: 104px;
+  min-width: 104px;
+  font-size: 14px;
+}
+
+.asset-create-dialog .asset-create-form .el-input__wrapper,
+.asset-create-dialog .asset-create-form .el-select__wrapper {
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px #dcdfe6 inset;
+}
+
+.asset-create-dialog .asset-create-form .el-input__wrapper:hover,
+.asset-create-dialog .asset-create-form .el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px #c0c4cc inset;
+}
+
+.asset-create-dialog .asset-create-form .el-input__wrapper.is-focus,
+.asset-create-dialog .asset-create-form .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px #c0c4cc inset;
+}
+
+.asset-create-dialog.is-fullscreen {
+  width: 100% !important;
+  max-height: none;
+  margin: 0;
+}
+
+.asset-create-dialog.is-fullscreen .el-dialog__body {
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
 .asset-form-grid .el-form-item.field,
 .asset-flow-grid .el-form-item.field {
   margin: 0;

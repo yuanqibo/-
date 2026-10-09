@@ -86,6 +86,7 @@ const borrowReturnTab = ref<BorrowReturnTab>('borrow')
 const selected = ref<AssetRecord[]>([])
 const detail = ref<AssetRecord | null>(null)
 const createOpen = ref(false)
+const createFullscreen = ref(false)
 const templateOpen = ref(false)
 const templateQuery = ref('')
 const assetImageInput = ref<HTMLInputElement>()
@@ -1948,7 +1949,16 @@ onMounted(() => {
       <template #footer><el-button @click="pickerOpen = false">取消</el-button><el-button type="primary" @click="confirmAssetPicker">下一步</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="createOpen" :title="copySourceId ? '复制资产' : '新增资产'" width="min(1240px, 96vw)" class="asset-dialog asset-create-dialog" destroy-on-close append-to-body>
+    <el-dialog v-model="createOpen" :title="copySourceId ? '复制资产' : '新增资产'" :fullscreen="createFullscreen" :show-close="false" width="min(1240px, 96vw)" class="asset-dialog asset-create-dialog" destroy-on-close append-to-body @closed="createFullscreen = false">
+      <template #header="{ titleId, titleClass }">
+        <div class="asset-dialog-header">
+          <div :id="titleId" :class="titleClass" class="asset-dialog-header-title">{{ copySourceId ? '复制资产' : '新增资产' }}</div>
+          <div class="asset-dialog-header-actions">
+            <button type="button" class="asset-dialog-header-action" :aria-label="createFullscreen ? '退出全屏' : '全屏'" @click="createFullscreen = !createFullscreen"><span class="asset-dialog-expand-icon" aria-hidden="true"></span></button>
+            <button type="button" class="asset-dialog-header-action asset-dialog-close-action" aria-label="关闭" @click="createOpen = false">×</button>
+          </div>
+        </div>
+      </template>
       <el-form ref="createFormRef" :model="createDraft" :rules="createRules" label-position="left" class="asset-create-form" @submit.prevent="submitCreate">
         <section class="asset-form-section">
           <div class="asset-form-section-head"><h3>使用信息</h3></div>
