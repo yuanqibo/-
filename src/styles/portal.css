@@ -15915,6 +15915,58 @@ body.is-resizing-column * {
   font-weight: 400;
 }
 
+.asset-template-link:hover,
+.asset-template-link:focus-visible {
+  text-decoration: underline;
+}
+
+.asset-template-list {
+  max-height: 430px;
+  margin-top: 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.asset-template-item {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  color: #1f2937;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.asset-template-item:last-child { border-bottom: 0; }
+.asset-template-item:hover { background: #f5fbff; }
+.asset-template-item > span { min-width: 0; display: grid; gap: 4px; }
+.asset-template-item strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.asset-template-item small { overflow: hidden; color: #8492a4; text-overflow: ellipsis; white-space: nowrap; }
+.asset-template-item b { flex: 0 0 auto; color: var(--primary); font-size: 13px; font-weight: 400; }
+.asset-template-empty { padding: 36px 16px; color: #8a98a8; text-align: center; }
+
+.asset-image-uploader { display: flex; align-items: flex-start; gap: 12px; }
+.asset-image-upload-card,
+.asset-image-preview { position: relative; box-sizing: border-box; width: 142px; height: 142px; border: 1px dashed #cbd5e1; border-radius: 4px; background: #fff; }
+.asset-image-upload-card { display: grid; place-content: center; gap: 8px; color: #374151; cursor: pointer; }
+.asset-image-upload-card:hover { border-color: var(--primary); color: var(--primary); }
+.asset-image-upload-card span { font-size: 28px; line-height: 1; text-align: center; }
+.asset-image-upload-card strong { font-size: 14px; font-weight: 400; }
+.asset-image-preview { overflow: hidden; border-style: solid; }
+.asset-image-preview img { width: 100%; height: 100%; object-fit: cover; }
+.asset-image-preview button { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 50%; color: #fff; background: rgba(15, 23, 42, .65); cursor: pointer; }
+.asset-image-hint { padding-top: 8px; color: #94a3b8; font-size: 12px; }
+
+.asset-create-dialog .asset-form-grid .field.wide { grid-column: span 2; }
+
 .asset-form-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(320px, 1fr));

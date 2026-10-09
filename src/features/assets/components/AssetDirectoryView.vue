@@ -86,6 +86,9 @@ const borrowReturnTab = ref<BorrowReturnTab>('borrow')
 const selected = ref<AssetRecord[]>([])
 const detail = ref<AssetRecord | null>(null)
 const createOpen = ref(false)
+const templateOpen = ref(false)
+const templateQuery = ref('')
+const assetImageInput = ref<HTMLInputElement>()
 const actionOpen = ref(false)
 const pickerOpen = ref(false)
 const editOpen = ref(false)
@@ -869,9 +872,15 @@ const createRules: FormRules = {
 const emptyDraft = (): AssetDraft => ({
   id: '', name: '', category: '', type: '', status: '空闲', location: '', company: user.value?.company || '',
   department: '', owner: '', ownerSubject: '', ownerCompany: user.value?.company || '',
-  custodian: user.value?.name || '', brand: '', model: '', sn: '', assetTag: '', supplier: '', price: undefined,
+  custodian: user.value?.name || '', brand: '', model: '', sn: '', assetTag: '', image: '', supplier: '', supplierContact: '', supplierPhone: '',
+  warrantyDate: '', warrantyNote: '', email: '', price: undefined,
   purchaseDate: new Date().toISOString().slice(0, 10), receiveDate: new Date().toISOString().slice(0, 10),
   purchaseMethod: '', condition: '', usageMonths: '', orderNo: '', unit: '台', rent: undefined, note: ''
+})
+const templateCandidates = computed(() => {
+  const query = templateQuery.value.trim().toLocaleLowerCase()
+  return assets.value.filter((item) => !query || [item.id, item.name, item.category, item.brand, item.model]
+    .some((value) => String(value || '').toLocaleLowerCase().includes(query)))
 })
 const loadAuthorizedAdministrators = async (): Promise<void> => {
   if (authorizedAdministrators.value.length) return
@@ -900,6 +909,46 @@ const openCreate = (source?: AssetRecord): void => {
     assetTag: '', sn: ''
   } : emptyDraft())
   createOpen.value = true
+}
+const openTemplatePicker = (): void => {
+  templateQuery.value = ''
+  templateOpen.value = true
+}
+const applyAssetTemplate = (source: AssetRecord): void => {
+  const reusableFields: Array<keyof AssetDraft> = [
+    'category', 'custodian', 'brand', 'model', 'ownerCompany', 'condition', 'location', 'usageMonths',
+    'price', 'purchaseMethod', 'unit', 'rent', 'note', 'supplier', 'supplierContact', 'supplierPhone',
+    'warrantyDate', 'warrantyNote', 'image'
+  ]
+  reusableFields.forEach((field) => {
+    const value = source[field]
+    if (value !== undefined && value !== null) (createDraft as Record<string, unknown>)[field] = value
+  })
+  createDraft.type = createDraft.category
+  templateOpen.value = false
+  ElMessage.success('已带入模板资料，请核对后保存')
+}
+const openAssetImagePicker = (): void => assetImageInput.value?.click()
+const readAssetImage = (event: Event): void => {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  if (!['image/png', 'image/jpeg'].includes(file.type)) {
+    ElMessage.warning('仅支持 PNG 或 JPG 图片')
+    if (assetImageInput.value) assetImageInput.value.value = ''
+    return
+  }
+  if (file.size > 500 * 1024) {
+    ElMessage.warning('图片大小不能超过 500KB')
+    if (assetImageInput.value) assetImageInput.value.value = ''
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => { createDraft.image = String(reader.result || '') }
+  reader.readAsDataURL(file)
+}
+const clearAssetImage = (): void => {
+  createDraft.image = ''
+  if (assetImageInput.value) assetImageInput.value.value = ''
 }
 const applyCategoryDefaults = (category: string, target: AssetDraft | EditForm): void => {
   const option = managedCategories.value.find((item) => item.value === category)
@@ -1916,7 +1965,7 @@ onMounted(() => {
         </section>
 
         <section class="asset-form-section">
-          <div class="asset-form-section-head"><h3>基本信息</h3><button type="button" class="asset-template-link">选择模板</button></div>
+          <div class="asset-form-section-head"><h3>基本信息</h3><button type="button" class="asset-template-link" @click="openTemplatePicker">选择模板</button></div>
           <div class="asset-form-grid">
             <el-form-item class="field" label="资产编码"><el-input v-model="createDraft.id" placeholder="未填写按自动编码规则生成" /></el-form-item>
             <el-form-item class="field" label="资产名称" prop="name"><el-input v-model="createDraft.name" placeholder="请输入" /></el-form-item>
@@ -1937,8 +1986,42 @@ onMounted(() => {
             <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="createDraft.rent" :min="0" :precision="2" controls-position="right" placeholder="请输入" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
           </div>
         </section>
+        <section class="asset-form-section asset-image-section">
+          <div class="asset-form-section-head"><h3>资产图片</h3></div>
+          <div class="asset-image-uploader">
+            <input ref="assetImageInput" type="file" accept="image/png,image/jpeg" hidden @change="readAssetImage">
+            <button v-if="!createDraft.image" type="button" class="asset-image-upload-card" @click="openAssetImagePicker"><span aria-hidden="true">＋</span><strong>上传图片</strong></button>
+            <div v-else class="asset-image-preview"><img :src="String(createDraft.image)" alt="资产图片"><button type="button" aria-label="删除资产图片" @click="clearAssetImage">×</button></div>
+            <span class="asset-image-hint">支持 PNG、JPG，单张不超过 500KB</span>
+          </div>
+        </section>
+        <section class="asset-form-section">
+          <div class="asset-form-section-head"><h3>扩展信息</h3></div>
+          <div class="asset-form-grid">
+            <el-form-item class="field" label="设备序列号"><el-input v-model="createDraft.sn" placeholder="请输入" /></el-form-item>
+          </div>
+        </section>
+        <section class="asset-form-section">
+          <div class="asset-form-section-head"><h3>维保信息</h3></div>
+          <div class="asset-form-grid">
+            <el-form-item class="field" label="供应商"><el-input v-model="createDraft.supplier" placeholder="请输入" /></el-form-item>
+            <el-form-item class="field" label="联系人"><el-input v-model="createDraft.supplierContact" placeholder="请输入" /></el-form-item>
+            <el-form-item class="field" label="联系方式"><el-input v-model="createDraft.supplierPhone" placeholder="请输入" /></el-form-item>
+            <el-form-item class="field" label="维保到期时间"><el-date-picker v-model="createDraft.warrantyDate" value-format="YYYY-MM-DD" placeholder="请选择" /></el-form-item>
+            <el-form-item class="field wide" label="维保说明"><el-input v-model="createDraft.warrantyNote" type="textarea" :rows="1" placeholder="请输入" /></el-form-item>
+          </div>
+        </section>
       </el-form>
       <template #footer><el-button @click="createOpen = false">取消</el-button><el-button type="primary" :loading="submitting" @click="submitCreate">确定</el-button></template>
+    </el-dialog>
+    <el-dialog v-model="templateOpen" title="选择资产模板" width="min(760px, 94vw)" append-to-body>
+      <el-input v-model="templateQuery" clearable placeholder="搜索资产编码、名称、分类、品牌或型号" />
+      <div class="asset-template-list">
+        <button v-for="item in templateCandidates" :key="item.id" type="button" class="asset-template-item" @click="applyAssetTemplate(item)">
+          <span><strong>{{ item.name || '-' }}</strong><small>{{ displayAssetCode(item) }} · {{ item.category || '-' }} · {{ item.brand || '-' }} {{ item.model || '' }}</small></span><b>使用</b>
+        </button>
+        <div v-if="!templateCandidates.length" class="asset-template-empty">没有匹配的资产模板</div>
+      </div>
     </el-dialog>
 
     <el-dialog v-model="editOpen" :title="editAction === 'edit' ? '编辑资产' : '批量修改资产'" width="min(1240px, 96vw)" class="asset-dialog asset-flow-dialog" :class="{ 'asset-edit-dialog': editAction === 'edit' }" append-to-body>
