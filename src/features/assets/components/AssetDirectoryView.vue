@@ -1001,6 +1001,9 @@ const clearCreateFieldError = (field: 'name' | 'brand', value: unknown): void =>
   if (!String(value || '').trim()) return
   createFormRef.value?.clearValidate(field)
 }
+const handleCreateValidate = (_field: string, valid: boolean): void => {
+  if (!valid) scheduleCreateValidationReset()
+}
 const placeCreateUnitCaret = (event: FocusEvent): void => {
   const input = event.target as HTMLInputElement | null
   if (!input || typeof input.setSelectionRange !== 'function') return
@@ -1992,7 +1995,7 @@ onBeforeUnmount(clearCreateValidationTimer)
           </div>
         </div>
       </template>
-      <el-form ref="createFormRef" :model="createDraft" :rules="createRules" label-position="left" class="asset-create-form" @submit.prevent="submitCreate">
+      <el-form ref="createFormRef" :model="createDraft" :rules="createRules" label-position="left" class="asset-create-form" @validate="handleCreateValidate" @submit.prevent="submitCreate">
         <section class="asset-form-section">
           <div class="asset-form-section-head"><h3>使用信息</h3></div>
           <div class="asset-form-grid">
