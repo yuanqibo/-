@@ -859,11 +859,11 @@ const createDraft = reactive<AssetDraft>({
   custodian: '', brand: '', model: '', sn: '', assetTag: '', supplier: '', purchaseDate: new Date().toISOString().slice(0, 10)
 })
 const createRules: FormRules = {
-  name: [{ required: true, message: '请输入资产名称', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入资产名称', trigger: ['blur', 'change'] }],
   category: [{ required: true, message: '请选择资产分类', trigger: 'change' }],
   company: [{ required: true, message: '请选择使用公司', trigger: 'change' }],
   custodian: [{ required: true, message: '请选择管理员', trigger: 'change' }],
-  brand: [{ required: true, message: '请输入品牌', trigger: 'blur' }],
+  brand: [{ required: true, message: '请输入品牌', trigger: ['blur', 'change'] }],
   ownerCompany: [{ required: true, message: '请选择所属/承租公司', trigger: 'change' }],
   condition: [{ required: true, message: '请选择资产状况', trigger: 'change' }],
   location: [{ required: true, message: '请选择所在位置', trigger: 'change' }],
@@ -979,6 +979,10 @@ const clearCreatePersonIdentity = (): void => {
   createDraft.ownerSubject = ''
   createDraft.email = ''
   createDraft.department = ''
+}
+const clearCreateFieldError = (field: 'name' | 'brand', value: unknown): void => {
+  if (!String(value || '').trim()) return
+  createFormRef.value?.clearValidate(field)
 }
 const submitCreate = async (): Promise<void> => {
   if (!await createFormRef.value?.validate().catch(() => false)) return
@@ -1979,10 +1983,10 @@ onMounted(() => {
           <div class="asset-form-section-head"><h3>基本信息</h3><button type="button" class="asset-template-link" @click="openTemplatePicker">选择模板</button></div>
           <div class="asset-form-grid">
             <el-form-item class="field" label="资产编码"><el-input v-model="createDraft.id" placeholder="未填写按自动编码规则生成" /></el-form-item>
-            <el-form-item class="field" label="资产名称" prop="name"><el-input v-model="createDraft.name" placeholder="请输入" /></el-form-item>
+            <el-form-item class="field" label="资产名称" prop="name"><el-input v-model="createDraft.name" placeholder="请输入" @input="clearCreateFieldError('name', createDraft.name)" /></el-form-item>
             <el-form-item class="field" label="资产分类" prop="category"><el-tree-select v-model="createDraft.category" class="asset-catalog-tree-select" popper-class="asset-catalog-tree-select-popper" :data="managedCategoryTree" node-key="value" filterable :default-expand-all="false" :default-expanded-keys="[]" :render-after-expand="false" placement="bottom-start" placeholder="资产分类" @change="applyCategoryDefaults($event, createDraft)" /></el-form-item>
             <el-form-item class="field" label="管理员" prop="custodian"><el-select v-model="createDraft.custodian" filterable :loading="authorizedAdministratorsLoading" placement="bottom-start" placeholder="请选择管理员"><el-option v-for="item in formAdministrators" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-            <el-form-item class="field" label="品牌" prop="brand"><el-input v-model="createDraft.brand" placeholder="请输入" /></el-form-item>
+            <el-form-item class="field" label="品牌" prop="brand"><el-input v-model="createDraft.brand" placeholder="请输入" @input="clearCreateFieldError('brand', createDraft.brand)" /></el-form-item>
             <el-form-item class="field" label="型号"><el-input v-model="createDraft.model" placeholder="请输入" /></el-form-item>
             <el-form-item class="field" label="所属/承租公司" prop="ownerCompany"><el-select v-model="createDraft.ownerCompany" filterable allow-create placement="bottom-start"><el-option v-for="item in formCompanies" :key="item" :label="item" :value="item" /></el-select></el-form-item>
             <el-form-item class="field" label="资产状况" prop="condition"><el-select v-model="createDraft.condition" placement="bottom-start" placeholder="请选择"><el-option v-for="item in assetConditions" :key="item" :label="item" :value="item" /></el-select></el-form-item>
