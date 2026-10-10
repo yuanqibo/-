@@ -154,10 +154,11 @@ class LegacyAmsClientHttpTest {
         ObjectNode command = mapper.createObjectNode();
         command.putArray("assetIdList").add(7);
         client.useAssets(command, "zhouzhou");
+        client.useAssets(command, "zhouzhou");
 
         assertThat(authTokenUsernames).containsExactly("zhouzhou");
         assertThat(tokenRequests).hasValue(0);
-        assertThat(useAssetRequests).hasValue(1);
+        assertThat(useAssetRequests).hasValue(2);
     }
 
     @Test

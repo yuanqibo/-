@@ -215,7 +215,6 @@ const copy = async (sourceAssetId: string, draft: AssetDraft): Promise<AssetReco
 
 const command = async (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): Promise<void> => {
   const items = await runAssetCommandRequest(action, assetIds, fields)
-  await reloadOperations()
   if (action === 'delete' || action === 'cancel-inbound') {
     const removed = new Set(assetIds)
     state.assets = state.assets.filter((item) => !removed.has(item.id))
@@ -225,7 +224,7 @@ const command = async (action: AssetCommand, assetIds: string[], fields: Record<
 
   // Command responses may only contain the affected assets. Refresh the full
   // catalog so cached list pages immediately reflect every server-side change.
-  await loadAssets(true)
+  await Promise.all([reloadOperations(), loadAssets(true)])
 }
 
 const saveCatalogValue = async (domain: 'categories' | 'locations', value: unknown): Promise<void> => {

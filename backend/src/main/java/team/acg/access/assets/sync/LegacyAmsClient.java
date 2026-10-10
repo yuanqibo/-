@@ -16,6 +16,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class LegacyAmsClient {
@@ -28,6 +29,7 @@ public class LegacyAmsClient {
     private final LegacyAssetSyncProperties properties;
     private final HttpClient http;
     private final Object requestIntervalLock = new Object();
+    private final Map<String, Token> operatorTokens = new ConcurrentHashMap<>();
     private volatile Token token;
     private Instant nextBusinessRequestAt = Instant.EPOCH;
 
@@ -165,6 +167,7 @@ public class LegacyAmsClient {
     private void invalidateToken(String failedToken) {
         synchronized (this) {
             if (token != null && token.value().equals(failedToken)) token = null;
+            operatorTokens.entrySet().removeIf(entry -> entry.getValue().value().equals(failedToken));
         }
     }
 
@@ -183,8 +186,16 @@ public class LegacyAmsClient {
         String operator = text(operatorAccount);
         String fallback = text(properties.getUsername());
         if (operator.isEmpty() || operator.equals(fallback)) return accessToken();
+        Token current = operatorTokens.get(operator);
+        if (current != null && current.expiresAt().isAfter(Instant.now().plusSeconds(30))) return current.value();
         try {
-            return requestToken(operator);
+            synchronized (this) {
+                current = operatorTokens.get(operator);
+                if (current != null && current.expiresAt().isAfter(Instant.now().plusSeconds(30))) return current.value();
+                Token refreshed = new Token(requestToken(operator), Instant.now().plus(Duration.ofHours(11)));
+                operatorTokens.put(operator, refreshed);
+                return refreshed.value();
+            }
         } catch (LegacyAmsException error) {
             if (fallback.isEmpty()) throw error;
             return accessToken();
