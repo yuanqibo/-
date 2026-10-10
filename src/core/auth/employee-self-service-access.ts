@@ -48,7 +48,7 @@ export const EMPLOYEE_SELF_SERVICE_MENU_ITEMS: readonly PortalMenuItem[] = [
   {
     id: 'stocktake',
     parentId: '',
-    title: '资产盘点',
+    title: '盘点',
     path: '/assets/stocktake',
     pageKey: 'asset.portal.stocktake',
     order: 40
@@ -68,7 +68,7 @@ export const ensureEmployeeSelfServiceMenu = (current: PortalMenuItem[]): Portal
     ...current.map((item) => employeeMenuOrder.has(item.id)
       ? {
           ...item,
-          title: item.id === 'stocktake' ? '资产盘点' : item.id === 'requests' ? '申请' : item.title,
+          title: item.id === 'stocktake' ? '盘点' : item.id === 'requests' ? '申请' : item.title,
           order: employeeMenuOrder.get(item.id)!
         }
       : item),
