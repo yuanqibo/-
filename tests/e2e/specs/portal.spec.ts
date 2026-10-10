@@ -1597,15 +1597,15 @@ test.describe('登录后门户质量回归', () => {
     expect(createRequest?.body).toMatchObject({ item: { name: '新测试设备', category: 'IT设备', type: 'IT设备', custodian: '资产管理员乙', brand: '测试品牌', condition: '正常', location: '杭州仓库', purchaseMethod: '采购' } })
   })
 
-  test('新增资产的分类和位置树默认收起并可按需展开', async ({ page, isMobile }) => {
+  test('资产列表直达新增时分类和位置树默认收起并可按需展开', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '表单业务流在桌面项目执行')
-    await openApp(page, '/assets/inbound', {
+    const state = await openApp(page, '/assets', {
       categoryTree: [{ id: 'cat-it', code: '01', name: 'IT设备', enabled: true, children: [{ id: 'cat-laptop', code: '0101', name: '笔记本电脑', enabled: true, unit: '台', usefulLife: '36', children: [] }] }],
       locationTree: [{ id: 'loc-hz', code: 'HZ', name: '杭州公司', enabled: true, children: [{ id: 'loc-store', code: 'STORE', name: '封存仓库', enabled: true, children: [] }] }]
     })
-    await page.getByRole('button', { name: /^新增/ }).click()
-    await page.getByRole('menuitem', { name: '新增资产', exact: true }).click()
+    await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '新增资产' })
+    expect(state.requests.some((item) => item.method === 'GET' && item.path === '/api/store')).toBe(true)
 
     const categoryField = dialog.locator('.el-form-item').filter({ hasText: '资产分类' })
     await categoryField.locator('.el-select').click()

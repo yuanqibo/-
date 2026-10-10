@@ -901,8 +901,8 @@ const loadAuthorizedAdministrators = async (): Promise<void> => {
   })()
   return authorizedAdministratorsPending
 }
-const openCreate = (source?: AssetRecord): void => {
-  void loadAuthorizedAdministrators()
+const openCreate = async (source?: AssetRecord): Promise<void> => {
+  await Promise.all([loadStore(), loadAuthorizedAdministrators()])
   copySourceId.value = source?.id || ''
   Object.assign(createDraft, source ? {
     ...emptyDraft(), ...source, id: '', name: `${source.name} - 副本`, owner: source.owner === '未分配' ? '' : source.owner,
@@ -1023,7 +1023,8 @@ const selectedActionAssetIds = computed(() => actionForm.assetIds.filter((id) =>
 const allActionAssetsSelected = computed(() => actionAssets.value.length > 0 && actionAssets.value.every((item) => actionSelectedIds.value.includes(item.id)))
 const canSubmitAction = computed(() => actionForm.action === 'cancel-inbound' || selectedActionAssetIds.value.length > 0)
 const needsPerson = computed(() => (actionForm.action === 'receive' && actionForm.receiveType === 'personal') || actionForm.action === 'borrow' || (actionForm.action === 'handover' && actionForm.handoverType === 'personal'))
-const initializeActionForm = (items: AssetRecord[], action: AssetCommand): void => {
+const initializeActionForm = async (items: AssetRecord[], action: AssetCommand): Promise<void> => {
+  await loadStore()
   const first = items[0]
   const clearsDepartment = action === 'receive' || action === 'borrow' || action === 'handover'
   const clearsUsage = action === 'return' || action === 'borrow-return'
@@ -1038,13 +1039,13 @@ const initializeActionForm = (items: AssetRecord[], action: AssetCommand): void 
   actionSelectedIds.value = []
   actionOpen.value = true
 }
-const openActionForIds = (items: AssetRecord[], action: AssetCommand): void => {
+const openActionForIds = async (items: AssetRecord[], action: AssetCommand): Promise<void> => {
   if (!items.length) { ElMessage.warning('请先选择资产'); return }
   if (!assetsAllowAction(items, action)) { ElMessage.warning(actionStatusWarning(action)); return }
-  initializeActionForm(items, action)
+  await initializeActionForm(items, action)
 }
-const openBlankAction = (action: AssetCommand): void => initializeActionForm([], action)
-const openAction = (item: AssetRecord, action: AssetCommand): void => openActionForIds([item], action)
+const openBlankAction = async (action: AssetCommand): Promise<void> => initializeActionForm([], action)
+const openAction = async (item: AssetRecord, action: AssetCommand): Promise<void> => openActionForIds([item], action)
 const personSearch = directorySearch
 const selectPerson = (person: DirectoryPerson): void => {
   actionForm.person = person.name
@@ -1131,9 +1132,9 @@ const emptyEditForm = (): EditForm => ({
 })
 const editForm = reactive<EditForm>(emptyEditForm())
 const editSource = computed(() => assets.value.find((item) => item.id === editIds.value[0]))
-const openEdit = (items: AssetRecord[], batch = false): void => {
+const openEdit = async (items: AssetRecord[], batch = false): Promise<void> => {
   if (!items.length) { ElMessage.warning('请先选择资产'); return }
-  void loadAuthorizedAdministrators()
+  await Promise.all([loadStore(), loadAuthorizedAdministrators()])
   editAction.value = batch ? 'batch-edit' : 'edit'
   editIds.value = items.map((item) => item.id)
   const source = items[0]
@@ -1628,7 +1629,7 @@ const disposeSelected = (): void => {
 }
 const handleAssetDisposalCreated = (): void => { selected.value = [] }
 onMounted(() => {
-  if (props.mode === 'list') void Promise.all([loadAssets(), loadOperations()])
+  if (props.mode === 'list') void Promise.all([loadAssets(), loadOperations(), loadStore()])
   else void load()
 })
 </script>
