@@ -25,11 +25,6 @@ describe('useAssets', () => {
     api.fetchAssetCatalog.mockReset()
     api.fetchAssetCatalog
       .mockResolvedValueOnce({ items: [asset('AST-1', '笔记本')], disposedCount: 2 })
-      .mockResolvedValueOnce({ items: [
-        { ...asset('AST-1', '笔记本', '领用'), owner: '张三' },
-        asset('AST-2', '显示器')
-      ], disposedCount: 2 })
-      .mockResolvedValueOnce({ items: [{ ...asset('AST-1', '笔记本', '领用'), owner: '张三' }], disposedCount: 3 })
     const assets = useAssets()
     await assets.load(true)
     expect(assets.assets.value.map((item) => item.id)).toEqual(['AST-1'])
@@ -42,12 +37,12 @@ describe('useAssets', () => {
     api.runAssetCommand.mockResolvedValue([{ ...asset('AST-1', '笔记本', '领用'), owner: '张三' }])
     await assets.command('receive', ['AST-1'], { receiver: '张三' })
     expect(assets.assets.value.find((item) => item.id === 'AST-1')).toMatchObject({ status: '领用', owner: '张三' })
-    expect(api.fetchAssetCatalog).toHaveBeenCalledTimes(2)
+    expect(api.fetchAssetCatalog).toHaveBeenCalledTimes(1)
 
     api.runAssetCommand.mockResolvedValue([])
     await assets.command('delete', ['AST-2'], {})
     expect(assets.assets.value.map((item) => item.id)).toEqual(['AST-1'])
-    expect(assets.disposedCount.value).toBe(3)
+    expect(assets.disposedCount.value).toBe(2)
   })
 
   it('surfaces failed primary asset loading', async () => {

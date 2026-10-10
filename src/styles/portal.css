@@ -9548,6 +9548,10 @@ button.self-service-category-chip.more:hover {
   border-color: #0d83c2;
 }
 
+.stocktake-mobile-create-bar {
+  display: none;
+}
+
 .stocktake-withdraw-btn {
   color: #b42318;
   border-color: #f0c7c3;
@@ -10216,6 +10220,284 @@ button.self-service-category-chip.more:hover {
 .stocktake-employee-upload:has(img) { padding: 8px; }
 .stocktake-employee-serial { max-width: 460px; }
 .stocktake-employee-count-dialog .el-button--danger.is-plain { color: #ef4444; border-color: #ff7676; background: #fff; }
+
+.stocktake-view--mobile {
+  height: auto;
+  padding-bottom: 76px;
+  overflow: visible;
+}
+
+.stocktake-view--mobile .stocktake-panel {
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+}
+
+.stocktake-view--mobile .stocktake-toolbar {
+  display: none;
+}
+
+.stocktake-view--mobile .stocktake-table-shell {
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+.stocktake-view--mobile .stocktake-table-actions {
+  min-height: 42px;
+  margin-bottom: 8px;
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.stocktake-view--mobile .stocktake-table-scroll {
+  max-width: 100%;
+  overflow: visible;
+}
+
+.stocktake-view--mobile .stocktake-list-table,
+.stocktake-mobile-layer .stocktake-detail-list-table,
+.stocktake-mobile-layer .stocktake-items table {
+  display: block;
+  width: 100%;
+  /* The desktop column resizing directive sets an inline minimum width. */
+  min-width: 0 !important;
+}
+
+.stocktake-view--mobile .stocktake-list-table thead,
+.stocktake-mobile-layer .stocktake-detail-list-table thead {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.stocktake-view--mobile .stocktake-list-table thead tr,
+.stocktake-mobile-layer .stocktake-detail-list-table thead tr {
+  display: block;
+}
+
+.stocktake-view--mobile .stocktake-list-table th,
+.stocktake-view--mobile .stocktake-list-table colgroup,
+.stocktake-mobile-layer .stocktake-detail-list-table th,
+.stocktake-mobile-layer .stocktake-detail-list-table colgroup,
+.stocktake-mobile-layer .stocktake-items thead {
+  display: none;
+}
+
+.stocktake-view--mobile .stocktake-list-table th.stocktake-select-cell,
+.stocktake-mobile-layer .stocktake-detail-list-table th.stocktake-select-cell {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: auto;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+}
+
+.stocktake-view--mobile .stocktake-list-table th.stocktake-select-cell::after { content: '全选盘点单'; }
+.stocktake-mobile-layer .stocktake-detail-list-table th.stocktake-select-cell::after { content: '全选可审核资产'; }
+
+.stocktake-view--mobile .stocktake-list-table tbody,
+.stocktake-mobile-layer .stocktake-detail-list-table tbody,
+.stocktake-mobile-layer .stocktake-items tbody {
+  display: grid;
+  gap: 12px;
+}
+
+.stocktake-view--mobile .stocktake-list-table tbody tr,
+.stocktake-mobile-layer .stocktake-detail-list-table tbody tr,
+.stocktake-mobile-layer .stocktake-items tbody tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  padding: 12px;
+  border: 1px solid #dce6ef;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.stocktake-view--mobile .stocktake-list-table td,
+.stocktake-mobile-layer .stocktake-detail-list-table td,
+.stocktake-mobile-layer .stocktake-items td {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.stocktake-view--mobile .stocktake-list-table td[data-label]::before,
+.stocktake-mobile-layer .stocktake-detail-list-table td[data-label]::before,
+.stocktake-mobile-layer .stocktake-items td[data-label]::before {
+  content: attr(data-label);
+  color: #7b8b9c;
+  font-size: 11px;
+}
+
+.stocktake-view--mobile .stocktake-list-table td[data-column-key="name"],
+.stocktake-view--mobile .stocktake-list-table td[data-column-key="actions"],
+.stocktake-view--mobile .stocktake-list-table .stocktake-select-cell,
+.stocktake-mobile-layer .stocktake-detail-list-table .stocktake-select-cell,
+.stocktake-mobile-layer .stocktake-detail-list-table td[data-column-key="name"],
+.stocktake-mobile-layer .stocktake-item-actions,
+.stocktake-mobile-layer .stocktake-items td:last-child,
+.stocktake-view--mobile .empty-row td,
+.stocktake-mobile-layer .empty-row td {
+  grid-column: 1 / -1;
+}
+
+.stocktake-view--mobile .stocktake-name-link,
+.stocktake-view--mobile .stocktake-order-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.stocktake-view--mobile .stocktake-row-actions,
+.stocktake-mobile-layer .stocktake-detail-list-table td.stocktake-item-actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.stocktake-mobile-layer .stocktake-detail-list-table tr:not(.stocktake-fields-expanded) td[data-column-key]:not([data-column-key="name"]):not([data-column-key="assetCode"]):not([data-column-key="result"]):not([data-column-key="reviewStatus"]):not([data-column-key="location"]) {
+  display: none;
+}
+
+.stocktake-view--mobile .stocktake-row-actions button,
+.stocktake-mobile-layer .stocktake-item-actions .btn,
+.stocktake-mobile-layer .stocktake-items .btn {
+  min-height: 36px;
+}
+
+.stocktake-view--mobile .stocktake-mobile-create-bar {
+  position: fixed;
+  z-index: 18;
+  right: 0;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  left: 0;
+  box-sizing: border-box;
+  padding: 8px 24px;
+  display: flex;
+  justify-content: center;
+  border-top: 1px solid #edf0f2;
+  background: rgba(255, 255, 255, .98);
+  box-shadow: 0 -3px 10px rgba(28, 44, 64, .06);
+}
+
+.stocktake-view--mobile .stocktake-mobile-create-bar .btn {
+  width: min(528px, 100%);
+  min-height: 46px;
+  border-radius: 9px;
+  font-size: 15px;
+}
+
+.stocktake-mobile-layer.stocktake-detail-drawer .el-drawer__header {
+  padding: 16px 12px;
+}
+
+.stocktake-mobile-layer.stocktake-detail-drawer .el-drawer__body {
+  padding-inline: 12px;
+  display: block;
+  overflow-y: auto;
+}
+
+.stocktake-mobile-layer .stocktake-detail-table-shell,
+.stocktake-mobile-layer .stocktake-detail-table-shell .asset-table-scroll,
+.stocktake-mobile-layer .stocktake-items {
+  max-height: none;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+.stocktake-mobile-layer .stocktake-filter-group {
+  width: 100%;
+  align-items: flex-start;
+  flex-direction: column;
+}
+
+.stocktake-mobile-layer .stocktake-filter-options {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.stocktake-mobile-layer .stocktake-filter-options button {
+  flex-shrink: 0;
+}
+
+.stocktake-mobile-layer .stocktake-detail-actionbar {
+  align-items: stretch;
+}
+
+.stocktake-mobile-layer .stocktake-detail-search,
+.stocktake-mobile-layer .stocktake-detail-scan {
+  width: 100% !important;
+  max-width: none;
+  flex-basis: 100%;
+  margin-left: 0;
+}
+
+.el-dialog.stocktake-mobile-layer,
+.el-dialog.stocktake-mobile-layer.stocktake-create-dialog {
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+}
+
+.el-dialog.stocktake-mobile-layer .el-dialog__body {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+
+.el-dialog.stocktake-mobile-layer .el-dialog__footer {
+  flex-shrink: 0;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+.stocktake-mobile-date-popper {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+}
+
+.stocktake-mobile-date-popper .el-date-range-picker {
+  width: min(360px, calc(100vw - 24px));
+}
+
+.stocktake-mobile-date-popper .el-date-range-picker .el-picker-panel__body {
+  min-width: 0;
+}
+
+.stocktake-mobile-date-popper .el-date-range-picker__content {
+  display: block;
+  width: 100%;
+}
+
+.stocktake-mobile-date-popper .el-date-range-picker__content.is-left {
+  border-right: 0;
+  border-bottom: 1px solid var(--line);
+}
 
 @media (min-width: 761px) {
   .employee-terminal-view .page:has(.stocktake-employee-page) {

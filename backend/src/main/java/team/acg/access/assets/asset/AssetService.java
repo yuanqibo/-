@@ -404,7 +404,7 @@ public class AssetService {
         Map<String, JsonNode> importOperations = isImportAction(action)
             ? importOperations(requestedIds, fields)
             : Map.of();
-        repository.lockForWrite();
+        if (!delegated) repository.lockForWrite();
         List<JsonNode> assets = repository.findAll();
         Map<String, ObjectNode> selected = new LinkedHashMap<>();
         assets.forEach(asset -> {

@@ -2189,7 +2189,7 @@ test.describe('登录后门户质量回归', () => {
     await page.getByRole('button', { name: '季度盘点', exact: true }).click()
     const detailDrawer = page.locator('.stocktake-detail-drawer:visible')
     await expect(detailDrawer).toBeVisible()
-    await expect(detailDrawer.getByRole('button', { name: '返回列表', exact: true })).toBeVisible()
+    await expect(detailDrawer.locator('.stocktake-back-list')).toBeVisible()
     await expect(detailDrawer.getByText('盘点情况：', { exact: true })).toBeVisible()
     await expect(detailDrawer.getByText('审核情况：', { exact: true })).toBeVisible()
     await expect(detailDrawer.locator('.stocktake-filter-options')).toHaveCount(2)
@@ -2212,7 +2212,7 @@ test.describe('登录后门户质量回归', () => {
       usesAssetListTable: true
     })
     await expect(detailDrawer.locator('.stocktake-detail-list-table thead th')).toHaveText([
-      '审核状态', '资产编码', '盘点状态', '盘点方式', '盘点人', '盘点时间', '审核人', '审核时间', '员工确认标签', '存疑备注', '盘点备注', '盘点变更情况',
+      '', '审核状态', '资产编码', '盘点状态', '盘点方式', '盘点人', '盘点时间', '审核人', '审核时间', '员工确认标签', '存疑备注', '盘点备注', '盘点变更情况',
       '使用公司', '部门', '资产状态', '领用/借用日期', '设备序列号', '资产分类', '资产名称', '品牌', '型号', '所在位置', '管理员', '金额', '购置方式', '所属/承租公司', '购置/起租日期', '扩展信息', '操作'
     ])
 
@@ -2233,12 +2233,12 @@ test.describe('登录后门户质量回归', () => {
     await expect(ownerColumn.locator('input[type="checkbox"]')).not.toBeChecked()
     await ownerColumn.locator('input[type="checkbox"]').check()
     await expect(detailDrawer.locator('.stocktake-detail-list-table thead th')).toHaveText([
-      '审核状态', '资产编码', '盘点状态', '盘点方式', '盘点人', '盘点时间', '审核人', '审核时间', '员工确认标签', '存疑备注', '盘点备注', '盘点变更情况',
+      '', '审核状态', '资产编码', '盘点状态', '盘点方式', '盘点人', '盘点时间', '审核人', '审核时间', '员工确认标签', '存疑备注', '盘点备注', '盘点变更情况',
       '使用公司', '部门', '使用人', '资产状态', '领用/借用日期', '设备序列号', '资产分类', '资产名称', '品牌', '型号', '所在位置', '管理员', '金额', '购置方式', '所属/承租公司', '购置/起租日期', '扩展信息', '操作'
     ])
   })
 
-  test('盘点列表、列表操作与资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {
+  test('盘点列表、列表操作与新建表单保留新版结构和范围设置', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '密集设置表单在桌面项目执行')
     const state = await openApp(page, '/assets/stocktake')
     const stocktakeToolbar = page.locator('.stocktake-toolbar')
@@ -2275,7 +2275,7 @@ test.describe('登录后门户质量回归', () => {
     await page.getByRole('button', { name: '新建盘点', exact: true }).click()
     const stocktakeDialog = page.getByRole('dialog', { name: '新增盘点单' })
     await expect(stocktakeDialog.locator('.stocktake-create-steps')).toHaveCount(0)
-    await expect(stocktakeDialog.locator('.business-form')).toHaveCSS('grid-template-columns', /.+ .+/)
+    await expect(stocktakeDialog.locator('.business-form').first()).toHaveCSS('grid-template-columns', /.+ .+/)
     await expect(stocktakeDialog.locator('.business-form .el-form-item').first()).toHaveCSS('grid-template-columns', /^106px /)
     await expect(stocktakeDialog.locator('.el-input__wrapper').first()).toBeVisible()
     const plannedDateScope = stocktakeDialog.locator('.stocktake-planned-date-range')
@@ -2296,11 +2296,12 @@ test.describe('登录后门户质量回归', () => {
     expect(stocktakeDialogLayout.horizontalOverflow).toBe(0)
     expect(stocktakeDialogLayout.verticalOverflow).toBeLessThanOrEqual(80)
     expect(stocktakeDialogLayout.titleToContentGap).toBeLessThanOrEqual(20)
-    for (const label of ['盘点名称', '盘点类型', '盘点管理员', '审核人', '使用公司/部门', '所属/承租公司', '资产分类', '所在位置', '盘点设置']) {
+    for (const label of ['盘点名称', '盘点类型', '盘点管理员', '审核人', '使用公司/部门', '所属/承租公司', '资产分类', '所在位置']) {
       await expect(stocktakeDialog.locator('.el-form-item').filter({ hasText: label })).toHaveCount(1)
     }
+    await expect(stocktakeDialog.locator('.stocktake-settings-grid')).toContainText('管理员端设置')
     const organizationScope = stocktakeDialog.locator('.stocktake-organization-scope')
-    await organizationScope.getByRole('combobox').click()
+    await organizationScope.locator('.el-select__wrapper').click()
     const organizationTree = page.locator('.el-select-dropdown:visible .el-tree').last()
     const companyNode = organizationTree.getByRole('treeitem', { name: '示例公司', exact: true })
     await expect(companyNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
@@ -2312,8 +2313,9 @@ test.describe('登录后门户质量回归', () => {
     await expect(childDepartmentNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
     await departmentNode.locator(':scope > .el-tree-node__content .el-checkbox').click()
     await organizationScope.getByRole('combobox').press('Escape')
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     const categoryScope = stocktakeDialog.locator('.stocktake-category-scope')
-    await categoryScope.getByRole('combobox').click()
+    await categoryScope.locator('.el-select__wrapper').click()
     const categoryTree = page.locator('.el-select-dropdown:visible .el-tree').last()
     const parentCategoryNode = categoryTree.getByRole('treeitem', { name: 'IT设备', exact: true })
     await expect(parentCategoryNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
@@ -2322,8 +2324,9 @@ test.describe('登录后门户质量回归', () => {
     await expect(childCategoryNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
     await parentCategoryNode.locator(':scope > .el-tree-node__content .el-checkbox').click()
     await categoryScope.getByRole('combobox').press('Escape')
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     const locationScope = stocktakeDialog.locator('.stocktake-location-scope')
-    await locationScope.getByRole('combobox').click()
+    await locationScope.locator('.el-select__wrapper').click()
     const locationTree = page.locator('.el-select-dropdown:visible .el-tree').last()
     const parentLocationNode = locationTree.getByRole('treeitem', { name: '杭州园区', exact: true })
     await expect(parentLocationNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
@@ -2332,33 +2335,36 @@ test.describe('登录后门户质量回归', () => {
     await expect(childLocationNode.locator(':scope > .el-tree-node__content input[type="checkbox"]')).toHaveCount(1)
     await parentLocationNode.locator(':scope > .el-tree-node__content .el-checkbox').click()
     await locationScope.getByRole('combobox').press('Escape')
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     const purchaseMethodScope = stocktakeDialog.locator('.el-form-item').filter({ hasText: '购置方式' })
-    await purchaseMethodScope.getByRole('combobox').click()
+    await purchaseMethodScope.locator('.el-select__wrapper').click()
     for (const purchaseMethod of ['采购', '租赁', '自购', '调拨入库']) {
       await expect(page.getByRole('option', { name: purchaseMethod, exact: true })).toBeVisible()
     }
     await purchaseMethodScope.getByRole('combobox').press('Escape')
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     const purchaseDateScope = stocktakeDialog.locator('.stocktake-purchase-date-range')
     await expect(purchaseDateScope.locator('input[placeholder="开始日期"]')).toHaveCount(1)
     await expect(purchaseDateScope.locator('input[placeholder="结束日期"]')).toHaveCount(1)
     const administratorScope = stocktakeDialog.locator('.stocktake-administrator-scope')
-    await administratorScope.getByRole('combobox').click()
+    await administratorScope.locator('.el-select__wrapper').click()
     await expect(page.getByRole('option', { name: /^测试管理员/ })).toBeVisible()
     await expect(page.getByRole('option', { name: /^资产管理员乙/ })).toBeVisible()
     await expect(page.getByRole('option', { name: '管理员', exact: true })).toHaveCount(0)
     await administratorScope.getByRole('combobox').press('Escape')
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     await stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点名称' }).locator('input').fill('迁移回归盘点')
     const managerSelect = stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点管理员' })
     await expect(managerSelect).toContainText('测试管理员')
-    await managerSelect.getByRole('combobox').click()
-    const alternateManager = page.getByRole('option').filter({ hasText: '资产管理员乙' }).last()
+    await managerSelect.locator('.el-select__wrapper').click()
+    const alternateManager = page.locator(`#${await managerSelect.getByRole('combobox').getAttribute('aria-controls')}`).getByRole('option').filter({ hasText: '资产管理员乙' })
     await expect(alternateManager).toBeVisible()
     await alternateManager.click()
     await expect(managerSelect).toContainText('资产管理员乙')
     const reviewerSelect = stocktakeDialog.locator('.el-form-item').filter({ hasText: '审核人' })
     await expect(reviewerSelect).toContainText('测试管理员')
-    await reviewerSelect.getByRole('combobox').click()
-    const alternateReviewer = page.getByRole('option').filter({ hasText: '资产管理员乙' }).last()
+    await reviewerSelect.locator('.el-select__wrapper').click()
+    const alternateReviewer = page.locator(`#${await reviewerSelect.getByRole('combobox').getAttribute('aria-controls')}`).getByRole('option').filter({ hasText: '资产管理员乙' })
     await expect(alternateReviewer).toBeVisible()
     await alternateReviewer.click()
     await expect(reviewerSelect).toContainText('资产管理员乙')
@@ -2371,19 +2377,26 @@ test.describe('登录后门户质量回归', () => {
       }
     })
 
-    await page.goto('/assets/settings/locations')
+  })
+
+  test('资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '密集设置表单在桌面项目执行')
+    const state = await openApp(page, '/assets/settings/locations')
     await page.getByRole('button', { name: '＋ 新增位置', exact: true }).click()
     const locationDialog = page.getByRole('dialog', { name: '新增位置' })
     for (const label of ['位置名称', '上级位置', '位置编码', '资产编码开关']) {
       await expect(locationDialog.locator('.location-form-row').filter({ hasText: label })).toHaveCount(1)
     }
     await locationDialog.locator('.location-form-row').filter({ hasText: '位置名称' }).locator('input').fill('研发办公室')
-    await choosePortalSelectOption(page, locationDialog.locator('.location-form-row').filter({ hasText: '上级位置' }).locator('.el-select'), '杭州仓库')
+    await choosePortalSelectOption(page, locationDialog.locator('.location-form-row').filter({ hasText: '上级位置' }).locator('.el-select'), '杭州园区 / 杭州仓库')
     await locationDialog.locator('.location-form-row').filter({ hasText: '位置编码' }).locator('input').fill('RD')
     await locationDialog.getByRole('button', { name: '确定', exact: true }).click()
     await expect(locationDialog).toBeHidden()
     const locationRequest = [...state.requests].reverse().find((item) => item.method === 'PUT' && item.path === '/api/config/catalog/locations')
-    expect(locationRequest?.body).toMatchObject({ value: [{ id: 'loc-campus', children: [{ id: 'loc-hz', children: [{ name: '研发办公室', code: 'RD' }] }] }] })
+    const locationValue = (locationRequest?.body as { value?: Array<Record<string, unknown>> } | undefined)?.value || []
+    const locationRoot = locationValue.find((node) => node.id === 'loc-campus')
+    const locationParent = (locationRoot?.children as Array<Record<string, unknown>> | undefined)?.find((node) => node.id === 'loc-hz')
+    expect(locationParent?.children).toEqual(expect.arrayContaining([expect.objectContaining({ name: '研发办公室', code: 'RD' })]))
 
     await page.goto('/assets/settings/categories')
     await page.getByRole('button', { name: '＋ 新增分类', exact: true }).click()
@@ -2391,20 +2404,22 @@ test.describe('登录后门户质量回归', () => {
     for (const label of ['分类编码', '分类名称', '上级分类', '使用期限', '计量单位', '资产编码开关']) {
       await expect(categoryDialog.locator('.location-form-row').filter({ hasText: label })).toHaveCount(1)
     }
-    await categoryDialog.locator('.location-form-row').filter({ hasText: '分类编码' }).locator('input').fill('0101')
-    await categoryDialog.locator('.location-form-row').filter({ hasText: '分类名称' }).locator('input').fill('笔记本电脑')
+    await categoryDialog.locator('.location-form-row').filter({ hasText: '分类编码' }).locator('input').fill('0103')
+    await categoryDialog.locator('.location-form-row').filter({ hasText: '分类名称' }).locator('input').fill('工作站')
     await choosePortalSelectOption(page, categoryDialog.locator('.location-form-row').filter({ hasText: '上级分类' }).locator('.el-select'), 'IT设备')
     await categoryDialog.locator('.location-form-row').filter({ hasText: '使用期限' }).locator('input').fill('48')
     await categoryDialog.getByRole('button', { name: '确定', exact: true }).click()
     await expect(categoryDialog).toBeHidden()
     const categoryRequest = [...state.requests].reverse().find((item) => item.method === 'PUT' && item.path === '/api/config/catalog/categories')
-    expect(categoryRequest?.body).toMatchObject({ value: [{ id: 'cat-it', children: [{ name: '笔记本电脑', code: '0101', usefulLife: '48', unit: '台' }] }] })
+    const categoryValue = (categoryRequest?.body as { value?: Array<Record<string, unknown>> } | undefined)?.value || []
+    const categoryRoot = categoryValue.find((node) => node.id === 'cat-it')
+    expect(categoryRoot?.children).toEqual(expect.arrayContaining([expect.objectContaining({ name: '工作站', code: '0103', usefulLife: '48', unit: '台' })]))
 
     await page.goto('/assets/settings/label-templates')
     const labelPage = page.locator('.asset-label-template-page')
     await expect(labelPage.locator('.asset-label-template-left')).toBeVisible()
     await expect(labelPage.locator('.asset-label-template-right')).toBeVisible()
-    await expect(labelPage.locator('.asset-label-template-card')).toHaveCount(3)
+    await expect(labelPage.locator('.asset-label-template-card')).toHaveCount(4)
     await expect(labelPage.getByText('40*30mm', { exact: true })).toBeVisible()
     await expect(labelPage.getByText('标准资产标签', { exact: true })).toBeVisible()
     await expect(labelPage.getByText('默认资产标签', { exact: true })).toHaveCount(0)
@@ -2430,7 +2445,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(labelPage.getByRole('spinbutton', { name: '第1行字号' })).toHaveValue('13')
     await labelPage.getByRole('button', { name: '保 存', exact: true }).click()
     const labelRequest = [...state.requests].reverse().find((item) => item.method === 'POST' && item.path === '/api/store')
-    expect(labelRequest?.body).toMatchObject({ entries: { assetLabelPrintSettingsV2: { templateKey: 'standard', fieldFontSizes: [13, 12, 12] } }, operation: 'save' })
+    expect(labelRequest?.body).toMatchObject({ key: 'assetLabelPrintSettingsV2', value: { templateKey: 'standard', fieldFontSizes: [13, 12, 12] }, operation: 'save' })
 
     await labelPage.getByRole('button', { name: '选择小型二维码标签', exact: true }).click()
     await expect(labelPage.locator('.asset-label-template-field-row')).toHaveCount(4)

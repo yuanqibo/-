@@ -12,6 +12,7 @@ import team.acg.access.assets.asset.AssetPartyResolver;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 
@@ -111,10 +112,17 @@ public class LegacyAssetOperationGateway {
             default -> throw new IllegalArgumentException("Unsupported AMS asset operation: " + action);
         }
 
+        Map<Long, JsonNode> snapshots = sourceIds.size() == 1
+            ? Map.of(sourceIds.get(0), client.queryAssetSnapshot(sourceIds.get(0)))
+            : client.queryAssetSnapshots(sourceIds);
+        assets.lockForWrite();
         Instant refreshedAt = Instant.now();
         List<JsonNode> refreshed = new ArrayList<>();
         for (long sourceId : sourceIds) {
-            JsonNode snapshot = client.queryAssetSnapshot(sourceId);
+            JsonNode snapshot = snapshots.get(sourceId);
+            if (snapshot == null) {
+                throw new IllegalStateException("AMS operation did not return the requested asset snapshot: " + sourceId);
+            }
             writer.upsert(snapshot, refreshedAt);
             JsonNode current = assets.find("legacy-asset-" + sourceId);
             if (current == null) {

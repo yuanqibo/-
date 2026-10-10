@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,17 +59,30 @@ public class LegacyAmsClient {
      * Use it for changed rows as well as full snapshots so workflow markers do not disappear.
      */
     JsonNode queryAssetSnapshot(long assetId) {
+        return queryAssetSnapshots(java.util.List.of(assetId)).get(assetId);
+    }
+
+    Map<Long, JsonNode> queryAssetSnapshots(Collection<Long> assetIds) {
+        if (assetIds == null || assetIds.isEmpty()) return Map.of();
+        var uniqueIds = assetIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
         ObjectNode param = mapper.createObjectNode()
             .put("pageNum", 1)
-            .put("pageSize", 1)
+            .put("pageSize", Math.min(Math.max(uniqueIds.size(), 1), 500))
             .put("isDispose", 1);
-        param.putArray("assetIdList").add(assetId);
+        var requested = param.putArray("assetIdList");
+        uniqueIds.forEach(requested::add);
         JsonNode items = post("/openApi/asset/pageAsset", param).path("list");
         if (!items.isArray()) throw new LegacyAmsException("Legacy AMS pageAsset response has no list");
+        Map<Long, JsonNode> snapshots = new LinkedHashMap<>();
         for (JsonNode item : items) {
-            if (item.path("assetId").asLong(0) == assetId) return item;
+            long id = item.path("assetId").asLong(0);
+            if (id > 0 && uniqueIds.contains(id)) snapshots.putIfAbsent(id, item);
         }
-        throw new LegacyAmsException("Legacy AMS pageAsset response has no requested asset: " + assetId);
+        if (snapshots.size() != uniqueIds.size()) {
+            long missing = uniqueIds.stream().filter(id -> !snapshots.containsKey(id)).findFirst().orElse(0L);
+            throw new LegacyAmsException("Legacy AMS pageAsset response has no requested asset: " + missing);
+        }
+        return Map.copyOf(snapshots);
     }
 
     JsonNode pageAssets(int page, int size, boolean includeDisposed) {

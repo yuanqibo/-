@@ -33,7 +33,15 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 import MobilePage from '../../../src/views/MobilePage.vue'
 
 const mountPage = () => mount(MobilePage, {
-  global: { stubs: { 'el-icon': true } }
+  global: {
+    stubs: {
+      'el-icon': true, 'el-tooltip': true, 'el-option': true, 'el-select': true, 'el-date-picker': true,
+      'el-drawer': true, 'el-dropdown-item': true, 'el-dropdown-menu': true, 'el-dropdown': true, 'el-input': true,
+      'el-checkbox': true, 'el-form-item': true, 'el-radio-button': true, 'el-radio-group': true, 'el-form': true,
+      'el-tree-select': true, 'el-button': true, 'el-dialog': true, 'el-radio': true, 'el-divider': true
+    },
+    directives: { loading: () => undefined, 'resizable-columns': () => undefined }
+  }
 })
 
 describe('MobilePage ECP session gate', () => {
@@ -351,10 +359,10 @@ describe('MobilePage ECP session gate', () => {
     mocks.usePortalSession.mockReturnValue({
       ready: ref(true),
       user: ref({
-        name: '资产管理员', externalSubject: 'ecp:manager-1', managerRoleCode: 'admin',
+        name: '资产管理员', externalSubject: 'ecp:manager-1', roleCode: 'admin', managerRoleCode: 'admin',
         permissionCodes: [
           'asset:item:view', 'asset:item:create', 'asset:inbound:view', 'asset:receive_return:view', 'asset:borrow_return:view',
-          'asset:stocktake:view', 'asset:disposal:view', 'asset:request:view', 'asset:request:create', 'asset:request:review',
+          'asset:stocktake:view', 'asset:stocktake:create', 'asset:stocktake:update', 'asset:stocktake:count', 'asset:disposal:view', 'asset:request:view', 'asset:request:create', 'asset:request:review',
           'asset:item:receive', 'asset:item:return', 'asset:item:handover', 'asset:item:borrow', 'asset:item:borrowReturn'
         ]
       }),
@@ -374,6 +382,9 @@ describe('MobilePage ECP session gate', () => {
         { id: 'GH-MOBILE-001', type: 'BORROW_RETURN', assetId: 'AST-BORROWED', assetName: '已归还投影仪', assetCode: 'BORROW-RETURN-001', assetCategory: '投影仪', status: '已完成', date: '2026-09-08', party: '王五', location: '杭州仓库' }
       ]),
       disposedCount: ref(3),
+      business: ref({ stocktakes: [{ id: 'STK-MOBILE-001', name: '移动端季度盘点', type: 'NORMAL', progress: '盘点中', total: 3, checked: 1, diff: 0, items: [] }] }),
+      store: ref({}),
+      load: vi.fn().mockResolvedValue(undefined),
       loadAssets,
       loadOperations,
       create
@@ -408,6 +419,19 @@ describe('MobilePage ECP session gate', () => {
     await wrapper.find('.manager-mobile-count button').trigger('click')
     expect(wrapper.find('.manager-mobile-count').text()).toContain('共 3 项资产')
     const workspaceButton = wrapper.findAll('button').find((button) => button.text().trim() === '工作台')
+    await workspaceButton?.trigger('click')
+    expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10)
+    const stocktakeButton = wrapper.findAll('button').find((button) => button.text().trim() === '资产盘点')
+    await stocktakeButton?.trigger('click')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.stocktake-view--mobile').exists()).toBe(true)
+    expect(wrapper.find('.stocktake-list-table').text()).toContain('移动端季度盘点')
+    expect(wrapper.find('.stocktake-toolbar button').exists()).toBe(false)
+    const stocktakePanel = wrapper.find('.stocktake-panel')
+    const stocktakeTableShell = stocktakePanel.find('.stocktake-table-shell')
+    const stocktakeCreateBar = stocktakePanel.find('.stocktake-mobile-create-bar')
+    expect(stocktakeCreateBar.exists()).toBe(true)
+    expect(Array.from(stocktakePanel.element.children).indexOf(stocktakeCreateBar.element)).toBeGreaterThan(Array.from(stocktakePanel.element.children).indexOf(stocktakeTableShell.element))
     await workspaceButton?.trigger('click')
     expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10)
     expect(wrapper.get('#manager-workspace-assets').text()).toBe('资产管理')

@@ -222,9 +222,11 @@ const command = async (action: AssetCommand, assetIds: string[], fields: Record<
     replaceAssets(items)
   }
 
-  // Command responses may only contain the affected assets. Refresh the full
-  // catalog so cached list pages immediately reflect every server-side change.
-  await Promise.all([reloadOperations(), loadAssets(true)])
+  // The command response contains every affected asset. Do not block the
+  // operation completion on reloading the full catalog; that request also
+  // performs directory enrichment for every asset. Refresh history in the
+  // background so the current list is immediately usable.
+  void reloadOperations()
 }
 
 const saveCatalogValue = async (domain: 'categories' | 'locations', value: unknown): Promise<void> => {

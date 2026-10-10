@@ -83,6 +83,7 @@ const jsonBody = (request: Request): unknown => {
 }
 
 export const installApiMocks = async (page: Page, options: ApiMockOptions = {}): Promise<ApiMockState> => {
+  await page.route('https://lf-scm-cn.feishucdn.com/**', route => route.fulfill({ contentType: 'application/javascript', body: '' }))
   const currentAssets: Array<Record<string, unknown>> = (options.assets || assets).map((item) => ({ ...item }))
   const currentDisposals: Array<Record<string, unknown>> = []
   const businessRequests: Array<Record<string, unknown>> = (options.approvals || requests).map((item) => ({ ...item }))
@@ -122,7 +123,7 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
       }
     }
   }
-  await page.route('**/api/**', async (route) => {
+  await page.route(url => url.pathname.startsWith('/api/'), async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     const method = request.method()

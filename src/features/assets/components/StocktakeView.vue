@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowDown, MoreFilled, Search, Setting } from '@element-plus/icons-vue'
+import { ArrowDown, FullScreen, MoreFilled, Search, Setting } from '@element-plus/icons-vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useTerminalMode } from '../../../core/auth/terminal-mode'
 import { useAssets } from '../composables/useAssets'
+import { extractScannedAssetCode } from '../composables/assetScan'
+import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../composables/feishuScan'
 import { fetchStocktakeManagers } from '../api/assets.api'
 import { getStocktakeOrganizationConsole } from '../../organization/api/organization-directory.api'
 import type { OrganizationNode } from '../../organization/types/organization-directory'
 import { ASSET_PURCHASE_METHOD_OPTIONS } from '../types/assets'
 import type { BusinessRecord, CatalogNode, DirectoryPerson, StocktakeCategoryScope, StocktakeItem, StocktakeLocationScope, StocktakeOrganizationScope, StocktakeScope } from '../types/assets'
+
+const props = defineProps<{ mobile?: boolean }>()
 
 const {
   state, assets, business, store, load, createStocktake, withdrawStocktake, countStocktakeAsset,
@@ -35,6 +39,8 @@ const employeeFilter = ref('')
 const countTarget = ref<StocktakeItem | null>(null)
 const gainMode = ref(false)
 const scanCode = ref('')
+const scanBusy = ref(false)
+const expandedDetailIds = ref<string[]>([])
 const selectedReviewIds = ref<string[]>([])
 const selectedTaskIds = ref<string[]>([])
 const employeeTaskTab = ref<'PENDING' | 'SUBMITTED'>('PENDING')
@@ -181,7 +187,7 @@ const detailAdvancedDraft = reactive<StocktakeDetailAdvancedSearch>(defaultStock
 const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const can = (code: string): boolean => permissions.value.has(code)
 const rows = computed(() => business.value.stocktakes || [])
-const isEmployeeWorkspace = computed(() => isEmployeeTerminal.value || !can('asset:stocktake:update'))
+const isEmployeeWorkspace = computed(() => !props.mobile && (isEmployeeTerminal.value || !can('asset:stocktake:update')))
 const stocktakeProgresses = computed(() => Array.from(new Set([
   '未开始', '盘点中', '待审核', '待盈亏处理', '已完成', '已归档', '已撤回',
   ...rows.value.map((item) => stocktakeProgress(item))
@@ -923,6 +929,8 @@ function isEditable(progress: string | undefined): boolean {
 }
 function openDetail(item: BusinessRecord, tab: 'items' | 'employees' | 'exceptions' | 'settlement' = 'items'): void {
   selectedReviewIds.value = []
+  expandedDetailIds.value = []
+  scanCode.value = ''
   employeeFilter.value = ''
   resultFilter.value = 'ALL'
   reviewFilter.value = 'ALL'
@@ -1002,15 +1010,34 @@ function employeeFieldEditable(field: EmployeeFieldKey): boolean { return employ
 function canAddGain(): boolean { return !isEmployeeCount() || taskSetting('allowEmployeeAdd') }
 function scanMatches(item: StocktakeItem, code: string): boolean {
   const snapshot = item.assetSnapshot as Record<string, unknown> | undefined
-  const scanned = code.trim()
+  const scanned = extractScannedAssetCode(code)
   return Boolean(scanned) && [item.assetId, item.assetCode, snapshot?.sn, snapshot?.assetTag]
     .map(value => String(value || '').trim()).filter(Boolean).includes(scanned)
 }
 function openScannedAsset(): void {
-  const code = scanCode.value.trim()
+  const code = extractScannedAssetCode(scanCode.value)
+  scanCode.value = code
   const item = detail.value?.items?.find(candidate => scanMatches(candidate, code))
   if (!item) { ElMessage.warning('未找到匹配的盘点资产，请检查扫码内容'); return }
   openCount(item)
+}
+async function scanMobileAsset(): Promise<void> {
+  if (scanBusy.value) return
+  scanBusy.value = true
+  try {
+    const value = await scanWithFeishu()
+    if (!value) { ElMessage.info('飞书没有返回扫码内容'); return }
+    scanCode.value = extractScannedAssetCode(value)
+    openScannedAsset()
+  } catch (error) {
+    if (isFeishuScanCancelled(error)) return
+    ElMessage.warning(error instanceof FeishuScanUnavailableError ? '请在飞书客户端中使用扫一扫'
+      : error instanceof FeishuScanConfigurationError ? '飞书扫码服务未配置完成，请联系管理员' : '扫码失败，请重试')
+  } finally { scanBusy.value = false }
+}
+function toggleDetailFields(assetId: string): void {
+  expandedDetailIds.value = expandedDetailIds.value.includes(assetId)
+    ? expandedDetailIds.value.filter(id => id !== assetId) : [...expandedDetailIds.value, assetId]
 }
 function historicalImage(item: StocktakeItem | null): string {
   if (taskSetting('hideHistoricalImages')) return ''
@@ -1294,7 +1321,7 @@ onMounted(() => void load())
 </script>
 
 <template>
-  <section class="stocktake-view">
+  <section class="stocktake-view" :class="{ 'stocktake-view--mobile': props.mobile }">
     <section v-if="isEmployeeWorkspace" class="stocktake-employee-page">
       <header class="stocktake-employee-header"><div><h2>自助盘点</h2></div><span class="panel-subtitle">仅显示分配给您的待盘资产</span></header>
       <nav class="stocktake-employee-tabs" aria-label="自助盘点状态">
@@ -1327,7 +1354,7 @@ onMounted(() => void load())
 
     <section v-else class="panel stocktake-panel">
       <div class="toolbar stocktake-toolbar stocktake-create-only-toolbar">
-        <div class="stocktake-toolbar-actions"><button v-if="can('asset:stocktake:create')" class="btn primary" type="button" @click="openCreate">新建盘点</button></div>
+        <div class="stocktake-toolbar-actions"><button v-if="can('asset:stocktake:create') && !props.mobile" class="btn primary" type="button" @click="openCreate">新建盘点</button></div>
       </div>
       <div v-loading="state.loading" class="asset-table-shell stocktake-table-shell">
         <div class="asset-table-actions stocktake-table-actions">
@@ -1335,12 +1362,12 @@ onMounted(() => void load())
           <el-tooltip content="列表设置" placement="top"><button class="list-settings-button" type="button" aria-label="列表设置" @click="openStocktakeAdvanced('columns')"><el-icon><Setting /></el-icon></button></el-tooltip>
         </div>
         <div class="asset-table-scroll stocktake-table-scroll">
-          <table v-resizable-columns="'assets:stocktake:custom-v1'" class="asset-list-table stocktake-list-table" :style="{ minWidth: `${stocktakeTableMinWidth}px` }">
+          <table v-resizable-columns="'assets:stocktake:custom-v1'" class="asset-list-table stocktake-list-table" :style="props.mobile ? undefined : { minWidth: `${stocktakeTableMinWidth}px` }">
             <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选盘点单" :checked="allVisibleTasksSelected" :disabled="!filteredRows.length" @change="toggleAllVisibleTasks(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeColumns" :key="column.key" :data-column-key="column.key" :style="{ width: `${column.width}px` }">{{ column.label }}</th></tr></thead>
             <tbody>
               <tr v-for="item in filteredRows" :key="item.id">
                 <td class="stocktake-select-cell"><input type="checkbox" :aria-label="`选择${item.id}`" :checked="selectedTaskIds.includes(item.id)" @change="toggleTaskSelection(item.id, ($event.target as HTMLInputElement).checked)"></td>
-                <td v-for="column in displayedStocktakeColumns" :key="column.key">
+                <td v-for="column in displayedStocktakeColumns" :key="column.key" :data-column-key="column.key" :data-label="column.label">
                   <button v-if="column.key === 'order'" class="link stocktake-order-link" type="button" @click="openDetail(item)">{{ item.id }}</button>
                   <span v-else-if="column.key === 'status'" class="tag" :class="stocktakeProgressClass(stocktakeProgress(item))">{{ stocktakeProgress(item) }}</span>
                   <button v-else-if="column.key === 'name'" class="link stocktake-name-link" type="button" @click="openDetail(item)">{{ item.name || '-' }}</button>
@@ -1358,9 +1385,12 @@ onMounted(() => void load())
           </table>
         </div>
       </div>
+      <div v-if="props.mobile && can('asset:stocktake:create')" class="stocktake-mobile-create-bar">
+        <button class="btn primary" type="button" @click="openCreate">新建盘点</button>
+      </div>
     </section>
 
-    <el-drawer v-model="advancedOpen" class="asset-advanced-search-drawer stocktake-advanced-drawer" size="min(520px, 94vw)" :show-close="false" append-to-body>
+    <el-drawer v-model="advancedOpen" class="asset-advanced-search-drawer stocktake-advanced-drawer" :class="{ 'stocktake-mobile-layer': props.mobile }" :size="props.mobile ? '100%' : 'min(520px, 94vw)'" :show-close="false" append-to-body>
       <template #header="{ close, titleId, titleClass }"><div class="asset-advanced-drawer-title"><h2 :id="titleId" :class="titleClass">列表操作</h2></div><button class="asset-advanced-drawer-close" type="button" aria-label="关闭" @click="close">×</button></template>
       <form class="advanced-search-form" @submit.prevent="applyStocktakeAdvanced">
         <div class="advanced-search-tabs"><button type="button" :class="{ active: advancedTab === 'search' }" @click="openStocktakeAdvanced('search')">高级搜索</button><button type="button" :class="{ active: advancedTab === 'columns' }" @click="advancedTab = 'columns'">自定义列</button></div>
@@ -1370,7 +1400,7 @@ onMounted(() => void load())
             <label class="advanced-filter-field"><span>盘点状态</span><el-select v-model="stocktakeAdvancedDraft.progress" class="advanced-filter-default-select" aria-label="盘点状态" clearable placeholder="盘点状态"><el-option v-for="status in stocktakeProgresses" :key="status" :label="status" :value="status" /></el-select></label>
             <label class="advanced-filter-field"><span>盘点单名称</span><input v-model="stocktakeAdvancedDraft.name" placeholder="请输入"></label>
             <label class="advanced-filter-field"><span>盘点类型</span><input v-model="stocktakeAdvancedDraft.type" placeholder="请输入"></label>
-            <label class="advanced-filter-field"><span>创建时间</span><el-date-picker v-model="stocktakeAdvancedDraft.createdRange" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始日期" end-placeholder="结束日期" range-separator="→" style="width: 100%" /></label>
+            <label class="advanced-filter-field"><span>创建时间</span><el-date-picker v-model="stocktakeAdvancedDraft.createdRange" :popper-class="props.mobile ? 'stocktake-mobile-date-popper' : undefined" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始日期" end-placeholder="结束日期" range-separator="→" style="width: 100%" /></label>
           </div>
           <div class="advanced-search-actions"><button class="btn primary" type="submit">查询</button><button class="btn" type="button" @click="resetStocktakeAdvanced">重置</button></div>
         </template>
@@ -1384,7 +1414,7 @@ onMounted(() => void load())
       </form>
     </el-drawer>
 
-    <el-drawer v-model="detailAdvancedOpen" class="asset-advanced-search-drawer stocktake-detail-advanced-drawer" size="min(520px, 94vw)" :show-close="false" append-to-body>
+    <el-drawer v-model="detailAdvancedOpen" class="asset-advanced-search-drawer stocktake-detail-advanced-drawer" :class="{ 'stocktake-mobile-layer': props.mobile }" :size="props.mobile ? '100%' : 'min(520px, 94vw)'" :show-close="false" append-to-body>
       <template #header="{ close, titleId, titleClass }"><div class="asset-advanced-drawer-title"><h2 :id="titleId" :class="titleClass">列表操作</h2></div><button class="asset-advanced-drawer-close" type="button" aria-label="关闭" @click="close">×</button></template>
       <form class="advanced-search-form" @submit.prevent="applyDetailAdvancedSearch">
         <div class="advanced-search-tabs"><button type="button" :class="{ active: detailAdvancedTab === 'search' }" @click="openDetailAdvanced('search')">高级搜索</button><button type="button" :class="{ active: detailAdvancedTab === 'columns' }" @click="detailAdvancedTab = 'columns'">自定义列</button></div>
@@ -1433,7 +1463,7 @@ onMounted(() => void load())
       </form>
     </el-drawer>
 
-    <el-drawer v-if="!isEmployeeWorkspace" :model-value="Boolean(detail)" class="stocktake-detail-drawer" size="min(1120px, 96vw)" append-to-body @close="detailId = ''">
+    <el-drawer v-if="!isEmployeeWorkspace" :model-value="Boolean(detail)" class="stocktake-detail-drawer" :class="{ 'stocktake-mobile-layer': props.mobile }" :size="props.mobile ? '100%' : 'min(1120px, 96vw)'" append-to-body @close="detailId = ''">
       <template #header>
         <div v-if="isEmployeeWorkspace"><span class="eyebrow">员工自助盘点</span><h2>{{ detail?.name }}</h2><div class="panel-subtitle">{{ detail?.scopeSummary || scopeLabel(detail?.scope) }} · {{ detail?.manager || detail?.owner }}</div></div>
         <div v-else class="stocktake-detail-drawer-title"><button class="stocktake-back-list" type="button" @click="detailId = ''">返回列表</button><h2>{{ detail?.name || '盘点单' }}</h2></div>
@@ -1460,6 +1490,7 @@ onMounted(() => void load())
               <button class="stocktake-more-button" type="button" aria-label="更多操作"><el-icon><MoreFilled /></el-icon></button>
               <template #dropdown><el-dropdown-menu><el-dropdown-item @click="detailTab = 'items'">盘点资产清单</el-dropdown-item><el-dropdown-item v-if="detail.type === 'EMPLOYEE'" @click="detailTab = 'employees'">员工盘点查询</el-dropdown-item><el-dropdown-item @click="detailTab = 'exceptions'">异常处理</el-dropdown-item><el-dropdown-item v-if="detail.progress === '待盈亏处理' || detail.settlementStatus === 'APPLIED'" @click="detailTab = 'settlement'">盈亏处理</el-dropdown-item></el-dropdown-menu></template>
             </el-dropdown>
+            <button v-if="props.mobile && can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" :disabled="scanBusy" @click="scanMobileAsset"><el-icon><FullScreen /></el-icon>{{ scanBusy ? '正在扫码' : '扫码盘点' }}</button>
             <el-input v-model="detailKeyword" class="stocktake-detail-search" clearable placeholder="模糊查询" :prefix-icon="Search" />
             <el-input v-if="requiresScan()" v-model="scanCode" class="stocktake-detail-scan" placeholder="扫描资产编码" @keyup.enter="openScannedAsset" />
           </div>
@@ -1511,18 +1542,19 @@ onMounted(() => void load())
               <tr v-if="!detailItems.length" class="empty-row"><td colspan="8">当前筛选条件下没有资产。</td></tr>
             </tbody>
           </table>
-          <table v-else v-resizable-columns="'assets:stocktake:detail-v1'" class="asset-list-table stocktake-detail-list-table" :style="{ minWidth: `${stocktakeDetailTableMinWidth}px` }">
+          <table v-else v-resizable-columns="'assets:stocktake:detail-v1'" class="asset-list-table stocktake-detail-list-table" :style="props.mobile ? undefined : { minWidth: `${stocktakeDetailTableMinWidth}px` }">
             <colgroup><col style="width: 38px"><col v-for="column in displayedStocktakeDetailColumns" :key="column.key" :style="{ width: `${column.width}px` }"><col style="width: 156px"></colgroup>
             <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选可审核资产" :checked="allReviewableSelected" :disabled="!reviewableDetailItems.length" @change="toggleAllReviewable(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key">{{ column.label }}</th><th style="width: 156px">操作</th></tr></thead>
             <tbody>
-              <tr v-for="item in detailItems" :key="item.assetId">
+              <tr v-for="item in detailItems" :key="item.assetId" :class="{ 'stocktake-fields-expanded': expandedDetailIds.includes(item.assetId) }">
                 <td class="stocktake-select-cell"><el-checkbox v-if="isReviewableStocktakeItem(item)" v-model="selectedReviewIds" :label="item.assetId" aria-label="选择批量审核资产" /></td>
-                <td v-for="column in displayedStocktakeDetailColumns" :key="column.key">
+                <td v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key" :data-label="column.label">
                   <span v-if="column.key === 'result'" class="tag" :class="resultClass(item.result)">{{ stocktakeDetailCell(item, column.key) }}</span>
                   <span v-else-if="column.key === 'reviewStatus'" class="tag" :class="item.reviewStatus === 'APPROVED' ? 'success' : item.reviewStatus === 'REJECTED' ? 'danger' : 'warning'">{{ stocktakeDetailCell(item, column.key) }}</span>
                   <span v-else>{{ stocktakeDetailCell(item, column.key) }}</span>
                 </td>
-                <td>
+                <td class="stocktake-item-actions">
+                  <button v-if="props.mobile" class="btn" type="button" :aria-expanded="expandedDetailIds.includes(item.assetId)" @click="toggleDetailFields(item.assetId)">{{ expandedDetailIds.includes(item.assetId) ? '收起信息' : '完整信息' }}</button>
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" @click="openCount(item)">{{ item.result === 'PENDING' || item.reviewStatus === 'REJECTED' ? '盘点' : '重盘' }}</button>
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result !== 'LOSS'" class="btn" type="button" @click="openCountAs(item, 'LOSS')">标记盘亏</button>
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result === 'LOSS'" class="btn" type="button" @click="cancelLoss(item)">取消盘亏</button>
@@ -1538,35 +1570,35 @@ onMounted(() => void load())
         </div>
         <div v-if="detailTab === 'employees' && !isEmployeeWorkspace" class="table-wrap stocktake-items">
           <table><thead><tr><th>使用人</th><th>部门</th><th>已盘 / 应盘</th><th>未盘</th><th>存疑</th><th>盘盈 / 盘亏</th><th>提交时间</th><th>操作</th></tr></thead><tbody>
-            <tr v-for="person in employeeProgressRows" :key="person.subject"><td><strong>{{ person.name }}</strong></td><td>{{ person.department }}</td><td>{{ person.counted }} / {{ person.total }}</td><td>{{ person.pending }}</td><td>{{ person.suspect }}</td><td>{{ person.gain }} / {{ person.loss }}</td><td>{{ person.submittedAt ? person.submittedAt.replace('T', ' ').slice(0, 16) : '未提交' }}</td><td><button class="btn" type="button" @click="showEmployeeAssets(person.subject)">查看资产</button></td></tr>
+            <tr v-for="person in employeeProgressRows" :key="person.subject"><td data-label="使用人"><strong>{{ person.name }}</strong></td><td data-label="部门">{{ person.department }}</td><td data-label="已盘 / 应盘">{{ person.counted }} / {{ person.total }}</td><td data-label="未盘">{{ person.pending }}</td><td data-label="存疑">{{ person.suspect }}</td><td data-label="盘盈 / 盘亏">{{ person.gain }} / {{ person.loss }}</td><td data-label="提交时间">{{ person.submittedAt ? person.submittedAt.replace('T', ' ').slice(0, 16) : '未提交' }}</td><td data-label="操作"><button class="btn" type="button" @click="showEmployeeAssets(person.subject)">查看资产</button></td></tr>
             <tr v-if="!employeeProgressRows.length" class="empty-row"><td colspan="8">暂无使用人盘点记录。</td></tr>
           </tbody></table>
         </div>
         <div v-if="detailTab === 'exceptions' && !isEmployeeWorkspace" class="table-wrap stocktake-items">
           <table><thead><tr><th>资产</th><th>使用人</th><th>异常说明</th><th>上报时间</th><th>处理状态</th><th>操作</th></tr></thead><tbody>
-            <tr v-for="item in exceptionItems" :key="item.assetId"><td><strong>{{ item.name }}</strong><div class="panel-subtitle mono">{{ item.assetCode || item.assetId }}</div></td><td>{{ item.owner || '未分配' }}</td><td>{{ item.note || '-' }}</td><td>{{ item.countedAt ? String(item.countedAt).replace('T', ' ').slice(0, 16) : '-' }}</td><td><span class="tag" :class="item.exceptionResolved ? 'success' : 'warning'">{{ item.exceptionResolved ? '已处理' : '待处理' }}</span><div v-if="item.exceptionNote" class="panel-subtitle">{{ item.exceptionNote }}</div></td><td><button v-if="!item.exceptionResolved && isEditable(detail.progress)" class="btn" type="button" @click="resolveException(item)">异常处理</button><button class="btn" type="button" @click="openCount(item)">查看资产</button></td></tr>
+            <tr v-for="item in exceptionItems" :key="item.assetId"><td data-label="资产"><strong>{{ item.name }}</strong><div class="panel-subtitle mono">{{ item.assetCode || item.assetId }}</div></td><td data-label="使用人">{{ item.owner || '未分配' }}</td><td data-label="异常说明">{{ item.note || '-' }}</td><td data-label="上报时间">{{ item.countedAt ? String(item.countedAt).replace('T', ' ').slice(0, 16) : '-' }}</td><td data-label="处理状态"><span class="tag" :class="item.exceptionResolved ? 'success' : 'warning'">{{ item.exceptionResolved ? '已处理' : '待处理' }}</span><div v-if="item.exceptionNote" class="panel-subtitle">{{ item.exceptionNote }}</div></td><td data-label="操作"><button v-if="can('asset:stocktake:update') && !item.exceptionResolved && isEditable(detail.progress)" class="btn" type="button" @click="resolveException(item)">异常处理</button><button class="btn" type="button" @click="openCount(item)">查看资产</button></td></tr>
             <tr v-if="!exceptionItems.length" class="empty-row"><td colspan="6">没有待处理的异常。</td></tr>
           </tbody></table>
         </div>
         <section v-if="detailTab === 'settlement' && !isEmployeeWorkspace" class="stocktake-settlement">
           <div class="stocktake-settlement-summary"><div><span>盘盈</span><strong>{{ settlementItems.filter(item => item.result === 'GAIN').length }}</strong></div><div><span>盘亏</span><strong>{{ settlementItems.filter(item => item.result === 'LOSS').length }}</strong></div><div><span>待审核</span><strong>{{ detail.pendingReview || 0 }}</strong></div></div>
-          <div class="table-wrap stocktake-items"><table><thead><tr><th>资产</th><th>盈亏结果</th><th>审核状态</th><th>处理状态</th></tr></thead><tbody><tr v-for="item in settlementItems" :key="item.assetId"><td><strong>{{ item.name }}</strong><div class="panel-subtitle mono">{{ item.assetCode || item.assetId }}</div></td><td><span class="tag" :class="resultClass(item.result)">{{ labelResult(item.result) }}</span></td><td>{{ reviewLabel(item.reviewStatus) }}</td><td>{{ item.settlementStatus || detail.settlementStatus || '待处理' }}</td></tr><tr v-if="!settlementItems.length" class="empty-row"><td colspan="4">当前没有盘盈或盘亏资产。</td></tr></tbody></table></div>
-          <div v-if="detail.progress === '待盈亏处理'" class="stocktake-settlement-actions"><span>所有结果审核通过后，确认执行盘盈入账和盘亏处置。</span><button class="btn danger" type="button" @click="settle">确认盈亏处理</button></div>
+          <div class="table-wrap stocktake-items"><table><thead><tr><th>资产</th><th>盈亏结果</th><th>审核状态</th><th>处理状态</th></tr></thead><tbody><tr v-for="item in settlementItems" :key="item.assetId"><td data-label="资产"><strong>{{ item.name }}</strong><div class="panel-subtitle mono">{{ item.assetCode || item.assetId }}</div></td><td data-label="盈亏结果"><span class="tag" :class="resultClass(item.result)">{{ labelResult(item.result) }}</span></td><td data-label="审核状态">{{ reviewLabel(item.reviewStatus) }}</td><td data-label="处理状态">{{ item.settlementStatus || detail.settlementStatus || '待处理' }}</td></tr><tr v-if="!settlementItems.length" class="empty-row"><td colspan="4">当前没有盘盈或盘亏资产。</td></tr></tbody></table></div>
+          <div v-if="can('asset:stocktake:update') && detail.progress === '待盈亏处理'" class="stocktake-settlement-actions"><span>所有结果审核通过后，确认执行盘盈入账和盘亏处置。</span><button class="btn danger" type="button" @click="settle">确认盈亏处理</button></div>
         </section>
       </template>
     </el-drawer>
 
-    <el-dialog v-model="createOpen" class="stocktake-create-dialog" title="新增盘点单" width="min(960px, 96vw)" append-to-body>
+    <el-dialog v-model="createOpen" class="stocktake-create-dialog" :class="{ 'stocktake-mobile-layer': props.mobile }" title="新增盘点单" :width="props.mobile ? '100%' : 'min(960px, 96vw)'" append-to-body>
       <template v-if="createStep === 1">
-        <section class="stocktake-form-section"><h3>基础信息</h3><el-form label-position="top" class="form-grid business-form"><el-form-item label="盘点名称" required><el-input v-model="createForm.name" maxlength="128" placeholder="请输入盘点名称" /></el-form-item><el-form-item label="盘点类型"><el-radio-group v-model="createForm.type"><el-radio-button label="NORMAL">普通盘点</el-radio-button><el-radio-button label="EMPLOYEE">员工盘点</el-radio-button></el-radio-group></el-form-item><el-form-item label="盘点管理员" required><el-select v-model="createForm.managerSubject" clearable filterable :loading="stocktakeAdministratorsLoading" placeholder="请选择系统管理员" @change="selectManagerSubject" @clear="clearManager"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.subject"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="审核人" required><el-select v-model="createForm.reviewerSubject" clearable filterable :loading="stocktakeAdministratorsLoading" placeholder="请选择系统管理员" @change="selectReviewerSubject" @clear="clearReviewer"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.subject"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="计划盘点日期"><el-date-picker v-model="plannedDateRange" class="stocktake-planned-date-range" type="daterange" value-format="YYYY-MM-DD" range-separator="→" start-placeholder="开始日期" end-placeholder="结束日期" style="width: 100%" /></el-form-item></el-form></section>
-        <section class="stocktake-form-section"><div class="stocktake-section-heading"><h3>盘点范围</h3></div><el-form label-position="top" class="form-grid business-form"><el-form-item label="使用公司/部门" class="stocktake-organization-scope"><el-tree-select v-model="organizationScopeSelection" :data="stocktakeOrganizationOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" :loading="stocktakeOrganizationLoading" placement="bottom-start" placeholder="请选择" style="width: 100%" @change="updateOrganizationScope" /><span v-if="stocktakeOrganizationError" class="stocktake-organization-error">{{ stocktakeOrganizationError }}</span></el-form-item><el-form-item label="所属/承租公司"><el-select v-model="createForm.scope.ownerCompanies" multiple filterable placeholder="所属/承租公司" style="width: 100%"><el-option v-for="option in ownerCompanies" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产分类" class="stocktake-category-scope"><el-tree-select v-model="categoryScopeSelection" :data="stocktakeCategoryOptions" node-key="value" multiple show-checkbox check-on-click-node check-strictly filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="请选择" style="width: 100%" @change="updateCategoryScope" /></el-form-item><el-form-item label="所在位置" class="stocktake-location-scope"><el-tree-select v-model="locationScopeSelection" :data="stocktakeLocationOptions" node-key="value" multiple show-checkbox check-on-click-node check-strictly filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="请选择" style="width: 100%" @change="updateLocationScope" /></el-form-item><el-form-item label="管理员" class="stocktake-administrator-scope"><el-select v-model="createForm.scope.administrators" multiple filterable :loading="stocktakeAdministratorsLoading" placeholder="管理员" style="width: 100%"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.name"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="使用人"><el-select v-model="createForm.scope.users" multiple filterable placeholder="模糊搜索" style="width: 100%"><el-option v-for="option in users" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置方式"><el-select v-model="createForm.scope.purchaseMethods" multiple placeholder="请选择" style="width: 100%"><el-option v-for="option in purchaseMethods" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产状态"><el-select v-model="createForm.scope.statuses" multiple placeholder="请选择" style="width: 100%"><el-option v-for="option in statuses" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置/起租日期"><el-date-picker v-model="purchaseDateRange" class="stocktake-purchase-date-range" type="daterange" value-format="YYYY-MM-DD" range-separator="→" start-placeholder="开始日期" end-placeholder="结束日期" style="width: 100%" /></el-form-item></el-form><div class="stocktake-scope-preview"><span>已设置 {{ scopeFilterCount }} 个范围条件</span><strong>预计纳入 {{ scopePreviewCount }} 项当前可见资产</strong></div></section>
+        <section class="stocktake-form-section"><h3>基础信息</h3><el-form label-position="top" class="form-grid business-form"><el-form-item label="盘点名称" required><el-input v-model="createForm.name" maxlength="128" placeholder="请输入盘点名称" /></el-form-item><el-form-item label="盘点类型"><el-radio-group v-model="createForm.type"><el-radio-button label="NORMAL">普通盘点</el-radio-button><el-radio-button label="EMPLOYEE">员工盘点</el-radio-button></el-radio-group></el-form-item><el-form-item label="盘点管理员" required><el-select v-model="createForm.managerSubject" clearable filterable :loading="stocktakeAdministratorsLoading" placeholder="请选择系统管理员" @change="selectManagerSubject" @clear="clearManager"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.subject"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="审核人" required><el-select v-model="createForm.reviewerSubject" clearable filterable :loading="stocktakeAdministratorsLoading" placeholder="请选择系统管理员" @change="selectReviewerSubject" @clear="clearReviewer"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.subject"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="计划盘点日期"><el-date-picker v-model="plannedDateRange" class="stocktake-planned-date-range" :popper-class="props.mobile ? 'stocktake-mobile-date-popper' : undefined" type="daterange" value-format="YYYY-MM-DD" range-separator="→" start-placeholder="开始日期" end-placeholder="结束日期" style="width: 100%" /></el-form-item></el-form></section>
+        <section class="stocktake-form-section"><div class="stocktake-section-heading"><h3>盘点范围</h3></div><el-form label-position="top" class="form-grid business-form"><el-form-item label="使用公司/部门" class="stocktake-organization-scope"><el-tree-select v-model="organizationScopeSelection" :data="stocktakeOrganizationOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" :loading="stocktakeOrganizationLoading" placement="bottom-start" placeholder="请选择" style="width: 100%" @change="updateOrganizationScope" /><span v-if="stocktakeOrganizationError" class="stocktake-organization-error">{{ stocktakeOrganizationError }}</span></el-form-item><el-form-item label="所属/承租公司"><el-select v-model="createForm.scope.ownerCompanies" multiple filterable placeholder="所属/承租公司" style="width: 100%"><el-option v-for="option in ownerCompanies" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产分类" class="stocktake-category-scope"><el-tree-select v-model="categoryScopeSelection" :data="stocktakeCategoryOptions" node-key="value" multiple show-checkbox check-on-click-node check-strictly filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="请选择" style="width: 100%" @change="updateCategoryScope" /></el-form-item><el-form-item label="所在位置" class="stocktake-location-scope"><el-tree-select v-model="locationScopeSelection" :data="stocktakeLocationOptions" node-key="value" multiple show-checkbox check-on-click-node check-strictly filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="请选择" style="width: 100%" @change="updateLocationScope" /></el-form-item><el-form-item label="管理员" class="stocktake-administrator-scope"><el-select v-model="createForm.scope.administrators" multiple filterable :loading="stocktakeAdministratorsLoading" placeholder="管理员" style="width: 100%"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.name"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="使用人"><el-select v-model="createForm.scope.users" multiple filterable placeholder="模糊搜索" style="width: 100%"><el-option v-for="option in users" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置方式"><el-select v-model="createForm.scope.purchaseMethods" multiple placeholder="请选择" style="width: 100%"><el-option v-for="option in purchaseMethods" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产状态"><el-select v-model="createForm.scope.statuses" multiple placeholder="请选择" style="width: 100%"><el-option v-for="option in statuses" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置/起租日期"><el-date-picker v-model="purchaseDateRange" class="stocktake-purchase-date-range" :popper-class="props.mobile ? 'stocktake-mobile-date-popper' : undefined" type="daterange" value-format="YYYY-MM-DD" range-separator="→" start-placeholder="开始日期" end-placeholder="结束日期" style="width: 100%" /></el-form-item></el-form><div class="stocktake-scope-preview"><span>已设置 {{ scopeFilterCount }} 个范围条件</span><strong>预计纳入 {{ scopePreviewCount }} 项当前可见资产</strong></div></section>
         <section class="stocktake-settings-grid"><div><h3>管理员端设置</h3><el-checkbox v-model="createForm.adminScanOnly">盘点管理员仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.adminPhotoOnly">盘点管理员仅允许拍照上传图片</el-checkbox></div><div><h3>图片设置</h3><el-checkbox v-model="createForm.hideHistoricalImages">不展示历史图片</el-checkbox><el-checkbox v-model="createForm.overwriteAssetImage">本次盘点上传图片覆盖原资产图片</el-checkbox></div><div v-if="createForm.type === 'EMPLOYEE'" class="stocktake-settings-wide"><h3>员工端设置</h3><el-checkbox v-model="createForm.employeeScanOnly">盘点仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.employeePhotoOnly">资产图片仅允许拍照上传图片</el-checkbox><el-checkbox v-model="createForm.allowEmployeeAdd">允许员工添加资产</el-checkbox><el-checkbox v-model="createForm.allowUnassignedEmployee">允许盘点范围内无领用资产员工参与盘点</el-checkbox><el-checkbox v-model="createForm.remindEmployee">发送盘点站内提醒</el-checkbox></div></section>
       </template>
       <section v-else class="stocktake-field-policy-step"><div class="stocktake-section-heading"><div><h3>员工盘点信息设置</h3><span>为员工端字段设置必填和修改权限</span></div><span v-if="createForm.type === 'NORMAL'" class="panel-subtitle">普通盘点无需配置，仍可直接创建。</span></div><table><thead><tr><th>盘点字段</th><th>必填</th><th>允许修改</th></tr></thead><tbody><tr v-for="[field, label] in employeeFieldDefinitions" :key="field"><td>{{ label }}</td><td><el-checkbox v-model="createForm.employeeFields[field].required" :disabled="createForm.type === 'NORMAL'" aria-label="设为必填" /></td><td><el-checkbox v-model="createForm.employeeFields[field].editable" :disabled="createForm.type === 'NORMAL'" aria-label="允许修改" /></td></tr></tbody></table></section>
       <template #footer><el-button @click="createOpen = false">取消</el-button><el-button v-if="createStep === 2" @click="createStep = 1">上一步</el-button><el-button v-if="createStep === 1" type="primary" @click="nextCreateStep">下一步</el-button><el-button v-else type="primary" :loading="submitting" @click="submitCreate">创建盘点单</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="countOpen" :class="{ 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm }" :modal-class="isEmployeeCount() && !isGainForm ? 'stocktake-employee-count-overlay' : undefined" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="isEmployeeCount() && !isGainForm ? 'min(980px, calc(100vw - 32px))' : 'min(620px, 94vw)'" append-to-body>
+    <el-dialog v-model="countOpen" :class="{ 'stocktake-mobile-layer': props.mobile, 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm }" :modal-class="isEmployeeCount() && !isGainForm ? 'stocktake-employee-count-overlay' : undefined" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="props.mobile ? '100%' : isEmployeeCount() && !isGainForm ? 'min(980px, calc(100vw - 32px))' : 'min(620px, 94vw)'" append-to-body>
       <template v-if="isEmployeeCount() && !isGainForm">
         <div class="stocktake-employee-count-form">
           <div class="stocktake-employee-ownership" role="radiogroup" aria-label="资产确认"><span>资产确认：</span><el-radio-group v-model="employeeOwnership"><el-radio value="MINE">在我名下</el-radio><el-radio value="NOT_MINE">不在我名下</el-radio></el-radio-group></div>

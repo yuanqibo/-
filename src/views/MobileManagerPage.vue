@@ -4,10 +4,11 @@ import { Box, Check, Close, Connection, DataAnalysis, DocumentAdd, FullScreen, H
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { PortalUser } from '../core/auth/portal-context'
 import { useAssets } from '../features/assets/composables/useAssets'
+import StocktakeView from '../features/assets/components/StocktakeView.vue'
 import { useApprovals } from '../features/approvals/composables/useApprovals'
 import AssetRequestDialog from '../features/approvals/components/AssetRequestDialog.vue'
 import { searchDirectoryPeople } from '../features/assets/api/assets.api'
-import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetCommand, type AssetOperationRecord, type AssetRecord, type BusinessRecord, type DirectoryPerson } from '../features/assets/types/assets'
+import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetCommand, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../features/assets/types/assets'
 import type { ApprovalDecision, ApprovalRecord } from '../features/approvals/types/approval'
 import { useDisposals } from '../features/disposals/composables/useDisposals'
 import type { DisposalRecord } from '../features/disposals/types/disposal'
@@ -48,7 +49,7 @@ type ManagerHistoryState = {
 
 const props = defineProps<{ user: ManagerUser }>()
 const emit = defineEmits<{ switchToEmployee: [] }>()
-const { state, assets, disposedCount, operations, business, loadAssets, loadOperations, loadBusiness, create, command, createStocktake, updateStocktake, withdrawStocktake } = useAssets()
+const { state, assets, disposedCount, operations, loadAssets, loadOperations, create, command } = useAssets()
 const { rows: approvals, load: loadApprovals, decide } = useApprovals()
 const { items: disposals, load: loadDisposals, create: createDisposal, complete: completeDisposal, cancel: cancelDisposal } = useDisposals()
 const activeTab = ref<ManagerTab>('home')
@@ -82,10 +83,8 @@ const returnRequestAssetPickerOpen = ref(false)
 const handoverRequestOpen = ref(false)
 const handoverRequestAssetPickerOpen = ref(false)
 const inboundSubmitting = ref(false)
-const stocktakeSubmitting = ref(false)
 const disposalSubmitting = ref(false)
 const selectedDisposalAssetIds = ref<string[]>([])
-const stocktakeEditing = ref<BusinessRecord | null>(null)
 const newInboundDraft = () => ({
   id: '', name: '', category: '', location: '', brand: '', model: '', sn: '', assetTag: '',
   owner: '', ownerSubject: '', company: props.user.company || '', department: '', receiveDate: new Date().toISOString().slice(0, 10),
@@ -95,7 +94,6 @@ const newInboundDraft = () => ({
 })
 const inboundDraft = reactive(newInboundDraft())
 const operationDraft = reactive({ person: '', personSubject: '', company: '', department: '', location: '', date: new Date().toISOString().slice(0, 10), expectedReturnDate: new Date().toISOString().slice(0, 10), note: '', handoverType: 'personal' as 'personal' | 'public' })
-const stocktakeDraft = reactive({ name: '', scope: '全部资产', total: 0, date: new Date().toISOString().slice(0, 10), checked: 0, diff: 0 })
 const disposalDraft = reactive({ disposalType: '报废', company: '', amount: '', fee: '', description: '', returnDate: new Date().toISOString().slice(0, 10) })
 const historyReady = ref(false)
 const restoringHistory = ref(false)
@@ -133,7 +131,6 @@ const inboundCustodianOptions = computed(() => Array.from(new Set([
   props.user.name,
   ...assets.value.map((asset) => asset.custodian)
 ].filter((value): value is string => Boolean(value?.trim())))).sort())
-const stocktakeRows = computed(() => business?.value?.stocktakes || [])
 const isOperationPanel = computed(() => workspacePanel.value === 'borrow-return')
 const isAllocationListPage = computed(() => activeTab.value === 'workspace' && ['receive-return', 'borrow', 'borrow-return', 'handover'].includes(workspacePanel.value))
 const operationLabel = computed(() => ({
@@ -330,7 +327,6 @@ const openWorkspacePanel = (panel: Exclude<ManagerWorkspacePanel, 'menu'>): void
     if (panel === 'borrow-return') operation.value = 'borrow-return'
     if (panel === 'handover') operation.value = 'handover'
   })
-  if (panel === 'stocktake' && typeof loadBusiness === 'function') void loadBusiness(true)
   if (panel === 'disposals') void loadDisposals(true).catch(() => undefined)
 }
 const operationPanels: Record<ManagerAssetOperation, ManagerOperationPanel> = {
@@ -714,48 +710,6 @@ const submitInbound = async (): Promise<void> => {
     inboundSubmitting.value = false
   }
 }
-const openStocktakeCreate = (): void => {
-  Object.assign(stocktakeDraft, { name: '', scope: '全部资产', total: Math.max(assets.value.length, 1), date: new Date().toISOString().slice(0, 10), checked: 0, diff: 0 })
-  stocktakeEditing.value = { id: '', name: '', scope: '', owner: '', total: stocktakeDraft.total, checked: 0, diff: 0 }
-}
-const openStocktakeUpdate = (item: BusinessRecord): void => {
-  Object.assign(stocktakeDraft, { name: '', scope: '', total: Number(item.total || 0), date: '', checked: Number(item.checked || 0), diff: Number(item.diff || 0) })
-  stocktakeEditing.value = item
-}
-const closeStocktakeEditor = (): void => { stocktakeEditing.value = null }
-const submitStocktake = async (): Promise<void> => {
-  if (!stocktakeEditing.value || stocktakeSubmitting.value) return
-  if (stocktakeDraft.diff > stocktakeDraft.checked) {
-    ElMessage.warning('差异数量不能大于已盘数量')
-    return
-  }
-  stocktakeSubmitting.value = true
-  try {
-    if (stocktakeEditing.value.id) await updateStocktake(stocktakeEditing.value.id, { checked: stocktakeDraft.checked, diff: stocktakeDraft.diff })
-    else {
-      if (!stocktakeDraft.name.trim()) { ElMessage.warning('请填写盘点任务名称'); return }
-      await createStocktake({ name: stocktakeDraft.name.trim(), scope: stocktakeDraft.scope.trim() || '全部资产', owner: props.user.name || '', total: Math.max(1, stocktakeDraft.total), date: stocktakeDraft.date })
-    }
-    stocktakeEditing.value = null
-    if (typeof loadBusiness === 'function') await loadBusiness(true)
-    ElMessage.success('盘点任务已保存')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '盘点任务保存失败')
-  } finally {
-    stocktakeSubmitting.value = false
-  }
-}
-const withdrawMobileStocktake = async (item: BusinessRecord): Promise<void> => {
-  const confirmed = await ElMessageBox.confirm(`确定撤回盘点任务“${item.name || item.id}”吗？`, '撤回盘点任务', { confirmButtonText: '确定撤回', cancelButtonText: '取消', type: 'warning' }).then(() => true).catch(() => false)
-  if (!confirmed) return
-  try {
-    await withdrawStocktake(item.id)
-    if (typeof loadBusiness === 'function') await loadBusiness(true)
-    ElMessage.success('盘点任务已撤回')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '撤回盘点任务失败')
-  }
-}
 const toggleDisposalAsset = (assetId: string, checked: boolean): void => {
   selectedDisposalAssetIds.value = checked ? [...new Set([...selectedDisposalAssetIds.value, assetId])] : selectedDisposalAssetIds.value.filter((id) => id !== assetId)
 }
@@ -978,9 +932,7 @@ onBeforeUnmount(() => {
         <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>暂无可{{ operationLabel }}资产</span></div>
       </section>
       <section v-else-if="workspacePanel === 'stocktake'" class="manager-mobile-content manager-mobile-stocktake-page">
-        <button v-if="can('asset:stocktake:create')" class="manager-mobile-inline-primary" type="button" @click="openStocktakeCreate">新建盘点</button>
-        <div v-if="stocktakeRows.length" class="manager-mobile-stocktake-list"><article v-for="item in stocktakeRows" :key="item.id"><div><strong>{{ item.name || '未命名盘点任务' }}</strong><small>{{ item.id }} · {{ item.scope || '全部资产' }}</small><small>{{ item.checked || 0 }}/{{ item.total || 0 }} · 差异 {{ item.diff || 0 }}</small></div><span>{{ item.progress || '未开始' }}</span><div v-if="can('asset:stocktake:update') && !['已完成', '已撤回'].includes(String(item.progress || ''))" class="manager-mobile-stocktake-actions"><button type="button" @click="openStocktakeUpdate(item)">登记进度</button><button type="button" @click="withdrawMobileStocktake(item)">撤回</button></div></article></div>
-        <div v-else class="manager-mobile-empty"><el-icon><DataAnalysis /></el-icon><span>暂无盘点任务</span></div>
+        <StocktakeView mobile />
       </section>
       <section v-else-if="workspacePanel === 'disposals'" class="manager-mobile-content manager-mobile-disposals-page">
         <form v-if="can('asset:disposal:create')" class="manager-mobile-workspace-form" @submit.prevent="submitDisposal"><label>处置类型<select v-model="disposalDraft.disposalType"><option value="报废">报废</option><option value="退租">退租</option><option value="捐赠">捐赠</option><option value="变卖">变卖</option><option value="其他">其他</option></select></label><label>所属公司<input v-model="disposalDraft.company" maxlength="128" :placeholder="user.company || '请输入所属公司'"></label><div class="manager-mobile-form-grid"><label>处置金额<input v-model="disposalDraft.amount" type="number" min="0" step="0.01" placeholder="选填"></label><label>处置费用<input v-model="disposalDraft.fee" type="number" min="0" step="0.01" placeholder="选填"></label></div><label v-if="disposalDraft.disposalType === '退租'">退租日期<input v-model="disposalDraft.returnDate" type="date"></label><label>处置说明<textarea v-model="disposalDraft.description" rows="3" maxlength="4000" placeholder="记录处置原因或处理方式"></textarea></label><fieldset><legend>选择空闲资产</legend><label v-for="asset in availableDisposalAssets" :key="asset.id" class="manager-mobile-disposal-asset"><input type="checkbox" :checked="selectedDisposalAssetIds.includes(asset.id)" @change="toggleDisposalAsset(asset.id, ($event.target as HTMLInputElement).checked)"><span><strong>{{ asset.name || '未命名资产' }}</strong><small>{{ displayAssetCode(asset) }} · {{ asset.location || '未设置位置' }}</small></span></label><small v-if="!availableDisposalAssets.length">暂无可处置的空闲资产</small></fieldset><button class="manager-mobile-submit" type="submit" :disabled="disposalSubmitting">{{ disposalSubmitting ? '正在提交' : `提交处置（${selectedDisposalAssetIds.length}）` }}</button></form>
@@ -1007,7 +959,6 @@ onBeforeUnmount(() => {
     <AssetRequestDialog :model-value="handoverRequestOpen" type="资产交接" mobile mobile-title="新增交接单" manager-handover :asset-picker-open="handoverRequestAssetPickerOpen" @update:model-value="setHandoverRequestOpen" @update:asset-picker-open="setHandoverRequestAssetPickerOpen" @submitted="reloadAfterHandoverRequest" />
     <div v-if="detail" class="manager-mobile-backdrop" @click.self="closeCurrentLayer"><section class="manager-mobile-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><header><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></header><div class="manager-mobile-code">{{ displayAssetCode(detail) }}<span :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div></dl></section></div>
     <div v-if="operationAsset" class="manager-mobile-backdrop" @click.self="closeCurrentLayer"><section class="manager-mobile-sheet manager-mobile-operation-sheet" role="dialog" aria-modal="true" :aria-label="operationLabel"><header><h2>{{ operationLabel }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></header><p>{{ operationAsset.name || '未命名资产' }} · {{ displayAssetCode(operationAsset) }}</p><div v-if="operation === 'handover'" class="manager-mobile-operation-tabs"><button type="button" :class="{ active: operationDraft.handoverType === 'personal' }" @click="operationDraft.handoverType = 'personal'">员工交接</button><button type="button" :class="{ active: operationDraft.handoverType === 'public' }" @click="operationDraft.handoverType = 'public'">公共交接</button></div><label v-if="needsOperationPerson">接收人<input v-model="operationDraft.person" type="search" autocomplete="off" placeholder="搜索姓名、工号、邮箱或手机号" @input="lookupOperationPeople"></label><div v-if="operationPeopleLoading || operationPeople.length" class="manager-mobile-person-options"><small v-if="operationPeopleLoading">正在搜索人员</small><button v-for="person in operationPeople" :key="person.subject" type="button" @click="selectOperationPerson(person)"><strong>{{ person.name }}</strong><span>{{ person.account }} · {{ person.department || person.company || '-' }}</span></button></div><label v-if="needsOperationPerson">所属公司<input v-model="operationDraft.company" maxlength="128" placeholder="请选择人员后自动带入"></label><label v-if="needsOperationPerson">所属部门<input v-model="operationDraft.department" maxlength="128" placeholder="请选择人员后自动带入"></label><label>资产位置<input v-model="operationDraft.location" list="manager-operation-location-options" maxlength="255" placeholder="请输入资产位置"></label><datalist id="manager-operation-location-options"><option v-for="item in locationOptions" :key="item" :value="item" /></datalist><label>办理日期<input v-model="operationDraft.date" type="date"></label><label v-if="operation === 'borrow' || operation === 'borrow-delay'">预计归还日期<input v-model="operationDraft.expectedReturnDate" type="date"></label><label>备注<textarea v-model="operationDraft.note" rows="3" maxlength="1000" placeholder="选填"></textarea></label><button class="manager-mobile-submit" type="button" :disabled="operationSubmitting" @click="submitOperation">{{ operationSubmitting ? '正在提交' : `确认${operationLabel}` }}</button></section></div>
-    <div v-if="stocktakeEditing" class="manager-mobile-backdrop" @click.self="closeStocktakeEditor"><section class="manager-mobile-sheet manager-mobile-stocktake-sheet" role="dialog" aria-modal="true" :aria-label="stocktakeEditing.id ? '更新盘点进度' : '新建盘点'"><header><h2>{{ stocktakeEditing.id ? '更新盘点进度' : '新建盘点' }}</h2><button type="button" aria-label="关闭" @click="closeStocktakeEditor">×</button></header><template v-if="stocktakeEditing.id"><p>{{ stocktakeEditing.name || stocktakeEditing.id }}</p><label>应盘数量<input :value="stocktakeDraft.total" type="number" readonly></label><label>已盘数量<input v-model.number="stocktakeDraft.checked" type="number" min="0" :max="stocktakeDraft.total"></label><label>差异数量<input v-model.number="stocktakeDraft.diff" type="number" min="0" :max="stocktakeDraft.checked"></label></template><template v-else><label>任务名称<input v-model="stocktakeDraft.name" maxlength="255" placeholder="请输入盘点任务名称"></label><label>盘点范围<input v-model="stocktakeDraft.scope" maxlength="255"></label><label>应盘数量<input v-model.number="stocktakeDraft.total" type="number" min="1"></label><label>计划日期<input v-model="stocktakeDraft.date" type="date"></label></template><button class="manager-mobile-submit" type="button" :disabled="stocktakeSubmitting" @click="submitStocktake">{{ stocktakeSubmitting ? '正在保存' : '保存盘点任务' }}</button></section></div>
     <div v-if="decisionItem" class="manager-mobile-backdrop" @click.self="closeCurrentLayer"><section class="manager-mobile-sheet" role="dialog" aria-modal="true" aria-label="处理审批"><header><h2>{{ decision === 'approve' ? '同意申请' : '驳回申请' }}</h2><button type="button" aria-label="关闭" :disabled="deciding" @click="closeCurrentLayer">×</button></header><p>{{ decisionItem.type || '资产申请' }} · {{ decisionItem.applicant || '未填写申请人' }}</p><label for="mobile-decision-reason">处理意见（可选）</label><textarea id="mobile-decision-reason" v-model="decisionReason" rows="3" maxlength="200" placeholder="填写审批意见"></textarea><button class="manager-mobile-submit" type="button" :disabled="deciding" @click="submitDecision">{{ deciding ? '正在提交' : decision === 'approve' ? '确认同意' : '确认驳回' }}</button></section></div>
     <div v-if="state.loading" class="manager-mobile-loading" aria-live="polite">正在加载</div>
   </main>
