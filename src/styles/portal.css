@@ -16425,6 +16425,15 @@ body.is-resizing-column * {
   outline: 0;
 }
 
+.asset-create-form .el-select__selected-item,
+.asset-create-form .el-select__placeholder,
+.asset-edit-form .el-select__selected-item,
+.asset-edit-form .el-select__placeholder,
+.asset-flow-form .el-select__selected-item,
+.asset-flow-form .el-select__placeholder {
+  color: #9ca3af;
+}
+
 .asset-unit-control {
   position: relative;
   width: 100%;
@@ -16436,18 +16445,18 @@ body.is-resizing-column * {
 }
 
 .asset-unit-control .el-input__inner {
-  padding-right: 64px;
+  padding-right: 42px;
 }
 
 .asset-unit-control__suffix {
   position: absolute;
   z-index: 2;
   top: 0;
-  right: 40px;
+  right: 12px;
   bottom: 0;
   display: flex;
   align-items: center;
-  color: #1f2937;
+  color: #9ca3af;
   font-size: 14px;
   pointer-events: none;
 }
