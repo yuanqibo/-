@@ -16444,8 +16444,29 @@ body.is-resizing-column * {
   width: 100%;
 }
 
+.asset-unit-control .el-input-number.is-without-controls .el-input__wrapper {
+  padding-left: 11px;
+  padding-right: 11px;
+}
+
 .asset-unit-control .el-input__inner {
   padding-right: 42px;
+  text-align: left;
+}
+
+.asset-unit-control input[type='number'] {
+  appearance: textfield;
+}
+
+.asset-unit-control input[type='number']::-webkit-inner-spin-button,
+.asset-unit-control input[type='number']::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.asset-unit-field .el-input__inner {
+  color: #9ca3af;
+  text-align: right;
 }
 
 .asset-unit-control__suffix {
