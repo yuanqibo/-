@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type TableInstance } from 'element-plus'
 import { usePortalSession } from '../../../core/auth/portal-session'
@@ -108,6 +108,7 @@ let authorizedAdministratorsPending: Promise<void> | null = null
 const submitting = ref(false)
 const parsing = ref(false)
 const createFormRef = ref<FormInstance>()
+let createValidationTimer: ReturnType<typeof setTimeout> | null = null
 const pickerTableRef = ref<TableInstance>()
 const copySourceId = ref('')
 const editAction = ref<'edit' | 'batch-edit'>('edit')
@@ -902,6 +903,7 @@ const loadAuthorizedAdministrators = async (): Promise<void> => {
   return authorizedAdministratorsPending
 }
 const openCreate = async (source?: AssetRecord): Promise<void> => {
+  clearCreateValidationTimer()
   await Promise.all([loadStore(), loadAuthorizedAdministrators()])
   copySourceId.value = source?.id || ''
   Object.assign(createDraft, source ? {
@@ -980,12 +982,37 @@ const clearCreatePersonIdentity = (): void => {
   createDraft.email = ''
   createDraft.department = ''
 }
+const clearCreateValidationTimer = (): void => {
+  if (createValidationTimer) clearTimeout(createValidationTimer)
+  createValidationTimer = null
+}
+const scheduleCreateValidationReset = (): void => {
+  clearCreateValidationTimer()
+  createValidationTimer = setTimeout(() => {
+    createFormRef.value?.clearValidate()
+    createValidationTimer = null
+  }, 2500)
+}
+const handleCreateClosed = (): void => {
+  clearCreateValidationTimer()
+  createFullscreen.value = false
+}
 const clearCreateFieldError = (field: 'name' | 'brand', value: unknown): void => {
   if (!String(value || '').trim()) return
   createFormRef.value?.clearValidate(field)
 }
+const placeCreateUnitCaret = (event: FocusEvent): void => {
+  const input = event.target as HTMLInputElement | null
+  if (!input || typeof input.setSelectionRange !== 'function') return
+  input.setSelectionRange(0, 0)
+}
 const submitCreate = async (): Promise<void> => {
-  if (!await createFormRef.value?.validate().catch(() => false)) return
+  const valid = await createFormRef.value?.validate().catch(() => false)
+  if (!valid) {
+    scheduleCreateValidationReset()
+    return
+  }
+  clearCreateValidationTimer()
   const ownerSelected = Boolean(createDraft.ownerSubject)
   const payload: AssetDraft = {
     ...createDraft,
@@ -1636,6 +1663,7 @@ onMounted(() => {
   if (props.mode === 'list') void Promise.all([loadAssets(), loadOperations(), loadStore()])
   else void load()
 })
+onBeforeUnmount(clearCreateValidationTimer)
 </script>
 
 <template>
@@ -1954,7 +1982,7 @@ onMounted(() => {
       <template #footer><el-button @click="pickerOpen = false">取消</el-button><el-button type="primary" @click="confirmAssetPicker">下一步</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="createOpen" :title="copySourceId ? '复制资产' : '新增资产'" :fullscreen="createFullscreen" :show-close="false" width="min(1240px, 96vw)" class="asset-dialog asset-create-dialog" destroy-on-close append-to-body @closed="createFullscreen = false">
+    <el-dialog v-model="createOpen" :title="copySourceId ? '复制资产' : '新增资产'" :fullscreen="createFullscreen" :show-close="false" width="min(1240px, 96vw)" class="asset-dialog asset-create-dialog" destroy-on-close append-to-body @closed="handleCreateClosed">
       <template #header="{ titleId, titleClass }">
         <div class="asset-dialog-header">
           <div :id="titleId" :class="titleClass" class="asset-dialog-header-title">{{ copySourceId ? '复制资产' : '新增资产' }}</div>
@@ -1995,7 +2023,7 @@ onMounted(() => {
             <el-form-item class="field" label="金额"><div class="asset-unit-control"><el-input-number v-model="createDraft.price" :min="0" :precision="2" :controls="false" align="left" placeholder="请输入" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
             <el-form-item class="field" label="购置/起租日期" prop="purchaseDate"><el-date-picker v-model="createDraft.purchaseDate" value-format="YYYY-MM-DD" /></el-form-item>
             <el-form-item class="field" label="订单号"><el-input v-model="createDraft.orderNo" placeholder="请输入" /></el-form-item>
-            <el-form-item class="field asset-unit-field" label="计量单位"><el-input v-model="createDraft.unit" placeholder="请输入" /></el-form-item>
+            <el-form-item class="field asset-unit-field" label="计量单位"><el-input v-model="createDraft.unit" placeholder="请输入" @focus="placeCreateUnitCaret" /></el-form-item>
             <el-form-item class="field" label="购置方式" prop="purchaseMethod"><el-select v-model="createDraft.purchaseMethod" placement="bottom-start" placeholder="请选择"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
             <el-form-item class="field" label="备注"><el-input v-model="createDraft.note" type="textarea" :rows="1" placeholder="请输入" /></el-form-item>
             <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="createDraft.rent" :min="0" :precision="2" :controls="false" align="left" placeholder="请输入" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
@@ -2067,7 +2095,7 @@ onMounted(() => {
               <el-form-item class="field" label="金额"><div class="asset-unit-control"><el-input-number v-model="editForm.price" :min="0" :precision="2" :controls="false" align="left" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
               <el-form-item class="field" label="购置/起租日期" required><el-date-picker v-model="editForm.purchaseDate" value-format="YYYY-MM-DD" /></el-form-item>
               <el-form-item class="field" label="订单号"><el-input v-model="editForm.orderNo" placeholder="请输入" /></el-form-item>
-              <el-form-item class="field asset-unit-field" label="计量单位"><el-input v-model="editForm.unit" placeholder="请输入" /></el-form-item>
+              <el-form-item class="field asset-unit-field" label="计量单位"><el-input v-model="editForm.unit" placeholder="请输入" @focus="placeCreateUnitCaret" /></el-form-item>
               <el-form-item class="field" label="购置方式" required><el-select v-model="editForm.purchaseMethod" placement="bottom-start"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
               <el-form-item class="field" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="2" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="editForm.rent" :min="0" :precision="2" :controls="false" align="left" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>

@@ -16265,8 +16265,8 @@ body.is-resizing-column * {
 }
 
 .asset-create-dialog .asset-form-grid {
-  column-gap: 16px;
-  row-gap: 10px;
+  column-gap: 24px;
+  row-gap: 18px;
 }
 
 .asset-create-dialog .asset-form-grid .field.wide {
@@ -16276,19 +16276,40 @@ body.is-resizing-column * {
 .asset-create-dialog .asset-form-grid .field {
   grid-template-columns: 104px minmax(0, 1fr);
   gap: 7px;
+  min-height: 32px;
 }
 
 .asset-create-dialog .asset-form-grid .el-form-item__label {
   width: 104px;
   min-width: 104px;
+  min-height: 32px;
   font-size: 14px;
+}
+
+.asset-create-dialog .asset-form-grid .el-form-item__error {
+  z-index: 2;
+  top: calc(100% + 2px);
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .asset-create-dialog .asset-create-form .el-input__wrapper,
 .asset-create-dialog .asset-create-form .el-select__wrapper {
+  min-height: 32px;
   border-radius: 6px;
   background: #ffffff;
   box-shadow: 0 0 0 1px #dcdfe6 inset;
+}
+
+.asset-create-dialog .asset-create-form input,
+.asset-create-dialog .asset-create-form textarea {
+  min-height: 32px;
+}
+
+.asset-create-dialog .asset-create-form textarea {
+  height: 32px;
+  line-height: 16px;
+  padding-top: 6px;
 }
 
 .asset-create-dialog .asset-create-form .el-input__wrapper:hover,
@@ -16466,7 +16487,7 @@ body.is-resizing-column * {
 
 .asset-unit-field .el-input__inner {
   color: #9ca3af;
-  text-align: left;
+  text-align: right;
 }
 
 .asset-unit-control__suffix {
