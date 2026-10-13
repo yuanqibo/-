@@ -7,12 +7,15 @@ import team.acg.access.assets.asset.AssetPartyResolver;
 import team.acg.access.assets.asset.AssetRepository;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -25,6 +28,46 @@ class LegacyAssetOperationGatewayTest {
     private final AssetPartyResolver parties = mock(AssetPartyResolver.class);
     private final LegacyAssetOperationGateway gateway = new LegacyAssetOperationGateway(
         client, writer, assets, parties, mapper);
+
+    @Test
+    void refreshesABatchWithOneSnapshotRequestBeforeAcquiringTheWriteLock() {
+        ObjectNode fields = mapper.createObjectNode().put("employeeCode", "E001")
+            .put("location", "总部").put("placeId", 2468).put("date", "2026-09-07");
+        ObjectNode firstSnapshot = mapper.createObjectNode().put("assetId", 7);
+        ObjectNode secondSnapshot = mapper.createObjectNode().put("assetId", 8);
+        ObjectNode first = mapper.createObjectNode().put("id", "legacy-asset-7").put("status", "领用");
+        ObjectNode second = mapper.createObjectNode().put("id", "legacy-asset-8").put("status", "领用");
+        when(client.queryAssetSnapshots(List.of(7L, 8L)))
+            .thenReturn(Map.of(8L, secondSnapshot, 7L, firstSnapshot));
+        when(assets.find("legacy-asset-7")).thenReturn(first);
+        when(assets.find("legacy-asset-8")).thenReturn(second);
+
+        assertThat(gateway.execute("receive", List.of("legacy-asset-7", "legacy-asset-8"), fields))
+            .containsExactly(first, second);
+
+        var ordered = inOrder(client, assets, writer);
+        ordered.verify(client).useAssets(any(), eq(""));
+        ordered.verify(client).queryAssetSnapshots(List.of(7L, 8L));
+        ordered.verify(assets).lockForWrite();
+        ordered.verify(writer).upsert(eq(firstSnapshot), any());
+        ordered.verify(assets).find("legacy-asset-7");
+        ordered.verify(writer).upsert(eq(secondSnapshot), any());
+        verify(client, never()).queryAssetSnapshot(org.mockito.ArgumentMatchers.anyLong());
+    }
+
+    @Test
+    void doesNotAcquireTheWriteLockWhenTheAmsSnapshotRequestFails() {
+        ObjectNode fields = mapper.createObjectNode().put("employeeCode", "E001")
+            .put("location", "总部").put("placeId", 2468).put("date", "2026-09-07");
+        when(client.queryAssetSnapshots(List.of(7L, 8L)))
+            .thenThrow(new IllegalStateException("AMS unavailable"));
+
+        assertThatThrownBy(() -> gateway.execute("receive", List.of("legacy-asset-7", "legacy-asset-8"), fields))
+            .hasMessage("AMS unavailable");
+
+        verify(assets, never()).lockForWrite();
+        verifyNoInteractions(writer);
+    }
 
     @Test
     void mapsReceiveToTheAmsUseAssetContractAndRefreshesTheReadModel() {

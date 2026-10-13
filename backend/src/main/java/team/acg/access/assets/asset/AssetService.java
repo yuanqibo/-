@@ -405,7 +405,7 @@ public class AssetService {
             ? importOperations(requestedIds, fields)
             : Map.of();
         if (!delegated) repository.lockForWrite();
-        List<JsonNode> assets = repository.findAll();
+        List<JsonNode> assets = delegated ? repository.findByIds(requestedIds) : repository.findAll();
         Map<String, ObjectNode> selected = new LinkedHashMap<>();
         assets.forEach(asset -> {
             if (requestedIds.contains(asset.path("id").asText())) selected.put(asset.path("id").asText(), (ObjectNode) asset.deepCopy());

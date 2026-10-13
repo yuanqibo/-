@@ -40,7 +40,7 @@ class AssetServiceLegacyProxyTest {
             .put("owner", "李雷").put("ownerSubject", "user-1").put("status", "领用")
             .put("name", "办公电脑").put("category", "电脑").put("location", "总部");
         ObjectNode after = before.deepCopy().put("owner", "未分配").put("ownerSubject", "").put("status", "空闲");
-        when(repository.findAll()).thenReturn(List.of(before));
+        when(repository.findByIds(Set.of("legacy-asset-7"))).thenReturn(List.of(before));
         when(gateway.execute(eq("return"), eq(java.util.Set.of("legacy-asset-7")), any()))
             .thenReturn(List.of(after));
 
@@ -54,7 +54,31 @@ class AssetServiceLegacyProxyTest {
         assertThat(result).containsExactly(after);
         verify(gateway).execute(eq("return"), eq(java.util.Set.of("legacy-asset-7")), any());
         verify(repository, never()).replaceAll(any(), any(), any());
+        verify(repository, never()).findAll();
+        verify(repository, never()).lockForWrite();
         verify(operations).create(any());
+    }
+
+    @Test
+    void rejectsMissingSelectedAssetsBeforeCallingAms() {
+        AssetRepository repository = mock(AssetRepository.class);
+        AssetOperationRepository operations = mock(AssetOperationRepository.class);
+        LegacyAssetOperationGateway gateway = mock(LegacyAssetOperationGateway.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<LegacyAssetOperationGateway> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(gateway);
+        when(gateway.supports("return")).thenReturn(true);
+        when(repository.findByIds(Set.of("legacy-asset-7", "legacy-asset-8")))
+            .thenReturn(List.of(mapper.createObjectNode().put("id", "legacy-asset-7")));
+        AssetService service = new AssetService(repository, mapper, mock(PortalReferenceCatalog.class),
+            mock(AssetCodeGenerator.class), mock(AssetWorkflowPolicy.class), operations,
+            mock(SelfServiceAssetScopeService.class), provider);
+
+        assertThatThrownBy(() -> service.execute("return", List.of("legacy-asset-7", "legacy-asset-8"),
+                mapper.createObjectNode().put("date", "2026-09-07").put("location", "总部")))
+            .hasMessageContaining("not found");
+        verify(gateway, never()).execute(any(), any(), any());
+        verify(operations, never()).create(any());
     }
 
     @Test

@@ -59,6 +59,21 @@ class AssetRepositoryVersionTest {
     }
 
     @Test
+    void loadsOnlyRequestedAssetDocumentsAndHandlesAnEmptySelection() throws Exception {
+        var first = mapper.readTree("{\"id\":\"A-1\",\"status\":\"空闲\"}");
+        var second = mapper.readTree("{\"id\":\"A-2\",\"status\":\"领用\"}");
+        repository.replaceAll(List.of(first, second), Map.of(), Instant.now());
+        // An unrelated invalid document must not be read during a targeted command.
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) "
+            + "VALUES (?, ?, ?, ?, ?)", "UNRELATED", "空闲", "invalid-json", 1L, java.sql.Timestamp.from(Instant.now()));
+
+        assertThat(repository.findByIds(Set.of("A-1", "A-2", "MISSING")))
+            .containsExactlyInAnyOrder(first, second);
+        assertThat(repository.findByIds(Set.of())).isEmpty();
+        assertThat(repository.findByIds(Set.of("MISSING' OR '1'='1"))).isEmpty();
+    }
+
+    @Test
     void sourceSnapshotRemovesLocalAndStaleSourceRows() throws Exception {
         var local = mapper.readTree("{\"id\":\"LOCAL-1\",\"status\":\"空闲\"}");
         var currentLegacy = mapper.readTree("{\"id\":\"legacy-asset-1\",\"sourceSystem\":\"bear-rental-ams\",\"status\":\"空闲\"}");

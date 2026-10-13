@@ -35,6 +35,7 @@ class LegacyAmsClientHttpTest {
     private LegacyAmsClient client;
     private volatile boolean expireFirstChange;
     private volatile boolean rejectNextPageRequest;
+    private volatile JsonNode pageItems;
 
     @BeforeEach
     void startServer() throws IOException {
@@ -75,7 +76,7 @@ class LegacyAmsClientHttpTest {
                 return;
             }
             ObjectNode data = mapper.createObjectNode().put("hasNextPage", false);
-            data.putArray("list").addObject().put("assetId", 7).put("quoteStatus", 1);
+            data.set("list", pageItems);
             lastPageBody = readBody(exchange);
             respond(exchange, envelope(data));
         });
@@ -95,6 +96,7 @@ class LegacyAmsClientHttpTest {
         lastPageBody = null;
         expireFirstChange = false;
         rejectNextPageRequest = false;
+        pageItems = mapper.createArrayNode().add(mapper.createObjectNode().put("assetId", 7).put("quoteStatus", 1));
         unavailableOperatorAccount = "";
         authTokenUsernames.clear();
     }
@@ -128,6 +130,33 @@ class LegacyAmsClientHttpTest {
         long timestamp = lastChangeBody.path("timestamp").asLong();
         assertThat(lastChangeBody.path("sign").asText())
             .isEqualTo(LegacyAmsSigner.sign("token-1", timestamp, param));
+    }
+
+    @Test
+    void queriesAllSelectedSnapshotsInOneRequestAndMatchesThemById() throws Exception {
+        pageItems = mapper.createArrayNode()
+            .add(mapper.createObjectNode().put("assetId", 8).put("quoteStatus", 2))
+            .add(mapper.createObjectNode().put("assetId", 99))
+            .add(mapper.createObjectNode().put("assetId", 7).put("quoteStatus", 1));
+
+        var snapshots = client.queryAssetSnapshots(List.of(7L, 8L, 7L));
+
+        assertThat(snapshots).containsOnlyKeys(7L, 8L);
+        assertThat(snapshots.get(8L).path("quoteStatus").asInt()).isEqualTo(2);
+        assertThat(pageRequests).hasValue(1);
+        assertThat(detailRequests).hasValue(0);
+        JsonNode param = mapper.readTree(lastPageBody.path("param").asText());
+        assertThat(param.path("assetIdList")).isEqualTo(mapper.createArrayNode().add(7).add(8));
+        assertThat(param.path("pageSize").asInt()).isEqualTo(2);
+        assertThat(param.path("isDispose").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void rejectsAnIncompleteBatchSnapshotWithoutQueryingAssetsIndividually() {
+        assertThatThrownBy(() -> client.queryAssetSnapshots(List.of(7L, 8L)))
+            .hasMessageContaining("no requested asset: 8");
+        assertThat(pageRequests).hasValue(1);
+        assertThat(detailRequests).hasValue(0);
     }
 
     @Test

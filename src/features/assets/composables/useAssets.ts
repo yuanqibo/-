@@ -71,6 +71,7 @@ const state = reactive<AssetState>({
 let pendingRequests = 0
 let assetsPending: Promise<void> | null = null
 let operationsPending: Promise<void> | null = null
+let operationsRequestVersion = 0
 let businessPending: Promise<void> | null = null
 let storePending: Promise<void> | null = null
 
@@ -114,13 +115,17 @@ const loadOperations = async (force = false): Promise<void> => {
   if (state.operationsLoaded && !force) return
   if (operationsPending && !force) return operationsPending
   operationsPending = (async () => {
+    const requestVersion = ++operationsRequestVersion
     beginRequest()
     try {
-      state.operations = asOperationRecords(await fetchAssetOperations())
-      state.operationsLoaded = true
-      syncInitialized()
+      const records = asOperationRecords(await fetchAssetOperations())
+      if (requestVersion === operationsRequestVersion) {
+        state.operations = records
+        state.operationsLoaded = true
+        syncInitialized()
+      }
     } catch {
-      state.operations = []
+      // Retain the last successful history while the service is unavailable.
     } finally {
       operationsPending = null
       endRequest()
@@ -180,8 +185,17 @@ const replaceAssets = (items: AssetRecord[]): void => {
 }
 
 const reloadOperations = async (): Promise<void> => {
-  try { state.operations = asOperationRecords(await fetchAssetOperations()) }
-  catch { state.operations = [] }
+  const requestVersion = ++operationsRequestVersion
+  try {
+    const records = asOperationRecords(await fetchAssetOperations())
+    if (requestVersion === operationsRequestVersion) {
+      state.operations = records
+      state.operationsLoaded = true
+      syncInitialized()
+    }
+  } catch {
+    // A background failure must not erase the visible history.
+  }
 }
 
 const create = async (draft: AssetDraft): Promise<AssetRecord> => {

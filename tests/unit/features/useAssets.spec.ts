@@ -1,9 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AssetRecord } from '../../../src/features/assets/types/assets'
+import { flushPromises } from '@vue/test-utils'
+import type { AssetOperationRecord, AssetRecord } from '../../../src/features/assets/types/assets'
 
 const asset = (id: string, name: string, status = '闲置'): AssetRecord => ({
   id, name, status, category: 'IT设备', type: '设备', owner: '未分配', department: '', company: '示例公司', location: '仓库', custodian: '管理员', model: '', brand: '', sn: '', assetTag: '', supplier: '', price: 0, purchaseDate: '2026-07-19', warrantyDate: ''
 })
+
+const deferred = <T>() => {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+const operation = (id: string): AssetOperationRecord => ({ id, type: 'RECEIVE', assetId: 'AST-1' })
 
 const api = vi.hoisted(() => ({
   createAsset: vi.fn(), copyAsset: vi.fn(), createStocktake: vi.fn(), fetchAssetCatalog: vi.fn(), fetchAssetOperations: vi.fn(), fetchBusinessData: vi.fn(), fetchPortalStore: vi.fn(), importAssets: vi.fn(), runAssetCommand: vi.fn(), saveAssetCodeSettings: vi.fn(), saveCatalog: vi.fn(), saveLabelSettings: vi.fn(), updateStocktake: vi.fn(), reviewStocktakeAssets: vi.fn(), submitEmployeeStocktake: vi.fn()
@@ -51,5 +60,56 @@ describe('useAssets', () => {
     await assets.load(true)
     expect(assets.state.errorMessage).toBe('资产接口失败')
     expect(assets.state.loading).toBe(false)
+  })
+
+  it('completes a command while the history refresh is still pending', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const history = deferred<AssetOperationRecord[]>()
+    api.fetchAssetOperations.mockReturnValueOnce(history.promise)
+    api.runAssetCommand.mockResolvedValue([asset('AST-1', '笔记本', '领用')])
+
+    await assets.command('receive', ['AST-1'], { receiver: '张三' })
+
+    expect(assets.assets.value[0].status).toBe('领用')
+    expect(api.fetchAssetCatalog).toHaveBeenCalledTimes(1)
+    expect(assets.state.loading).toBe(false)
+    history.resolve([operation('OP-1')])
+    await flushPromises()
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-1'])
+  })
+
+  it('keeps the newest history when consecutive command refreshes finish out of order', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const older = deferred<AssetOperationRecord[]>()
+    const newer = deferred<AssetOperationRecord[]>()
+    api.fetchAssetOperations.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    api.runAssetCommand.mockResolvedValueOnce([asset('AST-1', '笔记本', '领用')])
+      .mockResolvedValueOnce([asset('AST-1', '笔记本', '空闲')])
+
+    await assets.command('receive', ['AST-1'], { receiver: '张三' })
+    await assets.command('return', ['AST-1'], {})
+    newer.resolve([operation('OP-2'), operation('OP-1')])
+    await flushPromises()
+    older.resolve([operation('OP-1')])
+    await flushPromises()
+
+    expect(assets.assets.value[0].status).toBe('空闲')
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-2', 'OP-1'])
+  })
+
+  it('preserves existing history when a background refresh fails', async () => {
+    const assets = useAssets()
+    api.fetchAssetOperations.mockResolvedValueOnce([operation('OP-1')])
+    await assets.load(true)
+    api.fetchAssetOperations.mockRejectedValueOnce(new Error('履历接口暂时不可用'))
+    api.runAssetCommand.mockResolvedValue([asset('AST-1', '笔记本', '领用')])
+
+    await assets.command('receive', ['AST-1'], { receiver: '张三' })
+    await flushPromises()
+
+    expect(assets.assets.value[0].status).toBe('领用')
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-1'])
   })
 })

@@ -12,6 +12,8 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -98,6 +100,14 @@ public class AssetRepository {
     public JsonNode find(String id) {
         List<JsonNode> rows = jdbc.query("SELECT document FROM asset_record WHERE asset_id = ?", (rs, row) -> read(rs.getString(1)), id);
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    public List<JsonNode> findByIds(Collection<String> ids) {
+        if (ids.isEmpty()) return List.of();
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        return jdbc.query("SELECT document FROM asset_record WHERE asset_id IN (" + placeholders + ") "
+                + "ORDER BY updated_at DESC, asset_id",
+            (rs, row) -> read(rs.getString(1)), ids.toArray());
     }
 
     /** Applies a source-system snapshot while keeping the target record version monotonic. */
