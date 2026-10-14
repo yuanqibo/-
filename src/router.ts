@@ -18,6 +18,11 @@ const routes: RouteRecordRaw[] = [
         name: 'mobile-workspace',
         component: () => import('./views/MobilePage.vue'),
         meta: { title: '移动资产工作台' }
+      },
+      {
+        // Keep links saved before the mobile entry was renamed to /m working.
+        path: '/mobile',
+        redirect: { name: 'mobile-workspace' }
       }
     ]
   }
