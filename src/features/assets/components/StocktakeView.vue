@@ -5,7 +5,7 @@ import { ArrowDown, FullScreen, MoreFilled, Search, Setting } from '@element-plu
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useTerminalMode } from '../../../core/auth/terminal-mode'
 import { useAssets } from '../composables/useAssets'
-import { extractScannedAssetCode } from '../composables/assetScan'
+import { extractScannedAssetCode, matchesAssetScan } from '../composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../composables/feishuScan'
 import { fetchStocktakeManagers } from '../api/assets.api'
 import { getStocktakeOrganizationConsole } from '../../organization/api/organization-directory.api'
@@ -1009,15 +1009,14 @@ function employeeFieldRequired(field: EmployeeFieldKey): boolean { return employ
 function employeeFieldEditable(field: EmployeeFieldKey): boolean { return employeeFieldPolicy(field).editable }
 function canAddGain(): boolean { return !isEmployeeCount() || taskSetting('allowEmployeeAdd') }
 function scanMatches(item: StocktakeItem, code: string): boolean {
-  const snapshot = item.assetSnapshot as Record<string, unknown> | undefined
-  const scanned = extractScannedAssetCode(code)
-  return Boolean(scanned) && [item.assetId, item.assetCode, snapshot?.sn, snapshot?.assetTag]
-    .map(value => String(value || '').trim()).filter(Boolean).includes(scanned)
+  return matchesAssetScan(item, code)
 }
 function openScannedAsset(): void {
   const code = extractScannedAssetCode(scanCode.value)
   scanCode.value = code
-  const item = detail.value?.items?.find(candidate => scanMatches(candidate, code))
+  const matches = detail.value?.items?.filter(candidate => scanMatches(candidate, code)) || []
+  if (matches.length > 1) { ElMessage.warning('扫码内容匹配多项资产，请检查资产编码'); return }
+  const item = matches[0]
   if (!item) { ElMessage.warning('未找到匹配的盘点资产，请检查扫码内容'); return }
   openCount(item)
 }

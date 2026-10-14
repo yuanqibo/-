@@ -68,6 +68,32 @@ const expectFitsScreen = async (page: Page, selector: string) => {
 test.describe('移动端管理盘点', () => {
   test.beforeEach(({ isMobile }) => test.skip(!isMobile, '仅在移动端项目执行'))
 
+  for (const [label, scan, code] of [
+    ['资产 ID 链接', 'https://legacy.example/#/assets/detail?assetId=7', 'legacy-asset-7'],
+    ['老系统编码', '010100123', '010100123'],
+    ['已打印的新系统文字标签', '资产编码:MOB-STK-CODE\n资产名称:移动端盘点笔记本', 'MOB-STK-CODE'],
+    ['统一编码的新标签', 'MOB-STK-CODE', 'MOB-STK-CODE']
+  ]) {
+    test(`扫码兼容${label}并盘点同一资产`, async ({ page }) => {
+      const actions = await installStocktakes(page, {
+        settings: { adminScanOnly: true },
+        items: [stocktakeItem({ assetSnapshot: { legacyAssetId: 7, legacyAssetCode: '010100123' } })]
+      })
+      await page.addInitScript((value) => {
+        (window as any).tt = { scanCode: (options: any) => options.success({ result: value }) }
+      }, scan)
+      await openStocktakes(page)
+      await page.getByRole('button', { name: '移动端季度盘点', exact: true }).click()
+      await page.locator('.stocktake-detail-drawer:visible').getByRole('button', { name: '扫码盘点', exact: true }).click()
+      const count = page.getByRole('dialog', { name: '登记盘点结果', exact: true })
+      await expect(count).toBeVisible()
+      await count.getByRole('button', { name: '保存结果', exact: true }).click()
+      await expect(count).toBeHidden()
+      expect(actions.at(-1)?.path).toBe('/api/business-data/stocktakes/STK-MOBILE/items/MOB-STK-ASSET/count')
+      expect(actions.at(-1)?.body).toMatchObject({ result: 'FOUND', scanCode: code })
+    })
+  }
+
   test('底部新建盘点保留范围筛选、员工盘点设置和完整创建流程', async ({ page }) => {
     const actions = await installStocktakes(page)
     await openStocktakes(page)

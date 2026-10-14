@@ -99,6 +99,32 @@ class StocktakeServiceTest {
     }
 
     @Test
+    void acceptsLegacyAndNewLabelScansWithoutRebuildingAnExistingStocktake() throws Exception {
+        ObjectNode asset = (ObjectNode) mapper.readTree(jdbc.queryForObject(
+            "SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1"));
+        asset.put("legacyAssetId", 7).put("legacyAssetCode", "010100123");
+        jdbc.update("UPDATE asset_record SET document = ? WHERE asset_id = ?", asset.toString(), "STK-ENFORCED-1");
+        ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
+            "新旧标签混合盘点", "NORMAL", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, mapper.createObjectNode(), mapper.createObjectNode().put("adminScanOnly", true)), manager);
+        String taskId = task.path("id").asText();
+
+        for (String scan : List.of("010100123", "ASSET-1001", "https://legacy.example/assets/detail?assetId=7",
+                "资产编码:ASSET-1001\n资产名称:测试笔记本")) {
+            var counted = stocktakes.count(taskId, "STK-ENFORCED-1",
+                new StocktakeService.CountCommand("FOUND", "", "", scan, mapper.createObjectNode()), manager);
+            assertThat(counted.item().path("items").get(0).path("assetId").asText()).isEqualTo("STK-ENFORCED-1");
+            assertThat(counted.item().path("items").get(0).path("result").asText()).isEqualTo("FOUND");
+        }
+        assertThatThrownBy(() -> stocktakes.count(taskId, "STK-ENFORCED-1",
+            new StocktakeService.CountCommand("FOUND", "", "", "https://legacy.example/scan?assetId=8", mapper.createObjectNode()), manager))
+            .hasMessageContaining("matching asset scan");
+        assertThatThrownBy(() -> stocktakes.count(taskId, "STK-ENFORCED-1",
+            new StocktakeService.CountCommand("FOUND", "", "", "10100123", mapper.createObjectNode()), manager))
+            .hasMessageContaining("matching asset scan");
+    }
+
+    @Test
     void enforcesEmployeeFieldPoliciesAndRejectsUnconfiguredAssetEdits() {
         String asset = jdbc.queryForObject("SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1");
         try {

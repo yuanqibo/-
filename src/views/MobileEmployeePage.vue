@@ -7,7 +7,7 @@ import { useAssets } from '../features/assets/composables/useAssets'
 import { useApprovals } from '../features/approvals/composables/useApprovals'
 import AssetRequestDialog from '../features/approvals/components/AssetRequestDialog.vue'
 import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetRecord } from '../features/assets/types/assets'
-import { extractScannedAssetCode } from '../features/assets/composables/assetScan'
+import { extractScannedAssetCode, matchesAssetScan } from '../features/assets/composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
 
 type MobileTab = 'home' | 'workspace' | 'messages' | 'profile'
@@ -50,9 +50,7 @@ const matchesCurrentSubject = (value: unknown): boolean => {
   return Boolean(subject && candidate && [subject, subject.replace(/^ecp:/, '')].includes(candidate))
 }
 const matchesAsset = (asset: AssetRecord, value: string): boolean => {
-  const exact = normalize(extractScannedAssetCode(value))
-  if (!exact) return false
-  return [asset.id, displayAssetCode(asset), asset.sn, asset.assetTag].some((item) => normalize(item) === exact)
+  return matchesAssetScan(asset, value)
 }
 const filteredAssets = computed(() => {
   const value = assetQuery.value.trim()
@@ -67,7 +65,8 @@ const isMine = (asset: AssetRecord): boolean => {
 const myAssets = computed(() => assets.value.filter(isMine))
 const scannedAsset = computed(() => {
   const value = scannedAssetCode.value
-  return value ? assets.value.find((asset) => matchesAsset(asset, value)) || null : null
+  const matches = value ? assets.value.filter((asset) => matchesAsset(asset, value)) : []
+  return matches.length === 1 ? matches[0] : null
 })
 const canSwitchToManager = computed(() => Boolean(user.value?.managerRoleCode))
 const myRequests = computed(() => approvalRows.value.filter((item) => {
@@ -189,12 +188,15 @@ const openScanner = async (): Promise<void> => {
   if (scanBusy.value) return
   scanBusy.value = true
   try {
-    const value = await scanWithFeishu()
+    const value = extractScannedAssetCode(await scanWithFeishu())
     if (value) {
       assetQuery.value = value
       scannedAssetCode.value = value
       assetStatusFilter.value = 'all'
-      if (!assets.value.some((item) => matchesAsset(item, value))) ElMessage.warning('未找到匹配的资产，请检查编码')
+      const matches = assets.value.filter((item) => matchesAsset(item, value))
+      if (matches.length === 1) openDetail(matches[0])
+      else if (matches.length > 1) ElMessage.warning('扫码内容匹配多项资产，请检查资产编码')
+      else ElMessage.warning('未找到匹配的资产，请检查编码')
     } else {
       ElMessage.info('飞书没有返回扫码内容')
     }

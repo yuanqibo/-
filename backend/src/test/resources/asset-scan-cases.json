@@ -1,0 +1,38 @@
+{
+  "asset": {
+    "id": "legacy-asset-7",
+    "assetCode": "NEW-007",
+    "legacyAssetCode": "010100123",
+    "legacyAssetId": 7,
+    "sn": "SN+007",
+    "assetTag": "标签 007",
+    "legacySourcePayload": { "assetId": 7, "assetCode": "AMS-007" }
+  },
+  "cases": [
+    { "input": " NEW-007 ", "code": "NEW-007", "matches": true },
+    { "input": "010100123", "code": "010100123", "matches": true },
+    { "input": "10100123", "code": "10100123", "matches": false },
+    { "input": "AMS-007", "code": "AMS-007", "matches": true },
+    { "input": "legacy-asset-7", "code": "legacy-asset-7", "matches": true },
+    { "input": "资产编码:NEW-007\n资产名称:电脑\n资产归属:Access", "code": "NEW-007", "matches": true },
+    { "input": "资产编号：010100123\r\n资产名称：电脑", "code": "010100123", "matches": true },
+    { "input": "{\"assetCode\":\"NEW-007\"}", "code": "NEW-007", "matches": true },
+    { "input": "{\"assetCode\":\"\",\"assetId\":7}", "code": "legacy-asset-7", "matches": true },
+    { "input": "{\"legacyAssetId\":\"0007\"}", "code": "legacy-asset-7", "matches": true },
+    { "input": "{\"assetId\":\"legacy-asset-7\"}", "code": "legacy-asset-7", "matches": true },
+    { "input": "https://legacy.example/assets/detail?assetId=7", "code": "legacy-asset-7", "matches": true },
+    { "input": "https://legacy.example/#/assets/detail?assetId=7", "code": "legacy-asset-7", "matches": true },
+    { "input": "https://legacy.example/assets/detail?assetCode=010100123", "code": "010100123", "matches": true },
+    { "input": "https://legacy.example/scan?AssetID=7&tenant=2", "code": "legacy-asset-7", "matches": true },
+    { "input": "https://legacy.example/scan?assetCode=SN%2B007", "code": "SN+007", "matches": true },
+    { "input": "https://legacy.example/scan?assetCode=000007", "code": "000007", "matches": false },
+    { "input": "https://legacy.example/scan?assetId=8", "code": "legacy-asset-8", "matches": false },
+    { "input": "https://login.example/?ID=7&code=OLD-007", "code": "https://login.example/?ID=7&code=OLD-007", "matches": false },
+    { "input": "sn+007", "code": "sn+007", "matches": true },
+    { "input": "标签 007", "code": "标签 007", "matches": true },
+    { "input": "{\"assetCode\":{\"id\":7}}", "code": "{\"assetCode\":{\"id\":7}}", "matches": false },
+    { "input": "{\"assetId\":true}", "code": "{\"assetId\":true}", "matches": false },
+    { "input": "[7]", "code": "[7]", "matches": false },
+    { "input": "", "code": "", "matches": false }
+  ]
+}

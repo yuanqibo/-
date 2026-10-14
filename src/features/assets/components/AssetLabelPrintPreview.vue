@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { createQrGraphic, type QrGraphic } from '../composables/qrGraphic'
+import { assetLabelScanText } from '../composables/assetScan'
 import { displayAssetCode, displayAssetStatus, type AssetRecord } from '../types/assets'
 
 type LabelSettings = {
@@ -31,7 +32,7 @@ type LabelSettings = {
 }
 
 type LabelRow = { label: string; value: string; fontSize: number }
-type LabelEntry = { asset: AssetRecord; rows: LabelRow[]; scanText: string; qr: QrGraphic; accessQr: QrGraphic }
+type LabelEntry = { asset: AssetRecord; rows: LabelRow[]; scanText: string; qr: QrGraphic }
 
 const props = defineProps<{
   assets: AssetRecord[]
@@ -187,30 +188,18 @@ const accessFontSize = (value: string, baseMm: number, widthMm: number, minMm: n
 const accessQrViewBox = (viewBox: string): string => {
   return viewBox
 }
-const accessQrTextFor = (asset: AssetRecord, settings: LabelSettings): string => [
-  `资产编码:${displayAssetCode(asset)}`,
-  `资产名称:${asset.name || '-'}`,
-  `资产归属:${settings.ownershipText || '此资产归Access集团所有'}`
-].join('\n')
 const rowsFor = (asset: AssetRecord, settings: LabelSettings): LabelRow[] => [
   ...settings.fields.map((key, index) => ({ label: fieldLabels[key] || key, value: fieldValue(asset, key), fontSize: rowFontSize(settings, index) })),
   ...customFields(settings.customFields).map((field, index) => ({ label: field.label, value: customValue(asset, field.source), fontSize: rowFontSize(settings, settings.fields.length + index) }))
 ].filter((row) => row.value && row.value !== '-')
 
-const scanTextFor = (asset: AssetRecord, settings: LabelSettings): string => {
-  const rows = settings.scanFields.map((key) => `${fieldLabels[key] || key}:${fieldValue(asset, key)}`)
-  customFields(settings.customFields).forEach((field) => rows.push(`${field.label}:${customValue(asset, field.source)}`))
-  return rows.filter(Boolean).join('\n') || `资产编码:${displayAssetCode(asset)}`
-}
-
 const entries = computed<LabelEntry[]>(() => props.assets.map((asset) => {
-  const scanText = scanTextFor(asset, normalizedSettings.value)
+  const scanText = assetLabelScanText(asset)
   return {
     asset,
     rows: rowsFor(asset, normalizedSettings.value),
     scanText,
-    qr: createQrGraphic(scanText),
-    accessQr: createQrGraphic(accessQrTextFor(asset, normalizedSettings.value))
+    qr: createQrGraphic(scanText)
   }
 }))
 const perPage = computed(() => Math.max(1, normalizedSettings.value.columns * normalizedSettings.value.rows))
@@ -300,9 +289,9 @@ const templateRows = (entry: LabelEntry, count: number): LabelRow[] => {
                     <rect x="12" y="208" width="506" height="120" fill="#000000"/>
                     <rect x="16" y="212" width="498" height="112" fill="#ffffff"/>
 
-                    <svg x="16" y="30" width="151" height="151" :viewBox="accessQrViewBox(entry.accessQr.viewBox)" preserveAspectRatio="none" role="img" :aria-label="entry.accessQr.label" shape-rendering="crispEdges">
+                    <svg x="16" y="30" width="151" height="151" :viewBox="accessQrViewBox(entry.qr.viewBox)" preserveAspectRatio="none" role="img" :aria-label="entry.qr.label" shape-rendering="crispEdges">
                       <rect width="100%" height="100%" fill="#ffffff"/>
-                      <path :d="entry.accessQr.path" fill="#000000"/>
+                      <path :d="entry.qr.path" fill="#000000"/>
                     </svg>
                     <text class="access-template-svg-code" x="195" y="57" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(displayAssetCode(entry.asset), 4, 30.5, 2.4) * 10">{{ displayAssetCode(entry.asset) }}</text>
                     <text class="access-template-svg-name" x="195" y="155" text-anchor="start" dominant-baseline="middle" :font-size="accessFontSize(entry.asset.name || '-', 3.8, 30.5, 1.4) * 10">{{ entry.asset.name || '-' }}</text>

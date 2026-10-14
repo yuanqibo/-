@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import team.acg.access.assets.asset.AssetService;
+import team.acg.access.assets.asset.AssetScanMatcher;
 import team.acg.access.assets.auth.RequestIdentityService;
 
 import java.nio.charset.StandardCharsets;
@@ -605,12 +606,9 @@ public class StocktakeService {
         boolean manager = actor == null || isAssigned(task, "managerSubject", actor);
         boolean required = task.path("settings").path(manager ? "adminScanOnly" : "employeeScanOnly").asBoolean(false);
         if (!required) return;
-        String code = text(scanCode);
-        boolean matches = !code.isBlank() && List.of(
-            row.path("assetId").asText(), row.path("assetCode").asText(),
-            row.path("assetSnapshot").path("sn").asText(), row.path("assetSnapshot").path("assetTag").asText())
-            .stream().map(this::text).filter(candidate -> !candidate.isBlank()).anyMatch(code::equals);
-        if (!matches) throw new IllegalArgumentException("This stocktake requires a matching asset scan");
+        if (!AssetScanMatcher.matches(row, scanCode, mapper)) {
+            throw new IllegalArgumentException("This stocktake requires a matching asset scan");
+        }
     }
 
     private void enforcePhotoRequirement(ObjectNode task, String photo, RequestIdentityService.Identity actor) {
@@ -646,7 +644,9 @@ public class StocktakeService {
     private ObjectNode snapshot(JsonNode asset) {
         ObjectNode row = mapper.createObjectNode();
         row.put("assetId", asset.path("id").asText());
-        row.put("assetCode", asset.path("assetCode").asText(asset.path("id").asText()));
+        String assetCode = text(asset.path("assetCode").asText());
+        if (assetCode.isBlank()) assetCode = text(asset.path("legacyAssetCode").asText());
+        row.put("assetCode", assetCode.isBlank() ? asset.path("id").asText() : assetCode);
         row.put("name", asset.path("name").asText());
         row.put("category", asset.path("category").asText());
         row.put("owner", asset.path("owner").asText());

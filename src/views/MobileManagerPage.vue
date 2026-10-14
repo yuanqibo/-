@@ -13,7 +13,7 @@ import type { ApprovalDecision, ApprovalRecord } from '../features/approvals/typ
 import { useDisposals } from '../features/disposals/composables/useDisposals'
 import type { DisposalRecord } from '../features/disposals/types/disposal'
 import { buildDashboardStatusRows } from '../features/dashboard/dashboard-status'
-import { extractScannedAssetCode } from '../features/assets/composables/assetScan'
+import { extractScannedAssetCode, matchesAssetScan } from '../features/assets/composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
 
 type ManagerTab = 'home' | 'workspace' | 'messages' | 'profile'
@@ -108,17 +108,14 @@ const filteredAssets = computed(() => {
   const value = normalizedQuery.value
   return assets.value.filter((asset) => {
     if (assetStatusFilter.value.length && !assetStatusFilter.value.includes(String(asset.status || '').trim())) return false
-    return !value || [
+    return !value || matchesAssetScan(asset, query.value) || [
       asset.id, displayAssetCode(asset), asset.name, asset.brand, asset.model, asset.category,
       asset.location, displayAssetOwner(asset), asset.sn, asset.assetTag
     ].some((field) => String(field || '').toLowerCase().includes(value))
   })
 })
 const matchesScannedAsset = (asset: AssetRecord, value: string): boolean => {
-  const code = extractScannedAssetCode(value).trim().toLowerCase()
-  if (!code) return false
-  return [asset.id, displayAssetCode(asset), asset.sn, asset.assetTag]
-    .some((field) => String(field || '').trim().toLowerCase() === code)
+  return matchesAssetScan(asset, value)
 }
 const pendingApprovals = computed(() => approvals.value.filter((item) => pendingStatuses.has(String(item.status || ''))))
 const locationOptions = computed(() => Array.from(new Set(assets.value.map((asset) => asset.location).filter(Boolean))).sort())
@@ -529,7 +526,10 @@ const scanAssetLedger = async (): Promise<void> => {
     }
     clearAssetStatusFilter()
     query.value = code
-    if (!assets.value.some((asset) => matchesScannedAsset(asset, code))) ElMessage.warning('未找到匹配的资产，请检查编码')
+    const matches = assets.value.filter((asset) => matchesScannedAsset(asset, code))
+    if (matches.length === 1) openDetail(matches[0])
+    else if (matches.length > 1) ElMessage.warning('扫码内容匹配多项资产，请检查资产编码')
+    else ElMessage.warning('未找到匹配的资产，请检查编码')
   } catch (error) {
     if (error instanceof FeishuScanUnavailableError) ElMessage.warning('请在飞书客户端中使用扫一扫')
     else if (error instanceof FeishuScanConfigurationError) ElMessage.warning('飞书扫码服务未配置完成，请联系管理员')

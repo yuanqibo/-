@@ -6,7 +6,7 @@ import SignaturePad from '../../../shared/components/SignaturePad.vue'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { fetchSelfServiceAssets, searchDirectoryPeople } from '../../assets/api/assets.api'
 import { useAssets } from '../../assets/composables/useAssets'
-import { extractScannedAssetCode } from '../../assets/composables/assetScan'
+import { extractScannedAssetCode, matchesAssetScan } from '../../assets/composables/assetScan'
 import type { ApprovalRecord } from '../types/approval'
 import { displayAssetCode, displayAssetStatus, type AssetRecord, type CatalogNode, type DirectoryPerson } from '../../assets/types/assets'
 import { fetchRequestOperators, type RequestOperator } from '../api/approvals.api'
@@ -217,13 +217,12 @@ const requestAssets = computed(() => assets.value.filter((item) => {
 }))
 const filteredRequestAssets = computed(() => {
   const query = assetQuery.value.trim().toLowerCase()
-  const exactQueryCode = extractScannedAssetCode(assetQuery.value).toLowerCase()
   if (isAvailableSelfService.value && !selectedCategory.value) return []
   return requestAssets.value.filter((item) => {
     const categoryMatch = !isAvailableSelfService.value || selectedCategoryValues.value.has(item.category.trim())
     const keywordMatch = !query
       || matchesPinyinSearch([displayAssetCode(item), item.id, item.name, item.brand, item.model, item.sn, item.assetTag], assetQuery.value)
-      || [displayAssetCode(item), item.id, item.sn, item.assetTag].some((value) => String(value || '').trim().toLowerCase() === exactQueryCode)
+      || matchesAssetScan(item, assetQuery.value)
     return categoryMatch && keywordMatch
   })
 })
@@ -234,7 +233,7 @@ const mobilePickerAssets = computed(() => {
     : requestAssets.value
   return eligibleAssets.filter((item) => !query
     || matchesPinyinSearch([displayAssetCode(item), item.id, item.name, item.brand, item.model, item.sn, item.assetTag], query)
-    || [displayAssetCode(item), item.id, item.sn, item.assetTag].some((value) => String(value || '').trim().toLowerCase() === extractScannedAssetCode(query).toLowerCase()))
+    || matchesAssetScan(item, query))
 })
 const mobileEligibleAssetCount = computed(() => isAvailableSelfService.value
   ? selfServiceAssets.value.filter((item) => item.status === '空闲').length
@@ -474,8 +473,9 @@ const selectAssetFromSearch = (): void => {
   const code = extractScannedAssetCode(assetQuery.value).toLowerCase()
   if (!code) return
   const source = isMobileAssetRequest.value ? mobilePickerAssets.value : requestAssets.value
-  const item = source.find((asset) => [displayAssetCode(asset), asset.id, asset.sn, asset.assetTag]
-    .some((value) => String(value || '').trim().toLowerCase() === code))
+  const matches = source.filter((asset) => matchesAssetScan(asset, assetQuery.value))
+  if (matches.length > 1) { ElMessage.warning('扫码内容匹配多项资产，请检查资产编码'); return }
+  const item = matches[0]
   if (!item) return
   selectedCategory.value = item.category
   setAssetSelected(item.id, true)

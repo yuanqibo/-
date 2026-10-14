@@ -20,7 +20,6 @@ vi.mock('../../../src/features/approvals/components/AssetRequestDialog.vue', () 
     template: '<div v-if="modelValue" class="request-dialog-stub"><button type="button" @click="$emit(\'update:modelValue\', false)">关闭申请</button></div>'
   }
 }))
-vi.mock('../../../src/features/assets/composables/assetScan', () => ({ extractScannedAssetCode: (value: unknown) => String(value || '').trim() }))
 vi.mock('../../../src/features/assets/composables/feishuScan', () => ({
   FeishuScanConfigurationError: class FeishuScanConfigurationError extends Error {},
   FeishuScanUnavailableError: class FeishuScanUnavailableError extends Error {},
@@ -31,6 +30,7 @@ vi.mock('element-plus', () => ({ ElMessage: { error: vi.fn(), info: vi.fn(), suc
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 
 import MobilePage from '../../../src/views/MobilePage.vue'
+import { ElMessage } from 'element-plus'
 
 const mountPage = () => mount(MobilePage, {
   global: {
@@ -160,10 +160,11 @@ describe('MobilePage ECP session gate', () => {
     wrapper.unmount()
   })
 
-  it('shows the ECP-authorized scanned asset in the list instead of opening an asset detail sheet', async () => {
+  it.each(['010100123', '资产编码:AST-SCANNED\n资产名称:扫码命中的资产', '{"assetId":7}'])(
+    'opens the ECP-authorized asset details after scanning %s', async (scan) => {
     const loadAssets = vi.fn().mockResolvedValue(undefined)
     const loadApprovals = vi.fn().mockResolvedValue(undefined)
-    mocks.scanWithFeishu.mockResolvedValueOnce('AST-SCANNED')
+    mocks.scanWithFeishu.mockResolvedValueOnce(scan)
     mocks.usePortalSession.mockReturnValue({
       ready: ref(true),
       user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
@@ -177,7 +178,8 @@ describe('MobilePage ECP session gate', () => {
           category: '电脑', brand: '', model: '', location: '', sn: '', assetTag: ''
         },
         {
-          id: 'AST-SCANNED', assetCode: 'AST-SCANNED', name: '扫码命中的资产', status: '领用', owner: '同事', ownerSubject: 'user-2',
+          id: 'AST-SCANNED', assetCode: 'AST-SCANNED', legacyAssetCode: '010100123', legacyAssetId: 7,
+          name: '扫码命中的资产', status: '领用', owner: '同事', ownerSubject: 'user-2',
           category: '电脑', brand: '', model: '', location: '', sn: '', assetTag: ''
         }
       ]),
@@ -194,8 +196,12 @@ describe('MobilePage ECP session gate', () => {
 
     expect(wrapper.find('.mobile-asset-card-detail').text()).toContain('扫码命中的资产')
     expect(wrapper.find('.mobile-asset-list').text()).not.toContain('我的资产')
-    expect(wrapper.find('.mobile-detail-sheet').exists()).toBe(false)
+    expect(wrapper.find('.mobile-detail-sheet').text()).toContain('扫码命中的资产')
+    expect(wrapper.find('.mobile-detail-actions').exists()).toBe(false)
     expect(wrapper.find('.mobile-assets-count').text()).toContain('共 1 项资产')
+    window.history.back()
+    await vi.waitFor(() => expect(wrapper.find('.mobile-detail-sheet').exists()).toBe(false))
+    expect(wrapper.find('.mobile-assets-page').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -547,10 +553,15 @@ describe('MobilePage ECP session gate', () => {
     wrapper.unmount()
   })
 
-  it('uses one ledger search field and filters ECP-authorized assets after a manager scan', async () => {
+  it.each([
+    ['010100123', '010100123'],
+    ['LEGACY-001', 'LEGACY-001'],
+    ['https://legacy.example/assets/detail?assetId=7', 'legacy-asset-7'],
+    ['资产编码:LEGACY-001\n资产名称:旧系统资产', 'LEGACY-001']
+  ])('opens the authorized asset from the ledger after scanning %s', async (scan, code) => {
     const loadAssets = vi.fn().mockResolvedValue(undefined)
     const loadApprovals = vi.fn().mockResolvedValue(undefined)
-    mocks.scanWithFeishu.mockResolvedValueOnce('LEGACY-001')
+    mocks.scanWithFeishu.mockResolvedValueOnce(scan)
     mocks.usePortalSession.mockReturnValue({
       ready: ref(true),
       user: ref({ name: '资产管理员', externalSubject: 'ecp:manager-scan-ledger', managerRoleCode: 'admin', permissionCodes: ['asset:item:view'] }),
@@ -559,7 +570,7 @@ describe('MobilePage ECP session gate', () => {
     mocks.useAssets.mockReturnValue({
       state: { loading: false },
       assets: ref([
-        { id: 'asset-legacy-1', assetCode: 'LEGACY-001', name: '旧系统资产', status: '空闲', owner: '', category: '电脑', brand: '', model: '', location: '杭州', sn: '', assetTag: '' },
+        { id: 'asset-legacy-1', assetCode: 'LEGACY-001', legacyAssetCode: '010100123', legacyAssetId: 7, name: '旧系统资产', status: '空闲', owner: '', category: '电脑', brand: '', model: '', location: '杭州', sn: '', assetTag: '' },
         { id: 'asset-current-2', assetCode: 'CURRENT-002', name: '当前资产', status: '领用', owner: '同事', category: '电脑', brand: '', model: '', location: '上海', sn: '', assetTag: '' }
       ]),
       disposedCount: ref(0), loadAssets
@@ -580,9 +591,47 @@ describe('MobilePage ECP session gate', () => {
     await wrapper.vm.$nextTick()
 
     expect(mocks.scanWithFeishu).toHaveBeenCalledTimes(1)
-    expect(toolbar.find('input').element.value).toBe('LEGACY-001')
+    expect(toolbar.find('input').element.value).toBe(code)
     expect(wrapper.find('.manager-mobile-asset-list').text()).toContain('旧系统资产')
     expect(wrapper.find('.manager-mobile-asset-list').text()).not.toContain('当前资产')
+    expect(wrapper.find('[aria-label="资产详情"]').text()).toContain('旧系统资产')
+    window.history.back()
+    await vi.waitFor(() => expect(wrapper.find('[aria-label="资产详情"]').exists()).toBe(false))
+    expect(wrapper.find('.manager-mobile-asset-list').text()).toContain('旧系统资产')
+    wrapper.unmount()
+  })
+
+  it.each(['employee', 'manager'])('does not open an ambiguous or missing scan in the %s view', async (role) => {
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true), errorMessage: ref(''),
+      user: ref({ name: '测试用户', externalSubject: 'ecp:scan-boundary',
+        managerRoleCode: role === 'manager' ? 'admin' : undefined, permissionCodes: ['asset:item:view'] })
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false }, disposedCount: ref(0), loadAssets: vi.fn().mockResolvedValue(undefined),
+      assets: ref([
+        { id: 'FIRST', assetCode: '010100123', name: '第一项资产', status: '空闲', category: '电脑' },
+        { id: 'SECOND', legacyAssetCode: '010100123', name: '第二项资产', status: '空闲', category: '电脑' }
+      ])
+    })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: vi.fn().mockResolvedValue(undefined) })
+    const wrapper = mountPage()
+    if (role === 'manager') {
+      await wrapper.findAll('button').find((button) => button.text().trim() === '工作台')?.trigger('click')
+      await wrapper.findAll('button').find((button) => button.text().includes('资产清单'))?.trigger('click')
+    } else {
+      await wrapper.findAll('button').find((button) => button.text().trim().startsWith('我的资产'))?.trigger('click')
+    }
+    for (const [scan, warning] of [
+      ['010100123', '扫码内容匹配多项资产，请检查资产编码'],
+      ['https://login.example/?id=123', '未找到匹配的资产，请检查编码']
+    ]) {
+      mocks.scanWithFeishu.mockResolvedValueOnce(scan)
+      await wrapper.find('[aria-label="飞书扫码查资产"]').trigger('click')
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('[aria-label="资产详情"]').exists()).toBe(false)
+      expect(ElMessage.warning).toHaveBeenLastCalledWith(warning)
+    }
     wrapper.unmount()
   })
 

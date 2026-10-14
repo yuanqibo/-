@@ -2427,7 +2427,7 @@ test.describe('登录后门户质量回归', () => {
     for (const section of ['标签logo设置', '标签尺寸', '位置调整', '字段', '打印排列']) {
       await expect(labelPage.getByText(section, { exact: true })).toBeVisible()
     }
-    await expect(labelPage.getByRole('heading', { name: /扫码展示字段/ })).toBeVisible()
+    await expect(labelPage.getByRole('heading', { name: '扫码查看资产', exact: true })).toBeVisible()
     await expect(labelPage.getByRole('button', { name: /上传 Logo/ })).toBeVisible()
     await expect(labelPage.getByRole('slider', { name: 'logo缩放（%）' })).toHaveValue('80')
     await expect(labelPage.getByRole('slider', { name: '内容缩放（%）' })).toHaveValue('80')
