@@ -53,9 +53,6 @@ const labelSettings = reactive<Record<string, unknown>>({})
 const customTemplates = ref<Array<Record<string, unknown>>>([])
 const accessTemplateUrl = '/assets/asset-code-template.svg'
 const builtInTemplates = [
-  { key: 'standard', name: '标准资产标签', settings: { labelWidth: 40, labelHeight: 30, logoWidth: 14, logoHeight: 8, logoScale: 80, logoText: 'AM', logoImage: '', qrSize: 13, qrTextGap: 2, contentScale: 80, offsetX: 0, offsetY: 0, fontSize: 12, fieldFontSizes: [], columns: 1, rows: 1, columnGap: 0, rowGap: 0, fields: ['name', 'id', 'category'], scanFields: [], customFields: '', showLogo: false } },
-  { key: 'compact', name: '小型二维码标签', settings: { labelWidth: 60, labelHeight: 40, logoWidth: 10, logoHeight: 6, logoScale: 100, logoText: 'IT', logoImage: '', qrSize: 15, qrTextGap: 10, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 7, fieldFontSizes: [], columns: 1, rows: 1, columnGap: 5, rowGap: 5, fields: ['id', 'name', 'category', 'owner'], scanFields: [], customFields: '', showLogo: false } },
-  { key: 'full', name: '大号信息标签', settings: { labelWidth: 60, labelHeight: 40, logoWidth: 18, logoHeight: 10, logoScale: 100, logoText: '资产云', logoImage: '', qrSize: 24, qrTextGap: 6, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 12, fieldFontSizes: [], columns: 1, rows: 1, columnGap: 5, rowGap: 5, fields: ['name', 'id'], scanFields: [], customFields: '管理员=custodian', showLogo: false } },
   { key: 'access', name: 'Access资产标签', settings: { labelWidth: 60, labelHeight: 40, logoWidth: 0, logoHeight: 0, logoScale: 100, logoText: '', logoImage: '', qrSize: 17, qrTextGap: 0, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 10, fieldFontSizes: [], columns: 1, rows: 1, columnGap: 0, rowGap: 0, fields: ['id', 'model'], scanFields: [], customFields: '', showLogo: false, ownershipText: '此资产归Access集团所有' } }
 ]
 const templateOptions = computed(() => [
@@ -65,7 +62,7 @@ const templateOptions = computed(() => [
 ])
 const supportedTemplateKey = (value: unknown): string => {
   const key = String(value || '').trim()
-  return templateOptions.value.some((item) => item.key === key) ? key : 'standard'
+  return templateOptions.value.some((item) => item.key === key) ? key : 'access'
 }
 const activeCustomTemplate = computed(() => customTemplates.value.find((item) => String(item.key || item.id) === String(labelSettings.templateKey || '')))
 const labelFieldOptions = [
@@ -78,10 +75,10 @@ const labelFieldOptions = [
 ]
 const labelFields = computed<string[]>(() => Array.isArray(labelSettings.fields) ? labelSettings.fields as string[] : [])
 const activeBaseTemplateKey = computed(() => {
-  const key = String(labelSettings.templateKey || 'standard')
+  const key = String(labelSettings.templateKey || 'access')
   if (builtInTemplates.some((item) => item.key === key)) return key
   const storedBase = String(activeCustomTemplate.value?.baseTemplateKey || (activeCustomTemplate.value?.settings as Record<string, unknown> | undefined)?.templateKey || '')
-  return builtInTemplates.some((item) => item.key === storedBase) ? storedBase : 'standard'
+  return builtInTemplates.some((item) => item.key === storedBase) ? storedBase : 'access'
 })
 const labelFieldCount = computed(() => activeBaseTemplateKey.value === 'compact' ? 4 : activeBaseTemplateKey.value === 'full' || activeBaseTemplateKey.value === 'access' ? 2 : 3)
 const labelPreviewFields = computed(() => Array.from({ length: labelFieldCount.value }, (_, index) => labelFields.value[index] || ''))
@@ -192,7 +189,7 @@ const syncFromStore = (): void => {
   const templateKey = supportedTemplateKey(storedTemplateKey)
   Object.keys(labelSettings).forEach((key) => delete labelSettings[key])
   const selectedDefaults = builtInTemplates.find((item) => item.key === templateKey)?.settings || builtInTemplates[0].settings
-  Object.assign(labelSettings, clone(selectedDefaults), { templateKey }, storedTemplateKey === 'defaultAsset' ? {} : storedLabelSettings, { templateKey })
+  Object.assign(labelSettings, clone(selectedDefaults), { templateKey }, storedTemplateKey === templateKey ? storedLabelSettings : {}, { templateKey })
 }
 
 watch(kind, syncFromStore)
@@ -389,7 +386,7 @@ const applyTemplate = (key: string): void => {
   Object.assign(labelSettings, clone(custom?.settings as Record<string, unknown> || preset || {}), { templateKey })
 }
 const resetLabel = async (): Promise<void> => {
-  applyTemplate(String(labelSettings.templateKey || 'standard'))
+  applyTemplate(String(labelSettings.templateKey || 'access'))
   saving.value = true
   try { await saveLabels('assetLabelPrintSettingsV2', clone(labelSettings), 'reset'); ElMessage.success('标签模板配置已重置') }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '重置失败') }
@@ -418,7 +415,7 @@ const removeCustomTemplate = async (template: Record<string, unknown>): Promise<
   await ElMessageBox.confirm(`确定删除“${String(template.name || '自定义模板')}”吗？`, '删除模板', { type: 'warning' })
   const key = String(template.key || template.id)
   const next = customTemplates.value.filter((item) => String(item.key || item.id) !== key)
-  try { await saveLabels('assetLabelCustomTemplatesV1', clone(next), 'delete'); customTemplates.value = next; if (labelSettings.templateKey === key) applyTemplate('standard'); ElMessage.success('模板已删除') }
+  try { await saveLabels('assetLabelCustomTemplatesV1', clone(next), 'delete'); customTemplates.value = next; if (labelSettings.templateKey === key) applyTemplate('access'); ElMessage.success('模板已删除') }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '模板删除失败') }
 }
 
@@ -463,8 +460,8 @@ onMounted(async () => { await load(); syncFromStore() })
 
     <section v-else class="asset-label-template-page">
       <aside class="asset-label-template-left"><header class="asset-code-rule-title"><h1>标签模板设置</h1></header><div class="asset-label-template-list">
-        <article v-for="item in templateOptions" :key="item.key" class="asset-label-template-card" :class="{ active: String(labelSettings.templateKey || 'standard') === item.key }" @click="applyTemplate(item.key)">
-          <button class="asset-label-template-radio" type="button" :aria-label="`选择${item.name}`" :aria-pressed="String(labelSettings.templateKey || 'standard') === item.key"><span></span></button>
+        <article v-for="item in templateOptions" :key="item.key" class="asset-label-template-card" :class="{ active: String(labelSettings.templateKey || 'access') === item.key }" @click="applyTemplate(item.key)">
+          <button class="asset-label-template-radio" type="button" :aria-label="`选择${item.name}`" :aria-pressed="String(labelSettings.templateKey || 'access') === item.key"><span></span></button>
           <header class="asset-label-template-card-head"><strong>{{ Number(item.settings.labelWidth || 40) }}*{{ Number(item.settings.labelHeight || 30) }}mm</strong><i aria-hidden="true"></i><strong>{{ item.name }}</strong></header>
           <div class="asset-label-template-preview"><div class="asset-label-template-ticket" :class="{ 'is-standard': item.key === 'standard', 'is-fields4': item.key === 'compact', 'is-topField': item.key === 'full', 'is-access': item.key === 'access' }" :style="templateListPreviewStyle()"><template v-if="item.key === 'access'"><div class="access-template-svg-preview"><img :src="accessTemplateUrl" alt="Access资产标签模板"></div></template><template v-else><div class="asset-label-template-qr"><AssetQrGraphic text="010100012" /></div><div class="asset-label-template-fields"><p v-for="index in item.key === 'compact' ? 4 : item.key === 'full' ? 2 : 3" :key="index"><span>字段名称{{ index }}：</span><strong>xxxx</strong></p></div></template></div></div>
         </article>

@@ -46,7 +46,7 @@ test('打印标签使用老系统原编码', async ({ page, isMobile }) => {
   await page.getByRole('checkbox', { name: '选择legacy-asset-4564706', exact: true }).check()
   await page.getByRole('button', { name: '打印标签', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '打印标签', exact: true })
-  const qr = dialog.locator('.asset-label-qr[aria-label="010100123"]')
+  const qr = dialog.locator('svg[aria-label="010100123"]')
   await expect(qr).toBeVisible()
   await expect(dialog).toContainText(asset.name)
   await qr.screenshot({ path: 'outputs/qr-compatibility/printed-qr-010100123.png' })

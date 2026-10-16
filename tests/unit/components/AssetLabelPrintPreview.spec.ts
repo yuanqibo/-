@@ -6,7 +6,7 @@ import type { AssetRecord } from '../../../src/features/assets/types/assets'
 
 describe('asset labels shared with AMS', () => {
   beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null) })
-  it.each(['standard', 'compact', 'full', 'access'])('prints only the original code with the %s template', (templateKey) => {
+  it.each(['standard', 'compact', 'full', 'access'])('uses the Access layout and original codes for saved selection %s', (templateKey) => {
     const assets = [
       { id: 'legacy-asset-4564706', assetCode: 'NEW-123', legacyAssetCode: '010100123', name: '笔记本' },
       { id: 'legacy-asset-8', assetCode: 'NEW-008', legacySourcePayload: { assetCode: '000008' }, name: '显示器' },
@@ -15,10 +15,13 @@ describe('asset labels shared with AMS', () => {
     const wrapper = mount(AssetLabelPrintPreview, {
       props: {
         assets, customTemplates: [],
-        settings: { templateKey, scanFields: ['name'], customFields: '管理员=张三' }
+        settings: { templateKey, labelWidth: 40, labelHeight: 30, scanFields: ['name'], customFields: '管理员=张三' }
       }
     })
     const labels = wrapper.findAll('.asset-print-label')
+    expect(labels.every(label => label.classes().includes('is-access-template'))).toBe(true)
+    expect(wrapper.get('.asset-label-sheet').attributes('style')).toContain('--label-width: 60mm')
+    expect(wrapper.get('.asset-label-sheet').attributes('style')).toContain('--label-height: 40mm')
     for (const [index, code] of ['010100123', '000008', '000009'].entries()) {
       const qr = labels[index].find('svg[aria-label="' + code + '"]')
       expect(qr.exists()).toBe(true)
@@ -26,7 +29,7 @@ describe('asset labels shared with AMS', () => {
       expect(matchesAssetScan(assets[index], qr.attributes('aria-label'))).toBe(true)
     }
     expect(wrapper.text()).toContain('笔记本')
-    if (templateKey === 'access') expect(wrapper.text()).toContain('此资产归Access集团所有')
+    expect(wrapper.text()).toContain('此资产归Access集团所有')
     wrapper.unmount()
   })
 })

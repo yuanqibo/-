@@ -52,21 +52,6 @@ const fieldLabels: Record<string, string> = {
 }
 
 const presets: Record<string, Omit<LabelSettings, 'templateKey' | 'fieldFontSizes'>> = {
-  standard: {
-    labelWidth: 40, labelHeight: 30, logoWidth: 14, logoHeight: 8, logoScale: 80, logoText: 'AM', logoImage: '', qrSize: 13,
-    qrTextGap: 2, contentScale: 80, offsetX: 0, offsetY: 0, fontSize: 12, columns: 1, rows: 1, columnGap: 0, rowGap: 0,
-    fields: ['name', 'id', 'category'], scanFields: [], customFields: '', showLogo: false
-  },
-  compact: {
-    labelWidth: 60, labelHeight: 40, logoWidth: 10, logoHeight: 6, logoScale: 100, logoText: 'IT', logoImage: '', qrSize: 15,
-    qrTextGap: 10, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 7, columns: 1, rows: 1, columnGap: 5, rowGap: 5,
-    fields: ['id', 'name', 'category', 'owner'], scanFields: [], customFields: '', showLogo: false
-  },
-  full: {
-    labelWidth: 60, labelHeight: 40, logoWidth: 18, logoHeight: 10, logoScale: 100, logoText: '资产云', logoImage: '', qrSize: 24,
-    qrTextGap: 6, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 12, columns: 1, rows: 1, columnGap: 5, rowGap: 5,
-    fields: ['name', 'id'], scanFields: [], customFields: '管理员=custodian', showLogo: false
-  },
   access: {
     labelWidth: 60, labelHeight: 40, logoWidth: 0, logoHeight: 0, logoScale: 100, logoText: '', logoImage: '', qrSize: 17,
     qrTextGap: 0, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 10, columns: 1, rows: 1, columnGap: 0, rowGap: 0,
@@ -87,24 +72,21 @@ const stringList = (value: unknown, fallback: string[]): string[] => {
 
 const customTemplate = computed(() => props.customTemplates.find((item) => String(item.key || item.id || '') === String(props.settings.templateKey || '')))
 const baseTemplateKey = computed(() => {
-  const direct = String(props.settings.templateKey || 'standard')
+  const direct = String(props.settings.templateKey || 'access')
   if (presets[direct]) return direct
   const customBase = String(customTemplate.value?.baseTemplateKey || '')
   const storedSettings = customTemplate.value?.settings as Record<string, unknown> | undefined
   const storedBase = String(storedSettings?.templateKey || '')
-  return presets[customBase] ? customBase : presets[storedBase] ? storedBase : 'standard'
+  return presets[customBase] ? customBase : presets[storedBase] ? storedBase : 'access'
 })
 
 const normalizedSettings = computed<LabelSettings>(() => {
   const key = baseTemplateKey.value
-  const defaults = presets[key] || presets.standard
+  const defaults = presets[key] || presets.access
   const customSettings = customTemplate.value?.settings && typeof customTemplate.value.settings === 'object'
     ? customTemplate.value.settings as Record<string, unknown>
     : {}
-  const selectedTemplateKey = String(props.settings.templateKey || '').trim()
-  const source = selectedTemplateKey === 'defaultAsset' || selectedTemplateKey === 'access'
-    ? {}
-    : { ...customSettings, ...props.settings }
+  const source = customTemplate.value ? { ...customSettings, ...props.settings } : {}
   const fontSize = clampNumber(source.fontSize, defaults.fontSize, 5, 22)
   const rawFontSizes = Array.isArray(source.fieldFontSizes) ? source.fieldFontSizes : String(source.fieldFontSizes || '').split(',')
   const fields = stringList(source.fields, defaults.fields).slice(0, key === 'full' ? 2 : 24)
