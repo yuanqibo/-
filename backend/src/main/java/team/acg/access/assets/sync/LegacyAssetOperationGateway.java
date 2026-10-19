@@ -157,6 +157,12 @@ public class LegacyAssetOperationGateway {
         }
         if (!employeeCode.isBlank()) target.put("employeeCode", employeeCode);
         else target.put("email", email);
+        // AMS resolves an employee within the company directory.  The portal
+        // already validated this identity against ECP, so preserve the
+        // selected company/department when the legacy endpoint needs the
+        // additional organization context (especially for receive).
+        putIfPresent(target, "useCompanyName", fields.path("company").asText(""));
+        putIfPresent(target, "departmentName", fields.path("department").asText(""));
     }
 
     private boolean requiresPartyResolution(String action, ObjectNode fields) {

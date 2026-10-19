@@ -1057,6 +1057,17 @@ const selectedActionAssetIds = computed(() => actionForm.assetIds.filter((id) =>
 const allActionAssetsSelected = computed(() => actionAssets.value.length > 0 && actionAssets.value.every((item) => actionSelectedIds.value.includes(item.id)))
 const canSubmitAction = computed(() => actionForm.action === 'cancel-inbound' || selectedActionAssetIds.value.length > 0)
 const needsPerson = computed(() => (actionForm.action === 'receive' && actionForm.receiveType === 'personal') || actionForm.action === 'borrow' || (actionForm.action === 'handover' && actionForm.handoverType === 'personal'))
+const isReturnAction = computed(() => actionForm.action === 'return' || actionForm.action === 'borrow-return')
+const isLocationBranch = (parent: string, child: string): boolean => {
+  const normalizedParent = String(parent || '').trim()
+  const normalizedChild = String(child || '').trim()
+  return Boolean(normalizedParent && normalizedChild && normalizedChild.startsWith(`${normalizedParent} /`))
+}
+const returnLocationNeedsLeaf = computed(() => isReturnAction.value && actionAssets.value
+  .filter((asset) => selectedActionAssetIds.value.includes(asset.id))
+  .some((asset) => (
+    isLocationBranch(actionForm.location, String(asset.location || ''))
+)))
 const initializeActionForm = async (items: AssetRecord[], action: AssetCommand): Promise<void> => {
   await loadStore()
   const first = items[0]
@@ -1124,6 +1135,10 @@ const submitAction = async (): Promise<void> => {
   if (!assetIds.length) { ElMessage.warning('请勾选至少一项资产'); return }
   if (needsPerson.value && !actionForm.personSubject) { ElMessage.warning('请搜索并选择 ECP 人员'); return }
   if (actionForm.action !== 'cancel-inbound' && !actionForm.location) { ElMessage.warning('请选择资产位置'); return }
+  if (returnLocationNeedsLeaf.value) {
+    ElMessage.warning('退库/归还请选择资产所在的具体楼层或房间，不能选择上级位置')
+    return
+  }
   if (actionForm.action === 'borrow' && assetIds.some((id) => !actionForm.expectedReturnDates[id])) { ElMessage.warning('请填写资产明细中的预计归还日期'); return }
   submitting.value = true
   try {

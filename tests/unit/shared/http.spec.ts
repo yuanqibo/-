@@ -51,6 +51,15 @@ describe('apiRequest', () => {
     expect(error).toMatchObject({ status: 403, message: '权限不足', payload: { error: '权限不足' } })
   })
 
+  it('keeps the vendor detail when the API wraps an integration failure', async () => {
+    fetchMock.mockResolvedValue(response({ error: 'Legacy AMS request failed', detail: 'Legacy AMS error J20001: placeId mismatch' }, 502))
+
+    await expect(apiRequest('/api/assets/commands/return')).rejects.toMatchObject({
+      status: 502,
+      message: 'Legacy AMS request failed：Legacy AMS error J20001: placeId mismatch'
+    })
+  })
+
   it('delegates expired ECP sessions to the SDK unauthorized handler', async () => {
     fetchMock.mockResolvedValue(response({ error: 'ECP session is invalid' }, 401))
 

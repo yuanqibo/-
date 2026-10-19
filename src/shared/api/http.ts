@@ -36,7 +36,12 @@ export type ApiRequestOptions = Omit<RequestInit, 'body' | 'headers'> & {
 const responseMessage = (payload: unknown, status: number): string => {
   if (payload && typeof payload === 'object') {
     const value = payload as ApiErrorPayload
-    const message = value.error || value.message || value.detail || value.title
+    // The gateway wraps vendor failures with a stable top-level error while
+    // the actionable reason (AMS code/message) is kept in `detail`.
+    // Surface both so operators can correct the actual field or location.
+    const primary = value.error || value.message || value.title
+    const detail = value.detail && value.detail !== primary ? value.detail : ''
+    const message = primary && detail ? `${primary}：${detail}` : primary || detail
     if (message) return message
   }
   return `请求失败（HTTP ${status}）`
