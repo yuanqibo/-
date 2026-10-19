@@ -8,8 +8,9 @@ const asset = (id: string, name: string, status = '闲置'): AssetRecord => ({
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => { resolve = done })
-  return { promise, resolve }
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail })
+  return { promise, resolve, reject }
 }
 
 const operation = (id: string): AssetOperationRecord => ({ id, type: 'RECEIVE', assetId: 'AST-1' })
@@ -97,6 +98,26 @@ describe('useAssets', () => {
 
     expect(assets.assets.value[0].status).toBe('空闲')
     expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-2', 'OP-1'])
+  })
+
+  it('shows a return immediately and rolls it back when the authoritative write fails', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [{ ...asset('AST-1', '笔记本', '领用'), legacyStatusDisplay: '领用中', owner: '张三' }], disposedCount: 0 })
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+    const errors: unknown[] = []
+
+    await assets.command('return', ['AST-1'], { location: '杭州公司', date: '2026-10-19' }, {
+      optimistic: true,
+      onError: (error) => errors.push(error)
+    })
+
+    expect(assets.assets.value[0]).toMatchObject({ status: '空闲', legacyStatusDisplay: '空闲', owner: '未分配', location: '杭州公司' })
+    request.reject(new Error('AMS unavailable'))
+    await flushPromises()
+    expect(assets.assets.value[0]).toMatchObject({ status: '领用', legacyStatusDisplay: '领用中', owner: '张三' })
+    expect(errors).toHaveLength(1)
   })
 
   it('preserves existing history when a background refresh fails', async () => {

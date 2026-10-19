@@ -659,9 +659,15 @@ const submitOperation = async (): Promise<void> => {
       receiverSubject: operationDraft.handoverType === 'public' ? '' : operationDraft.personSubject,
       handoverType: operationDraft.handoverType === 'public' ? '公共交接' : '员工交接', company: operationDraft.company, department: operationDraft.department
     })
-    await command(operation.value as AssetCommand, [asset.id], fields)
+    const optimisticReturn = operation.value === 'return' || operation.value === 'borrow-return'
+    await command(operation.value as AssetCommand, [asset.id], fields, optimisticReturn ? {
+      optimistic: true,
+      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '资产退库失败，已恢复原状态')
+    } : undefined)
     operationAsset.value = null
-    await loadAssets(true)
+    // The return command updates the visible row immediately. Its AMS write
+    // and authoritative snapshot reconciliation continue in the background.
+    if (!optimisticReturn) await loadAssets(true)
     ElMessage.success(`${operationLabel.value}已完成`)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : `${operationLabel.value}失败`)

@@ -1151,7 +1151,11 @@ const submitAction = async (): Promise<void> => {
       handoverType: actionForm.handoverType === 'personal' ? '员工交接' : '公共交接',
       company: actionForm.company, department: actionForm.department, receiverEmail: actionForm.personEmail, email: actionForm.personEmail
     })
-    await command(actionForm.action, assetIds, fields)
+    const optimisticReturn = actionForm.action === 'return' || actionForm.action === 'borrow-return'
+    await command(actionForm.action, assetIds, fields, optimisticReturn ? {
+      optimistic: true,
+      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '资产退库失败，已恢复原状态')
+    } : undefined)
     actionOpen.value = false
     selected.value = []
     await returnToAssetList()

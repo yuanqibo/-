@@ -92,6 +92,15 @@ let autoRefreshConsumers = 0
 let autoRefreshInFlight = false
 let autoRefreshListenersAttached = false
 
+type AssetCommandOptions = {
+  /** Update the visible asset immediately while the authoritative write settles. */
+  optimistic?: boolean
+  onError?: (error: unknown) => void
+}
+
+const commandVersions = new Map<string, number>()
+let nextCommandVersion = 0
+
 const syncInitialized = (): void => {
   state.initialized = state.assetsLoaded && state.operationsLoaded && state.businessLoaded && state.storeLoaded
 }
@@ -272,20 +281,74 @@ const copy = async (sourceAssetId: string, draft: AssetDraft): Promise<AssetReco
   return item
 }
 
-const command = async (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): Promise<void> => {
-  const items = await runAssetCommandRequest(action, assetIds, fields)
-  if (action === 'delete' || action === 'cancel-inbound') {
-    const removed = new Set(assetIds)
-    state.assets = state.assets.filter((item) => !removed.has(item.id))
-  } else {
-    replaceAssets(items)
-  }
+const optimisticReturnItems = (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): AssetRecord[] => {
+  if (action !== 'return' && action !== 'borrow-return') return []
+  const selected = new Set(assetIds)
+  const location = String(fields.location || '').trim()
+  const date = String(fields.date || '').trim()
+  return state.assets
+    .filter((item) => selected.has(item.id))
+    .map((item) => ({
+      ...item,
+      status: '空闲',
+      // AMS fields take precedence in the status/owner renderers. Clear them
+      // too so the optimistic state is visible in every portal surface.
+      legacyStatusDisplay: '空闲',
+      owner: '未分配',
+      ownerSubject: '',
+      department: '',
+      location: location || item.location,
+      receiveDate: '',
+      borrowDate: '',
+      expectedReturnDate: '',
+      returnDate: date || item.returnDate
+    }))
+}
 
-  // The command response contains every affected asset. Do not block the
-  // operation completion on reloading the full catalog; that request also
-  // performs directory enrichment for every asset. Refresh history in the
-  // background so the current list is immediately usable.
-  void reloadOperations()
+const command = async (
+  action: AssetCommand,
+  assetIds: string[],
+  fields: Record<string, unknown>,
+  options: AssetCommandOptions = {}
+): Promise<void> => {
+  const commandVersion = ++nextCommandVersion
+  assetIds.forEach((id) => commandVersions.set(id, commandVersion))
+  const previous = options.optimistic
+    ? state.assets.filter((item) => assetIds.includes(item.id)).map((item) => ({ ...item }))
+    : []
+  const optimistic = options.optimistic ? optimisticReturnItems(action, assetIds, fields) : []
+  if (optimistic.length) replaceAssets(optimistic)
+
+  const request = (async (): Promise<void> => {
+    const items = await runAssetCommandRequest(action, assetIds, fields)
+    // A newer command for the same asset owns the visible state. This keeps a
+    // slow AMS response from reverting a later user action.
+    const current = assetIds.every((id) => commandVersions.get(id) === commandVersion)
+    if (!current) return
+    if (action === 'delete' || action === 'cancel-inbound') {
+      const removed = new Set(assetIds)
+      state.assets = state.assets.filter((item) => !removed.has(item.id))
+    } else {
+      replaceAssets(items)
+    }
+
+    // The command response contains every affected asset. Do not block the
+    // operation completion on reloading the full catalog; that request also
+    // performs directory enrichment for every asset. Refresh history in the
+    // background so the current list is immediately usable.
+    void reloadOperations()
+  })()
+
+  if (!options.optimistic) return request
+
+  // Resolve the caller immediately after the local state changes. The write
+  // continues in the background and reconciles with the authoritative AMS
+  // response when it completes.
+  void request.catch((error: unknown) => {
+    const current = assetIds.every((id) => commandVersions.get(id) === commandVersion)
+    if (current && previous.length) replaceAssets(previous)
+    options.onError?.(error)
+  })
 }
 
 const saveCatalogValue = async (domain: 'categories' | 'locations', value: unknown): Promise<void> => {

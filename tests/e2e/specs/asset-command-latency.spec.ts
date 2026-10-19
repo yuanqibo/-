@@ -20,6 +20,8 @@ test('退库不等待履历响应，也不重新读取整套资产目录', async
 
   let releaseHistory!: () => void
   const delayedHistory = new Promise<void>((resolve) => { releaseHistory = resolve })
+  let releaseCommand!: () => void
+  const delayedCommand = new Promise<void>((resolve) => { releaseCommand = resolve })
   let historyRequests = 0
   await page.route((url) => url.pathname === '/api/asset-operations', async (route) => {
     historyRequests += 1
@@ -28,6 +30,7 @@ test('退库不等待履历响应，也不重新读取整套资产目录', async
   })
   await page.route((url) => url.pathname === '/api/assets/commands/return', async (route) => {
     expect(route.request().postDataJSON()).toMatchObject({ assetIds: [assigned.id] })
+    await delayedCommand
     await route.fulfill({ json: {
       items: [{ ...assigned, status: '空闲', owner: '未分配', ownerSubject: '', department: '' }]
     } })
@@ -41,9 +44,12 @@ test('退库不等待履历响应，也不重新读取整套资产目录', async
     await dialog.getByLabel(`选择${assigned.id}`, { exact: true }).check()
     await dialog.getByRole('button', { name: '保存并提交', exact: true }).click()
 
+    // The AMS write is deliberately held open. The optimistic state must be
+    // visible before the remote request returns.
     await expect(dialog).toBeHidden()
     await expect(mainTable.locator('tbody tr').filter({ hasText: assigned.name })).toContainText('空闲')
     await expect(page.locator('.el-message').filter({ hasText: '退库操作已完成' })).toBeVisible()
+    releaseCommand()
     await expect.poll(() => historyRequests).toBe(1)
     expect(catalogReads()).toBe(initialCatalogReads)
     const resumedHistory = page.waitForResponse((response) =>
@@ -51,6 +57,7 @@ test('退库不等待履历响应，也不重新读取整套资产目录', async
     releaseHistory()
     await resumedHistory
   } finally {
+    releaseCommand()
     releaseHistory()
   }
 })
