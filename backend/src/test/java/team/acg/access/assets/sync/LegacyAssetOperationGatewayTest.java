@@ -139,6 +139,25 @@ class LegacyAssetOperationGatewayTest {
     }
 
     @Test
+    void fallsBackToTheSelectedAssetPlaceIdWhenReturningToAParentLocation() {
+        ObjectNode fields = mapper.createObjectNode()
+            .put("location", "杭州公司").put("date", "2026-09-08");
+        ObjectNode snapshot = mapper.createObjectNode().put("assetId", 8);
+        ObjectNode refreshed = mapper.createObjectNode().put("id", "legacy-asset-8").put("status", "空闲")
+            .put("location", "杭州公司 / 19幢1楼");
+        refreshed.putObject("legacySourcePayload").put("placeId", 2468);
+        when(client.queryAssetSnapshot(8)).thenReturn(snapshot);
+        when(assets.find("legacy-asset-8")).thenReturn(refreshed);
+
+        gateway.execute("return", List.of("legacy-asset-8"), fields);
+
+        var request = org.mockito.ArgumentCaptor.forClass(ObjectNode.class);
+        verify(client).returnUsedAssets(request.capture(), eq(""));
+        assertThat(request.getValue().path("placeName").asText()).isEqualTo("杭州公司");
+        assertThat(request.getValue().path("placeId").asLong()).isEqualTo(2468);
+    }
+
+    @Test
     void rejectsReturnWhenTheSelectedLocationHasNoAmsPlaceId() {
         ObjectNode fields = mapper.createObjectNode()
             .put("location", "未知位置").put("date", "2026-09-08");

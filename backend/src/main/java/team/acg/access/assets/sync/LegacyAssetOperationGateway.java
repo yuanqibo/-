@@ -258,18 +258,35 @@ public class LegacyAssetOperationGateway {
     }
 
     private long placeIdFromAssetSnapshot(Collection<String> assetIds, String location) {
+        long fallback = 0;
         for (String assetId : assetIds) {
             JsonNode asset = assets.find(assetId);
             if (asset == null || !asset.isObject()) continue;
-            if (!location.equals(asset.path("location").asText(""))) continue;
-            long value = positiveLong(asset.path("placeId"));
-            if (value <= 0) value = positiveLong(asset.path("legacyPlaceId"));
-            if (value <= 0) value = positiveLong(asset.path("legacySourcePayload").path("placeId"));
-            if (value <= 0) value = positiveLong(asset.path("legacySourcePayload").path("placeID"));
-            if (value <= 0) value = positiveLong(asset.path("legacySourcePayload").path("locationId"));
-            if (value > 0) return value;
+            long value = placeIdFromAsset(asset);
+            if (value <= 0) continue;
+            // Prefer an ID explicitly associated with the selected location.
+            // Older AMS snapshots may only retain the asset's current location;
+            // keep that verified ID as a compatibility fallback when the portal
+            // location tree uses a broader parent path.
+            String currentLocation = asset.path("location").asText("").trim();
+            if (location.equals(currentLocation)) return value;
+            if (fallback <= 0 && relatedLocationBranch(location, currentLocation)) fallback = value;
         }
-        return 0;
+        return fallback;
+    }
+
+    private boolean relatedLocationBranch(String selected, String current) {
+        if (selected.isBlank() || current.isBlank()) return false;
+        return selected.startsWith(current + " /") || current.startsWith(selected + " /");
+    }
+
+    private long placeIdFromAsset(JsonNode asset) {
+        long value = positiveLong(asset.path("placeId"));
+        if (value <= 0) value = positiveLong(asset.path("legacyPlaceId"));
+        if (value <= 0) value = positiveLong(asset.path("legacySourcePayload").path("placeId"));
+        if (value <= 0) value = positiveLong(asset.path("legacySourcePayload").path("placeID"));
+        if (value <= 0) value = positiveLong(asset.path("legacySourcePayload").path("locationId"));
+        return value;
     }
 
     private long positiveLong(JsonNode value) {
