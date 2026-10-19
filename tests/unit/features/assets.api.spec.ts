@@ -61,6 +61,16 @@ describe('assets feature API', () => {
     expect(apiRequest).toHaveBeenCalledTimes(2)
   })
 
+  it('refreshes cached operation history when requested by the live synchronizer', async () => {
+    apiRequest
+      .mockResolvedValueOnce({ items: [{ id: 'OP-OLD', assetId: 'AST-1' }], total: 1 })
+      .mockResolvedValueOnce({ items: [{ id: 'OP-CURRENT', assetId: 'AST-1' }], total: 1 })
+
+    await expect(fetchAssetOperations()).resolves.toEqual([{ id: 'OP-OLD', assetId: 'AST-1' }])
+    await expect(fetchAssetOperations(true)).resolves.toEqual([{ id: 'OP-CURRENT', assetId: 'AST-1' }])
+    expect(apiRequest).toHaveBeenCalledTimes(2)
+  })
+
   it('normalizes empty successful catalog and business responses', async () => {
     apiRequest.mockResolvedValueOnce(null).mockResolvedValueOnce(null)
 

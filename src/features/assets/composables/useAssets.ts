@@ -1,4 +1,13 @@
-import { computed, reactive, readonly } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  onMounted,
+  reactive,
+  readonly
+} from 'vue'
 import {
   createAsset as createAssetRequest,
   copyAsset as copyAssetRequest,
@@ -70,10 +79,18 @@ const state = reactive<AssetState>({
 
 let pendingRequests = 0
 let assetsPending: Promise<void> | null = null
+let assetsRequestVersion = 0
 let operationsPending: Promise<void> | null = null
 let operationsRequestVersion = 0
 let businessPending: Promise<void> | null = null
+let businessRequestVersion = 0
 let storePending: Promise<void> | null = null
+
+const AUTO_REFRESH_INTERVAL_MS = 10_000
+let autoRefreshTimer: number | null = null
+let autoRefreshConsumers = 0
+let autoRefreshInFlight = false
+let autoRefreshListenersAttached = false
 
 const syncInitialized = (): void => {
   state.initialized = state.assetsLoaded && state.operationsLoaded && state.businessLoaded && state.storeLoaded
@@ -89,36 +106,44 @@ const endRequest = (): void => {
   state.loading = pendingRequests > 0
 }
 
-const loadAssets = async (force = false): Promise<void> => {
+const loadAssets = async (force = false, silent = false): Promise<void> => {
   if (state.assetsLoaded && !force) return
   if (assetsPending && !force) return assetsPending
-  assetsPending = (async () => {
-    beginRequest()
-    state.errorMessage = ''
+  const requestVersion = ++assetsRequestVersion
+  let request: Promise<void> = Promise.resolve()
+  request = (async () => {
+    if (!silent) {
+      beginRequest()
+      state.errorMessage = ''
+    }
     try {
       const catalog = await fetchAssetCatalog(force)
-      state.assets = asAssetRecords(catalog.items)
-      state.disposedCount = Math.max(0, Number(catalog.disposedCount || 0))
-      state.assetsLoaded = true
-      syncInitialized()
+      if (requestVersion === assetsRequestVersion) {
+        updateAssetState(asAssetRecords(catalog.items))
+        state.disposedCount = Math.max(0, Number(catalog.disposedCount || 0))
+        state.assetsLoaded = true
+        syncInitialized()
+      }
     } catch (error) {
-      state.errorMessage = error instanceof Error ? error.message : '资产数据加载失败'
+      if (!silent) state.errorMessage = error instanceof Error ? error.message : '资产数据加载失败'
     } finally {
-      assetsPending = null
-      endRequest()
+      if (assetsPending === request) assetsPending = null
+      if (!silent) endRequest()
     }
   })()
-  return assetsPending
+  assetsPending = request
+  return request
 }
 
-const loadOperations = async (force = false): Promise<void> => {
+const loadOperations = async (force = false, silent = false): Promise<void> => {
   if (state.operationsLoaded && !force) return
   if (operationsPending && !force) return operationsPending
-  operationsPending = (async () => {
-    const requestVersion = ++operationsRequestVersion
-    beginRequest()
+  const requestVersion = ++operationsRequestVersion
+  let request: Promise<void> = Promise.resolve()
+  request = (async () => {
+    if (!silent) beginRequest()
     try {
-      const records = asOperationRecords(await fetchAssetOperations())
+      const records = asOperationRecords(await fetchAssetOperations(force))
       if (requestVersion === operationsRequestVersion) {
         state.operations = records
         state.operationsLoaded = true
@@ -127,31 +152,37 @@ const loadOperations = async (force = false): Promise<void> => {
     } catch {
       // Retain the last successful history while the service is unavailable.
     } finally {
-      operationsPending = null
-      endRequest()
+      if (operationsPending === request) operationsPending = null
+      if (!silent) endRequest()
     }
   })()
-  return operationsPending
+  operationsPending = request
+  return request
 }
 
-const loadBusiness = async (force = false): Promise<void> => {
+const loadBusiness = async (force = false, silent = false): Promise<void> => {
   if (state.businessLoaded && !force) return
   if (businessPending && !force) return businessPending
-  businessPending = (async () => {
-    beginRequest()
+  const requestVersion = ++businessRequestVersion
+  let request: Promise<void> = Promise.resolve()
+  request = (async () => {
+    if (!silent) beginRequest()
     try {
-      const business = await fetchBusinessData()
-      state.business = isObjectRecord(business.values) ? business.values as Record<string, BusinessRecord[]> : {}
-      state.businessLoaded = true
-      syncInitialized()
+      const business = await fetchBusinessData(force)
+      if (requestVersion === businessRequestVersion) {
+        state.business = isObjectRecord(business.values) ? business.values as Record<string, BusinessRecord[]> : {}
+        state.businessLoaded = true
+        syncInitialized()
+      }
     } catch {
       state.business = state.business || {}
     } finally {
-      businessPending = null
-      endRequest()
+      if (businessPending === request) businessPending = null
+      if (!silent) endRequest()
     }
   })()
-  return businessPending
+  businessPending = request
+  return request
 }
 
 const loadStore = async (force = false): Promise<void> => {
@@ -178,16 +209,30 @@ const load = async (force = false): Promise<void> => {
   await Promise.all([loadAssets(force), loadOperations(force), loadBusiness(force), loadStore(force)])
 }
 
+const updateAssetState = (items: AssetRecord[]): void => {
+  const currentById = new Map(state.assets.map((item) => [item.id, item]))
+  state.assets = items.map((item) => {
+    const current = currentById.get(item.id)
+    if (!current) return item
+    Object.assign(current, item)
+    return current
+  })
+}
+
 const replaceAssets = (items: AssetRecord[]): void => {
   const byId = new Map(state.assets.map((item) => [item.id, item]))
-  items.forEach((item) => byId.set(item.id, item))
+  items.forEach((item) => {
+    const current = byId.get(item.id)
+    if (current) Object.assign(current, item)
+    else byId.set(item.id, item)
+  })
   state.assets = Array.from(byId.values())
 }
 
 const reloadOperations = async (): Promise<void> => {
   const requestVersion = ++operationsRequestVersion
   try {
-    const records = asOperationRecords(await fetchAssetOperations())
+    const records = asOperationRecords(await fetchAssetOperations(true))
     if (requestVersion === operationsRequestVersion) {
       state.operations = records
       state.operationsLoaded = true
@@ -308,35 +353,108 @@ const settleStocktake = async (stocktakeId: string): Promise<void> => {
   await loadAssets(true)
 }
 
-export const useAssets = () => ({
-  state: readonly(state),
-  assets: computed(() => state.assets),
-  disposedCount: computed(() => state.disposedCount),
-  operations: computed(() => state.operations),
-  business: computed(() => state.business),
-  store: computed(() => state.store),
-  load,
-  loadAssets,
-  loadOperations,
-  loadBusiness,
-  loadStore,
-  create,
-  copy,
-  importMany,
-  replaceAll,
-  command,
-  saveCatalogValue,
-  saveCodeRules,
-  saveLabels,
-  createStocktake,
-  updateStocktake,
-  withdrawStocktake,
-  countStocktakeAsset,
-  addStocktakeGain,
-  resolveStocktakeException,
-  reviewStocktakeAsset,
-  reviewStocktakeAssets,
-  submitEmployeeStocktake,
-  completeStocktake,
-  settleStocktake
-})
+const refreshAssetData = async (): Promise<void> => {
+  if (autoRefreshInFlight || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+  autoRefreshInFlight = true
+  try {
+    // A background refresh must always bypass the short read cache. This is
+    // what lets a web tab see changes submitted from Feishu, and vice versa.
+    await Promise.all([loadAssets(true, true), loadOperations(true, true), loadBusiness(true, true)])
+  } finally {
+    autoRefreshInFlight = false
+  }
+}
+
+const stopAutoRefresh = (): void => {
+  if (autoRefreshTimer !== null) {
+    clearInterval(autoRefreshTimer)
+    autoRefreshTimer = null
+  }
+  if (autoRefreshListenersAttached && typeof window !== 'undefined') {
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+    window.removeEventListener('focus', handleWindowFocus)
+    autoRefreshListenersAttached = false
+  }
+}
+
+const startAutoRefresh = (): void => {
+  if (autoRefreshTimer !== null || typeof window === 'undefined') return
+  autoRefreshTimer = window.setInterval(() => { void refreshAssetData() }, AUTO_REFRESH_INTERVAL_MS)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('focus', handleWindowFocus)
+  autoRefreshListenersAttached = true
+}
+
+function handleVisibilityChange(): void {
+  if (document.visibilityState === 'visible') void refreshAssetData()
+}
+
+function handleWindowFocus(): void {
+  void refreshAssetData()
+}
+
+const registerAutoRefresh = (): void => {
+  autoRefreshConsumers += 1
+  startAutoRefresh()
+}
+
+const unregisterAutoRefresh = (): void => {
+  autoRefreshConsumers = Math.max(0, autoRefreshConsumers - 1)
+  if (autoRefreshConsumers === 0) stopAutoRefresh()
+}
+
+export const useAssets = () => {
+  // useAssets is also used by tests and plain utility code. Only register a
+  // lifecycle-bound poll when called from a Vue component setup function.
+  if (getCurrentInstance()) {
+    let registered = false
+    const activate = (): void => {
+      if (registered) return
+      registered = true
+      registerAutoRefresh()
+      if (state.assetsLoaded || state.operationsLoaded || state.businessLoaded) void refreshAssetData()
+    }
+    const deactivate = (): void => {
+      if (!registered) return
+      registered = false
+      unregisterAutoRefresh()
+    }
+    onMounted(activate)
+    onActivated(activate)
+    onDeactivated(deactivate)
+    onBeforeUnmount(deactivate)
+  }
+
+  return {
+    state: readonly(state),
+    assets: computed(() => state.assets),
+    disposedCount: computed(() => state.disposedCount),
+    operations: computed(() => state.operations),
+    business: computed(() => state.business),
+    store: computed(() => state.store),
+    load,
+    loadAssets,
+    loadOperations,
+    loadBusiness,
+    loadStore,
+    create,
+    copy,
+    importMany,
+    replaceAll,
+    command,
+    saveCatalogValue,
+    saveCodeRules,
+    saveLabels,
+    createStocktake,
+    updateStocktake,
+    withdrawStocktake,
+    countStocktakeAsset,
+    addStocktakeGain,
+    resolveStocktakeException,
+    reviewStocktakeAsset,
+    reviewStocktakeAssets,
+    submitEmployeeStocktake,
+    completeStocktake,
+    settleStocktake
+  }
+}

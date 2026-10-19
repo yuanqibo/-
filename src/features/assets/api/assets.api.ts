@@ -62,7 +62,7 @@ export const fetchSelfServiceCandidates = async (): Promise<AssetRecord[]> => {
   return arrayValue<AssetRecord>(payload?.items).filter(isObjectRecord) as AssetRecord[]
 }
 
-export const fetchAssetOperations = (): Promise<AssetOperationRecord[]> => cachedRead('operations', async () => {
+export const fetchAssetOperations = (refresh = false): Promise<AssetOperationRecord[]> => cachedRead('operations', async () => {
   const records: AssetOperationRecord[] = []
   const size = 500
   for (let page = 1; page <= 20; page += 1) {
@@ -74,7 +74,7 @@ export const fetchAssetOperations = (): Promise<AssetOperationRecord[]> => cache
     if (items.length < size || records.length >= Number(response.total || 0)) break
   }
   return records
-})
+}, refresh)
 
 export const createAsset = async (item: AssetDraft): Promise<AssetRecord> => {
   const created = (await apiRequest<{ item: AssetRecord }>('/api/assets', { method: 'POST', body: { item } })).item
@@ -109,7 +109,7 @@ export const runAssetCommand = async (action: AssetCommand, assetIds: string[], 
   return updated
 }
 
-export const fetchBusinessData = (): Promise<BusinessDataResponse> =>
+export const fetchBusinessData = (refresh = false): Promise<BusinessDataResponse> =>
   cachedRead('business', async () => {
     const payload = await apiRequest<BusinessDataResponse | null>('/api/business-data')
     if (!isObjectRecord(payload)) return {}
@@ -120,7 +120,7 @@ export const fetchBusinessData = (): Promise<BusinessDataResponse> =>
       values,
       versions: isObjectRecord(payload.versions) ? payload.versions as Record<string, number> : {}
     }
-  })
+  }, refresh)
 
 export type StocktakeCreateInput = {
   name: string
