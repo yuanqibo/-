@@ -4,7 +4,7 @@
 
 ## 环境要求
 
-- Node.js 16.20.2、npm 8.19.4（兼容 CentOS 7，本地、Maven 与 Docker 前端构建统一版本）
+- Node.js 22.12.0、npm 10.9.0（本地、Maven 与 Docker 前端构建统一版本）
 - Java 17
 - Maven 3.9
 - MySQL 8.4（生产环境）
@@ -87,11 +87,11 @@ LEGACY_ASSET_SYNC_APP_SECRET=...
 # 可选：使用老系统指定登录账号权限，避免超管数据范围
 LEGACY_ASSET_SYNC_USERNAME=
 LEGACY_ASSET_SYNC_REQUEST_INTERVAL=250ms
-LEGACY_ASSET_SYNC_BOOTSTRAP_ENABLED=true # only for the first full sync
+LEGACY_ASSET_SYNC_BOOTSTRAP_ENABLED=false # enable only for an explicitly approved first full sync
 LEGACY_ASSET_SYNC_CRON=0 0/30 * * * *
 LEGACY_ASSET_SYNC_ZONE=Asia/Shanghai
-DATABASE_URL=jdbc:mysql://127.0.0.1:3306/asset_portal?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
-DATABASE_USER=asset_portal
+DATABASE_URL=jdbc:mysql://127.0.0.1:3306/access_asset?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&requireSSL=true
+DATABASE_USER=asset
 DATABASE_PASSWORD=...
 ```
 
@@ -176,12 +176,20 @@ LEGACY_ASSET_SYNC_APP_ID='...' \
 LEGACY_ASSET_SYNC_APP_SECRET='...' \
 LEGACY_ASSET_SYNC_USERNAME='' \
 LEGACY_ASSET_SYNC_REQUEST_INTERVAL='250ms' \
-LEGACY_ASSET_SYNC_BOOTSTRAP_ENABLED=true \
+LEGACY_ASSET_SYNC_BOOTSTRAP_ENABLED=false \
 bash scripts/setup-server.sh
 ```
 
-从 Git 更新：
+首次部署完成后，在服务器上执行一次生产加固（不会设置或输出数据库密码）：
 
 ```bash
-APP_DIR=/opt/asset-portal bash scripts/update-from-git.sh
+SERVER_IP=172.20.230.29 bash scripts/harden-production.sh
 ```
+
+发布使用当前干净提交构建的不可变 JAR；脚本会在本地运行授权校验、单元测试、E2E 和后端测试，然后原子切换服务器上的 `current.jar`：
+
+```bash
+scripts/deploy.sh 172.20.230.29
+```
+
+生产环境不再从 Git 拉取源码或在服务器上编译。数据库 schema 由 Flyway 管理；已有 `access_asset` 会自动 baseline，新数据库从 `V1__baseline_schema.sql` 创建。

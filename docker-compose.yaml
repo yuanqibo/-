@@ -10,10 +10,10 @@ services:
     network_mode: host
     environment:
       NODE_ENV: production
-      HOST: 0.0.0.0
+      HOST: 127.0.0.1
       PORT: 5387
       DATABASE_URL: "${DATABASE_URL:?DATABASE_URL is required}"
-      DATABASE_USER: "${DATABASE_USER:-asset_portal}"
+      DATABASE_USER: "${DATABASE_USER:-asset}"
       DATABASE_PASSWORD: "${DATABASE_PASSWORD:?DATABASE_PASSWORD is required}"
       PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-http://localhost:5387}"
       ECP_API_BASE_URL: "${ECP_API_BASE_URL:-https://access.acg.team/api/v1}"

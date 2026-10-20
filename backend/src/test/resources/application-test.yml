@@ -2,6 +2,12 @@ ecp:
   sdk:
     enabled: false
 
+spring:
+  flyway:
+    enabled: false
+
 asset-portal:
   security:
     allow-unauthenticated-api-for-tests: true
+  database:
+    cleanup-enabled: true

@@ -4,8 +4,8 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/asset-portal}"
 APP_USER="${APP_USER:-$USER}"
 PORT="${PORT:-5387}"
-DATABASE_URL="${DATABASE_URL:-jdbc:mysql://127.0.0.1:3306/asset_portal?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}"
-DATABASE_USER="${DATABASE_USER:-asset_portal}"
+DATABASE_URL="${DATABASE_URL:-jdbc:mysql://127.0.0.1:3306/access_asset?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&requireSSL=true}"
+DATABASE_USER="${DATABASE_USER:-asset}"
 PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://localhost:$PORT}"
 
 if [[ -z "${DATABASE_PASSWORD:-}" ]]; then
@@ -45,7 +45,7 @@ sudo mkdir -p "$APP_DIR"
 sudo chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
 cat > "$APP_DIR/.env" <<EOF
-HOST=0.0.0.0
+HOST=127.0.0.1
 PORT=$PORT
 VITE_ECP_APP_CODE=WLY5YG
 VITE_ECP_API_BASE_URL=/api/v1
@@ -53,6 +53,8 @@ VITE_ECP_AUTH_CONFIG_SOURCE_MODE=local
 DATABASE_URL=$DATABASE_URL
 DATABASE_USER=$DATABASE_USER
 DATABASE_PASSWORD=$DATABASE_PASSWORD
+DATABASE_MIGRATIONS_ENABLED=true
+DATABASE_CLEANUP_ENABLED=false
 PUBLIC_BASE_URL=$PUBLIC_BASE_URL
 ECP_SDK_ENABLED=true
 ECP_APP_SECRET=$ECP_APP_SECRET
@@ -95,7 +97,7 @@ Type=simple
 User=$APP_USER
 WorkingDirectory=$APP_DIR
 EnvironmentFile=$APP_DIR/.env
-ExecStart=/usr/bin/java -jar $APP_DIR/backend/target/access-assets-server-1.0.0.jar
+ExecStart=/usr/bin/java -jar $APP_DIR/current.jar
 Restart=always
 RestartSec=3
 

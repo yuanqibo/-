@@ -1,6 +1,6 @@
 server:
   port: ${PORT:5387}
-  address: ${HOST:0.0.0.0}
+  address: ${HOST:127.0.0.1}
   forward-headers-strategy: framework
   compression:
     enabled: true
@@ -18,11 +18,16 @@ spring:
   application:
     name: access-assets-server
   datasource:
-    url: ${DATABASE_URL:jdbc:mysql://127.0.0.1:3306/asset_portal?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
-    username: ${DATABASE_USER:asset_portal}
+    url: ${DATABASE_URL:jdbc:mysql://127.0.0.1:3306/access_asset?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&requireSSL=true}
+    username: ${DATABASE_USER:asset}
     password: ${DATABASE_PASSWORD:}
     hikari:
       maximum-pool-size: ${DATABASE_POOL_SIZE:10}
+  flyway:
+    enabled: ${DATABASE_MIGRATIONS_ENABLED:true}
+    baseline-on-migrate: true
+    baseline-version: 1
+    locations: classpath:db/migration
   web:
     resources:
       static-locations: classpath:/static/,file:./frontend-dist/
@@ -31,12 +36,19 @@ spring:
           no-store: true
 
 management:
+  info:
+    git:
+      mode: full
+    build:
+      enabled: true
   endpoints:
     web:
       exposure:
         include: health,info
 
 asset-portal:
+  database:
+    cleanup-enabled: ${DATABASE_CLEANUP_ENABLED:false}
   public-base-url: ${PUBLIC_BASE_URL:http://localhost:${PORT:5387}}
   ecp-api-base-url: ${ECP_API_BASE_URL:https://access.acg.team/api/v1}
   approval:

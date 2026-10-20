@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import team.acg.access.assets.approval.ApprovalRequestRepository;
 import java.util.List;
 
 @Component
+@ConditionalOnProperty(name = "asset-portal.database.cleanup-enabled", havingValue = "true")
 public class DatabaseCleanupMigration implements ApplicationRunner {
     private static final String LEGACY_ASSET_KEY = "assetPortalAssets";
     private static final String LEGACY_BACKUP_TABLE = "app_store_pre_java_20260723_030516";
