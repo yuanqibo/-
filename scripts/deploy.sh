@@ -54,7 +54,7 @@ rollback() {
 }
 trap rollback ERR
 
-sudo install -d -m 0750 "$remote_dir/releases" "$release_dir"
+sudo install -d -o "$remote_user" -g "$remote_user" -m 0750 "$remote_dir/releases" "$release_dir"
 sudo install -o "$remote_user" -g "$remote_user" -m 0640 "$remote_tmp" "$release_dir/app.jar"
 sudo rm -f "$remote_tmp"
 next_link="${current_link}.next.$$"
