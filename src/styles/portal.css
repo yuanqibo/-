@@ -12855,7 +12855,7 @@ body.is-resizing-column * {
   box-shadow: 0 0 0 1px #d8dce2 inset;
 }
 
-.employee-request-advanced-fields .el-select__placeholder,
+.employee-request-advanced-fields .el-select__placeholder.is-transparent,
 .employee-request-advanced-fields .el-input__inner::placeholder {
   color: #aab4c2 !important;
   -webkit-text-fill-color: #aab4c2 !important;
@@ -13934,20 +13934,18 @@ body.is-resizing-column * {
   color: #7c8aa0 !important;
 }
 
-.el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-select .el-select__placeholder {
+.el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-select .el-select__placeholder.is-transparent {
   color: #aab4c2 !important;
 }
 
 /* The empty-state label is rendered by Element Plus inside a nested span. */
 .advanced-filter-default-select {
-  --el-input-text-color: #aab4c2;
-  --el-text-color-regular: #aab4c2;
+  --el-input-text-color: #1f2937;
+  --el-text-color-placeholder: #aab4c2;
 }
 
-.advanced-filter-default-select .el-select__placeholder,
-.advanced-filter-default-select .el-select__placeholder *,
-.advanced-filter-default-select .el-select__selected-item:has(.el-select__placeholder),
-.advanced-filter-default-select .el-select__selected-item:has(.el-select__placeholder) * {
+.advanced-filter-default-select .el-select__placeholder.is-transparent,
+.advanced-filter-default-select .el-select__placeholder.is-transparent * {
   color: #aab4c2 !important;
   -webkit-text-fill-color: #aab4c2 !important;
 }
@@ -16752,9 +16750,9 @@ body.is-resizing-column * {
   color: #1f2937;
 }
 
-.asset-create-form .el-select__placeholder,
-.asset-edit-form .el-select__placeholder,
-.asset-flow-form .el-select__placeholder {
+.asset-create-form .el-select__placeholder.is-transparent,
+.asset-edit-form .el-select__placeholder.is-transparent,
+.asset-flow-form .el-select__placeholder.is-transparent {
   color: #9ca3af;
 }
 
@@ -16762,9 +16760,9 @@ body.is-resizing-column * {
    filterable select, even when it already contains a value. The form marks
    populated selects explicitly so those labels stay readable without making
    empty placeholders look like entered values. */
-.asset-create-form .el-select.has-value .el-select__placeholder,
-.asset-edit-form .el-select.has-value .el-select__placeholder,
-.asset-flow-form .el-select.has-value .el-select__placeholder {
+.asset-create-form .el-select.has-value .el-select__placeholder:not(.is-transparent),
+.asset-edit-form .el-select.has-value .el-select__placeholder:not(.is-transparent),
+.asset-flow-form .el-select.has-value .el-select__placeholder:not(.is-transparent) {
   color: #1f2937;
   -webkit-text-fill-color: #1f2937;
 }
@@ -18750,7 +18748,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 }
 
 .mobile-request-form .el-input__inner::placeholder,
-.mobile-request-form .el-select__placeholder,
+.mobile-request-form .el-select__placeholder.is-transparent,
 .mobile-request-form .el-date-editor input::placeholder {
   color: #c5cbd2;
   font-weight: 400;

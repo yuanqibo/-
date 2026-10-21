@@ -1646,6 +1646,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(tree.getByText('笔记本电脑', { exact: true })).toBeVisible()
     await tree.getByText('笔记本电脑', { exact: true }).click()
     await expect(categoryField.locator('.el-select__selected-item').last()).toContainText('笔记本电脑')
+    await expect.poll(() => categoryField.locator('.el-select__placeholder').last().evaluate((node) => getComputedStyle(node).color)).toBe('rgb(31, 41, 55)')
 
     const locationField = dialog.locator('.el-form-item').filter({ hasText: '所在位置' })
     await locationField.locator('.el-select').click()
@@ -1656,6 +1657,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(tree.getByText('封存仓库', { exact: true })).toBeVisible()
     await tree.getByText('封存仓库', { exact: true }).click()
     await expect(locationField.locator('.el-select__selected-item').last()).toContainText('封存仓库')
+    await expect.poll(() => locationField.locator('.el-select__placeholder').last().evaluate((node) => getComputedStyle(node).color)).toBe('rgb(31, 41, 55)')
   })
 
   test('资产编辑、批量修改和导入保留迁移前结构', async ({ page, isMobile }) => {
