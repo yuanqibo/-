@@ -752,7 +752,7 @@ const operationId = (item: AssetRecord, prefix: string): string => String(
 const receiveAction = computed<AssetCommand>(() => receiveReturnTab.value === 'return' ? 'return' : receiveReturnTab.value === 'handover' ? 'handover' : 'receive')
 const pickerCandidates = computed(() => assets.value.filter((item) => {
   const currentStatus = actionStatus(item)
-  if (pickerAction.value === 'receive' || pickerAction.value === 'borrow') return currentStatus === '空闲'
+  if (pickerAction.value === 'receive' || pickerAction.value === 'borrow') return ['空闲', '闲置'].includes(currentStatus)
   if (pickerAction.value === 'return') return currentStatus === '领用'
   if (pickerAction.value === 'handover') return ['领用', '借用', '交接待签字'].includes(currentStatus)
   if (pickerAction.value === 'borrow-return') return currentStatus === '借用'

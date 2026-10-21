@@ -36,6 +36,7 @@ const routes: Array<RouteRecordRaw & { path: string }> = [
   { path: '/assets/settings/code-rules', name: 'e2e-code-rules', component: () => import('../../../src/views/AssetCodeRulesPage.vue') },
   { path: '/assets/settings/label-templates', name: 'e2e-labels', component: () => import('../../../src/views/AssetLabelTemplatesPage.vue') },
   { path: '/requests', name: 'e2e-requests', component: () => import('../../../src/views/ApprovalsPage.vue') },
+  { path: '/signatures', name: 'e2e-signatures', component: () => import('../../../src/views/EmployeeSignaturesPage.vue') },
   { path: '/system', name: 'e2e-system', component: () => import('../../../src/views/SystemIndexView.vue') },
   { path: '/workspace', name: 'e2e-authz-workspace', component: () => import('./AuthzWorkspaceHost.vue') },
   { path: '/system/employees', name: 'e2e-employees', component: () => import('../../../src/views/EmployeeDirectoryPage.vue') },

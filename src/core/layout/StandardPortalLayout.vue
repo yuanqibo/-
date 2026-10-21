@@ -42,6 +42,7 @@ const routePreloads = new Map<string, Promise<void>>()
 let approvalRefreshTimer: ReturnType<typeof setInterval> | null = null
 let stocktakeRefreshTimer: ReturnType<typeof setInterval> | null = null
 let menuPreloadHandle: number | null = null
+const notificationRefreshIntervalMs = 3_000
 
 const pendingStatuses = new Set(['审批中', '待审批', '待执行'])
 const canReviewApprovals = computed(() => !isEmployeeTerminal.value
@@ -76,7 +77,7 @@ const resolvedSection = computed<Exclude<LayoutSection, 'auto'>>(() => {
 })
 
 const primaryMenuIds = ['home', 'assets', 'requests', 'settings']
-const employeePrimaryMenuIds = ['home', 'requests', 'signatures', 'stocktake']
+const employeePrimaryMenuIds = ['home', 'requests']
 const employeePortalPaths = new Set(['/', '/signatures', '/requests', '/assets/stocktake'])
 const primaryMenus = computed(() => (isEmployeeTerminal.value ? employeePrimaryMenuIds : primaryMenuIds)
   .map((id) => menuItems.value.find((item) => item.id === id))
@@ -238,7 +239,7 @@ const startApprovalRefresh = (): void => {
   stopApprovalRefresh()
   if (!canReviewApprovals.value) return
   void refreshApprovalNotifications()
-  approvalRefreshTimer = setInterval(() => { void refreshApprovalNotifications() }, 15_000)
+  approvalRefreshTimer = setInterval(() => { void refreshApprovalNotifications() }, notificationRefreshIntervalMs)
 }
 
 const refreshStocktakeNotifications = async (): Promise<void> => {
@@ -260,7 +261,7 @@ const startStocktakeRefresh = (): void => {
   stopStocktakeRefresh()
   if (!canViewEmployeeStocktakes.value) return
   void refreshStocktakeNotifications()
-  stocktakeRefreshTimer = setInterval(() => { void refreshStocktakeNotifications() }, 15_000)
+  stocktakeRefreshTimer = setInterval(() => { void refreshStocktakeNotifications() }, notificationRefreshIntervalMs)
 }
 
 const logout = (): void => { void window.__ASSET_PORTAL_ECP_CONTEXT__?.logout() }
@@ -437,7 +438,7 @@ onUnmounted(() => {
       </nav>
 
       <div class="sidebar-tools">
-        <el-tooltip v-if="canReviewApprovals || canViewEmployeeStocktakes" :content="isEmployeeTerminal ? '盘点待办' : '审批消息'" placement="right">
+        <el-tooltip v-if="canReviewApprovals" content="审批消息" placement="right">
           <button
             class="sidebar-tool sidebar-notification-tool"
             type="button"

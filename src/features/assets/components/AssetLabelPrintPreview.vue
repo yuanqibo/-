@@ -271,7 +271,7 @@ const templateRows = (entry: LabelEntry, count: number): LabelRow[] => {
                     <rect x="12" y="208" width="506" height="120" fill="#000000"/>
                     <rect x="16" y="212" width="498" height="112" fill="#ffffff"/>
 
-                    <svg x="16" y="30" width="151" height="151" :viewBox="accessQrViewBox(entry.qr.viewBox)" preserveAspectRatio="none" role="img" :aria-label="entry.qr.label" shape-rendering="crispEdges">
+                    <svg class="asset-label-qr" x="16" y="30" width="151" height="151" :viewBox="accessQrViewBox(entry.qr.viewBox)" preserveAspectRatio="none" role="img" :aria-label="entry.qr.label" shape-rendering="crispEdges">
                       <rect width="100%" height="100%" fill="#ffffff"/>
                       <path :d="entry.qr.path" fill="#000000"/>
                     </svg>

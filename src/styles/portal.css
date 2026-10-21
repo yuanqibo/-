@@ -16389,6 +16389,24 @@ body.is-resizing-column * {
 .asset-edit-dialog .asset-form-grid .el-select__wrapper {
   box-sizing: border-box;
   width: 100%;
+  height: 38px;
+  min-height: 38px;
+}
+
+.asset-create-dialog .asset-form-grid .el-input,
+.asset-create-dialog .asset-form-grid .el-select,
+.asset-create-dialog .asset-form-grid .el-autocomplete,
+.asset-create-dialog .asset-form-grid .el-date-editor,
+.asset-create-dialog .asset-form-grid .el-input-number,
+.asset-create-dialog .asset-form-grid .asset-unit-control,
+.asset-edit-dialog .asset-form-grid .el-input,
+.asset-edit-dialog .asset-form-grid .el-select,
+.asset-edit-dialog .asset-form-grid .el-autocomplete,
+.asset-edit-dialog .asset-form-grid .el-date-editor,
+.asset-edit-dialog .asset-form-grid .el-input-number,
+.asset-edit-dialog .asset-form-grid .asset-unit-control {
+  height: 38px;
+  min-height: 38px;
 }
 
 .asset-create-dialog .asset-create-form .el-input__wrapper,

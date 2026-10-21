@@ -169,6 +169,12 @@ const availableCategories = computed(() => {
     ? [...new Set(selfServiceAssets.value.map((item) => item.category).filter(Boolean))]
     : []
 })
+const configuredCategories = computed(() => {
+  const categories = requestPolicy.value.categories
+  return Array.isArray(categories)
+    ? new Set(categories.map((item) => String(item).trim()).filter(Boolean))
+    : null
+})
 const buildEmployeeCategoryTree = (nodes: CatalogNode[], available: Set<string>): EmployeeCategoryTreeNode[] => nodes.flatMap((node) => {
   const category = String(node.name || '').trim()
   if (!category) return []
@@ -197,6 +203,7 @@ const selectedCategoryValues = computed(() => {
 const selectedCategoryIsParent = computed(() => Boolean(selectedCategory.value
   && findEmployeeCategoryNode(employeeCategoryTree.value, selectedCategory.value)?.children?.length))
 const selectEmployeeCategory = (node: EmployeeCategoryTreeNode): void => { selectedCategory.value = node.category }
+const isAvailableAssetStatus = (value: unknown): boolean => ['空闲', '闲置'].includes(String(value || '').trim())
 const belongsToCurrentEmployee = (item: AssetRecord): boolean => {
   const assetSubject = String(item.ownerSubject || '').trim()
   const userSubject = String(user.value?.externalSubject || '').trim()
@@ -213,13 +220,17 @@ const requestAssets = computed(() => assets.value.filter((item) => {
   if (isSelfReturn.value) return displayAssetStatus(item) === '领用' && (props.managerReturn || belongsToCurrentEmployee(item))
   if (isHandover.value) return ['领用', '借用'].includes(displayAssetStatus(item))
     && (props.managerHandover || belongsToCurrentEmployee(item))
-  return item.status === '空闲'
+  return isAvailableAssetStatus(item.status)
 }))
 const filteredRequestAssets = computed(() => {
   const query = assetQuery.value.trim().toLowerCase()
-  if (isAvailableSelfService.value && !selectedCategory.value) return []
   return requestAssets.value.filter((item) => {
-    const categoryMatch = !isAvailableSelfService.value || selectedCategoryValues.value.has(item.category.trim())
+    const configuredCategoryMatch = !isAvailableSelfService.value || !configuredCategories.value?.size
+      || configuredCategories.value.has(item.category.trim())
+    const categoryMatch = !isAvailableSelfService.value
+      || (selectedCategory.value
+        ? selectedCategoryValues.value.has(item.category.trim()) || selectedCategoryIsParent.value && configuredCategoryMatch
+        : configuredCategoryMatch)
     const keywordMatch = !query
       || matchesPinyinSearch([displayAssetCode(item), item.id, item.name, item.brand, item.model, item.sn, item.assetTag], assetQuery.value)
       || matchesAssetScan(item, assetQuery.value)
@@ -520,6 +531,7 @@ const submit = async (): Promise<void> => {
   if (!requestEnabled.value) { ElMessage.warning('该员工自助功能已关闭'); close(); return }
   if (requestOperatorsLoading.value) { ElMessage.warning('经办人正在加载，请稍候'); return }
   if (!requestOperators.value.length) { ElMessage.warning('未获取到已授权的资产管理员，请联系系统管理员'); return }
+  if (!form.operatorSubject) form.operatorSubject = requestOperators.value[0]?.subject || ''
   if (!form.operatorSubject) { ElMessage.warning('请选择经办人'); return }
   if (!isDeviceRequest.value && !form.assetIds.length) { ElMessage.warning('请至少选择一项资产'); return }
   if (!isDeviceRequest.value && !form.location.trim()) { ElMessage.warning(isHandover.value ? '请选择接收位置' : isSelfReturn.value ? '请选择退库后位置' : isSelfGiveBack.value ? '请选择归还后位置' : isSelfBorrow.value ? '请选择借用后位置' : '请选择领用后位置'); return }
@@ -757,8 +769,8 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" readonly /></el-form-item>
             <el-form-item :label="mobile ? '所在位置' : '借用后位置'" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" :placeholder="mobile ? '请选择' : '选择借用后位置'" /></el-form-item>
             <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
-            <el-form-item label="借用日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
-            <el-form-item label="预计归还日期" required><el-date-picker v-model="form.expectedReturnDate" :disabled-date="(date: Date) => date.getTime() < new Date(`${form.date}T00:00:00`).getTime()" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
+            <el-form-item label="借用日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" :editable="true" style="width: 100%" /></el-form-item>
+            <el-form-item label="预计归还日期" required><el-date-picker v-model="form.expectedReturnDate" :disabled-date="(date: Date) => date.getTime() < new Date(`${form.date}T00:00:00`).getTime()" value-format="YYYY-MM-DD" :editable="true" style="width: 100%" /></el-form-item>
           </template>
           <template v-else>
             <el-form-item label="领用人"><el-input :model-value="user?.name || ''" readonly /></el-form-item>
@@ -839,7 +851,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
       <el-form-item label="选择资产" class="standard-form-span" required><el-select v-model="form.assetIds" multiple filterable collapse-tags placeholder="搜索并选择资产" style="width: 100%"><el-option v-for="item in requestAssets" :key="item.id" :label="`${displayAssetCode(item)} · ${item.name}`" :value="item.id" /></el-select></el-form-item>
       <el-form-item label="资产位置" required><el-select v-model="form.location" filterable placeholder="选择资产位置" style="width: 100%"><el-option v-for="location in locationOptions" :key="location" :label="location" :value="location" /></el-select></el-form-item>
       <el-form-item label="申请日期"><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
-      <el-form-item v-if="form.type === '资产借用'" label="预计归还日期" required><el-date-picker v-model="form.expectedReturnDate" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
+      <el-form-item v-if="form.type === '资产借用'" label="预计归还日期" required><el-date-picker v-model="form.expectedReturnDate" value-format="YYYY-MM-DD" :editable="true" style="width: 100%" /></el-form-item>
       <el-form-item label="申请原因" class="standard-form-span"><el-input v-model="form.reason" type="textarea" :rows="3" /></el-form-item>
     </el-form>
     <template #footer>
