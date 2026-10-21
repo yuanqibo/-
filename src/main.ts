@@ -75,10 +75,14 @@ const fitSelectMenuToViewport = (select: Element, combobox: Element): void => {
     const popper = listboxId ? document.getElementById(listboxId)?.closest<HTMLElement>('.el-popper') : null
     if (!popper) return
     const selectRect = select.getBoundingClientRect()
+    const menu = popper.querySelector<HTMLElement>('.el-select-dropdown__wrap')
+    const popperRect = popper.getBoundingClientRect()
+    const menuRect = menu?.getBoundingClientRect()
+    const popperChrome = menuRect ? Math.max(0, popperRect.height - menuRect.height) : 0
     const availableHeight = select.classList.contains('asset-page-size-select')
       ? selectRect.top - 18
-      : window.innerHeight - selectRect.bottom - 18
-    popper.style.setProperty('--portal-select-max-height', `${Math.min(240, Math.max(48, availableHeight))}px`)
+      : window.innerHeight - popperRect.top - popperChrome - 8
+    popper.style.setProperty('--portal-select-max-height', `${Math.min(240, Math.max(34, availableHeight))}px`)
   }))
 }
 
