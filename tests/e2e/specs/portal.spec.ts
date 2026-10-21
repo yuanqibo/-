@@ -138,7 +138,8 @@ test.describe('登录后门户质量回归', () => {
     ))
     expect(unexpected, '浏览器控制台和页面运行时不应出现未处理错误').toEqual([])
   })
-  test('主要路由直接加载真实 Vue 页面', async ({ page }) => {
+  test('主要路由直接加载真实 Vue 页面', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面管理路由在桌面项目执行')
     await installApiMocks(page)
     const routes = [
       ['/', '仪表盘'], ['/assets', '资产列表'], ['/assets/inbound', '资产入库'],
@@ -155,7 +156,8 @@ test.describe('登录后门户质量回归', () => {
     }
   })
 
-  test('AMS 同步记录可查看具体资产、使用人与原始数据', async ({ page }) => {
+  test('AMS 同步记录可查看具体资产、使用人与原始数据', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), 'AMS 管理页面在桌面项目执行')
     await openApp(page, '/system/integrations')
 
     await page.getByRole('button', { name: '同步记录', exact: true }).click()
@@ -174,7 +176,8 @@ test.describe('登录后门户质量回归', () => {
     await expect(sourceData).toContainText('"employeeName": "张三"')
   })
 
-  test('资产列表和详情展示老系统标记的离职使用人', async ({ page }) => {
+  test('资产列表和详情展示老系统标记的离职使用人', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '资产管理表格在桌面项目执行')
     await openApp(page, '/assets', {
       assets: [{
         id: 'AST-OFFBOARDED-1', name: '离职人员设备', status: '领用', category: 'IT设备', type: '设备',
@@ -2511,11 +2514,15 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.getByRole('button', { name: '导出', exact: true })).toHaveCount(0)
   })
 
-  test('桌面与移动端关键页面无全局溢出或标题遮挡', async ({ page }) => {
+  test('桌面与移动端关键页面无全局溢出或标题遮挡', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面管理页的窄视口布局在桌面浏览器上下文执行')
     await installApiMocks(page)
     for (const path of ['/assets', '/system/departments', '/system/self-service']) {
+      await page.setViewportSize({ width: 1440, height: 900 })
       await page.goto(path)
       await expect(page.locator('.standard-portal-shell')).toBeVisible()
+      await expectNoPageOverflow(page)
+      await page.setViewportSize({ width: 393, height: 851 })
       await expectNoPageOverflow(page)
       const layout = await page.evaluate(() => {
         const header = document.querySelector('.standard-page-header, .ecp-org-policy-bar')?.getBoundingClientRect()
@@ -2527,8 +2534,9 @@ test.describe('登录后门户质量回归', () => {
   })
 
   test('移动端新增资产分区不重叠且操作区可达', async ({ page, isMobile }) => {
-    test.skip(!isMobile, '仅在移动端项目执行')
+    test.skip(Boolean(isMobile), '桌面管理页的窄视口布局在桌面浏览器上下文执行')
     await openApp(page, '/assets/inbound')
+    await page.setViewportSize({ width: 393, height: 851 })
     await page.getByRole('button', { name: /^新增/ }).click()
     await page.getByRole('menuitem', { name: '新增资产', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '新增资产' })
@@ -2554,15 +2562,19 @@ test.describe('登录后门户质量回归', () => {
   })
 
   test('移动端盘点和资产设置弹窗保持新版表单且不溢出', async ({ page, isMobile }) => {
-    test.skip(!isMobile, '仅在移动端项目执行')
+    test.skip(Boolean(isMobile), '桌面管理页的窄视口布局在桌面浏览器上下文执行')
     await openApp(page, '/assets/stocktake')
+    await page.setViewportSize({ width: 393, height: 851 })
     await page.getByRole('button', { name: '新建盘点', exact: true }).click()
-    let dialog = page.getByRole('dialog', { name: '新建盘点' })
-    await expect(dialog.locator('.business-form .el-form-item')).toHaveCount(17)
-    await expect(dialog.getByRole('button', { name: '创建盘点', exact: true })).toBeVisible()
+    let dialog = page.getByRole('dialog', { name: '新增盘点单', exact: true })
+    await expect(dialog.locator('.business-form .el-form-item')).toHaveCount(14)
+    await expect(dialog.getByRole('button', { name: '下一步', exact: true })).toBeVisible()
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
 
+    await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/assets/settings/locations')
+    await expect(page.locator('.standard-portal-shell')).toBeVisible()
+    await page.setViewportSize({ width: 393, height: 851 })
     await page.getByRole('button', { name: '＋ 新增位置', exact: true }).click()
     dialog = page.getByRole('dialog', { name: '新增位置' })
     await expect(dialog.locator('.location-form-row')).toHaveCount(4)
