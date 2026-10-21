@@ -16758,6 +16758,17 @@ body.is-resizing-column * {
   color: #9ca3af;
 }
 
+/* Element Plus uses the placeholder class for the visible label of a
+   filterable select, even when it already contains a value. The form marks
+   populated selects explicitly so those labels stay readable without making
+   empty placeholders look like entered values. */
+.asset-create-form .el-select.has-value .el-select__placeholder,
+.asset-edit-form .el-select.has-value .el-select__placeholder,
+.asset-flow-form .el-select.has-value .el-select__placeholder {
+  color: #1f2937;
+  -webkit-text-fill-color: #1f2937;
+}
+
 .asset-unit-control {
   position: relative;
   width: 100%;
