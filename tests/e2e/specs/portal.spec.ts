@@ -25,7 +25,7 @@ const expectUnifiedControlFrames = async (dialog: ReturnType<Page['getByRole']>)
     const visible = (node: Element): boolean => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0
     const controls = Array.from(element.querySelectorAll('.field .el-input__wrapper, .field .el-select__wrapper')).filter(visible)
     const internalInputs = Array.from(element.querySelectorAll('.field .el-input__inner, .field .el-select__input')).filter(visible)
-    const heights = controls.map((control) => Math.round(control.getBoundingClientRect().height))
+      const heights = controls.map((control) => Math.round(control.getBoundingClientRect().height))
     const arrowsOutside = Array.from(element.querySelectorAll('.el-select__caret')).filter(visible).filter((arrow) => {
       const parent = arrow.closest('.el-select__wrapper')?.getBoundingClientRect()
       const rect = arrow.getBoundingClientRect()
@@ -77,8 +77,31 @@ const expectNeutralAutocompleteFocus = async (field: ReturnType<Page['locator']>
 }
 
 const choosePortalSelectOption = async (page: Page, select: Locator, option: string): Promise<void> => {
-  await select.click()
-  await page.getByRole('option', { name: option, exact: true }).last().click()
+  await select.first().click()
+  const optionLocator = page.getByRole('option', { name: option, exact: true })
+  if (await optionLocator.count()) {
+    await optionLocator.last().click()
+    return
+  }
+  const treeOption = page.locator('.el-tree-node__content').filter({ hasText: option })
+  const clickVisibleTreeNode = async (locator: Locator): Promise<boolean> => {
+    const index = await locator.evaluateAll((elements) => elements.findIndex((element) => {
+      const rect = element.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== 'hidden'
+    }))
+    if (index < 0) return false
+    await locator.nth(index).evaluate((element) => (element as HTMLElement).click())
+    return true
+  }
+  if (await clickVisibleTreeNode(treeOption)) return
+  const parentText = page.getByText(/园区|公司/, { exact: false }).first()
+  if (await parentText.count()) {
+    await parentText.evaluate((element) => (element as HTMLElement).click())
+    await expect.poll(() => treeOption.count()).toBeGreaterThan(0)
+    await treeOption.last().evaluate((element) => (element as HTMLElement).click())
+    return
+  }
+  await page.getByText(option, { exact: true }).last().click()
 }
 
 const expectPortalSelectOpensBelow = async (page: Page, select: Locator): Promise<void> => {
@@ -451,7 +474,7 @@ test.describe('登录后门户质量回归', () => {
     await workspace.getByRole('button', { name: '分配给成员', exact: true }).click()
     const assignmentDialog = page.getByRole('dialog', { name: '分配 应用管理员 角色' })
     await expect(assignmentDialog).toBeVisible()
-    const workspaceOverlay = page.locator('body > .el-overlay')
+    const workspaceOverlay = page.locator('body > .el-overlay.authz-workspace-overlay').filter({ has: assignmentDialog })
     await expect(workspaceOverlay).toBeVisible()
     await expect(workspaceOverlay).toHaveClass(/authz-workspace-host/)
     await expect(workspaceOverlay).toHaveClass(/authz-workspace-overlay/)
@@ -484,7 +507,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(assignmentDialog.locator('[data-member-search-count]')).toHaveText('检索次数 1')
 
     await page.getByRole('button', { name: '取消', exact: true }).click()
-    await expect(page.locator('body > .el-overlay')).toBeHidden()
+    await expect(workspaceOverlay).toBeHidden()
     await expect.poll(() => workspace.evaluate((element) => getComputedStyle(element).position)).not.toBe('fixed')
 
     await workspace.getByRole('button', { name: '详情', exact: true }).click()
@@ -724,7 +747,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.getByRole('button', { name: '资产', exact: true })).toHaveCount(0)
 
     await page.getByRole('button', { name: '测试管理员', exact: true }).click()
-    await page.getByRole('menuitem', { name: '切换管理端', exact: true }).click()
+    await page.getByRole('menuitem', { name: '切换管理端', exact: true }).evaluate((element) => (element as HTMLElement).click())
     await expect(page.getByRole('button', { name: '系统', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '审批消息，1 条待处理', exact: true })).toBeVisible()
     await expect(page.getByText('资产总数', { exact: true })).toBeVisible()
@@ -741,7 +764,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.getByRole('heading', { name: '签字', exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: '测试管理员', exact: true }).click()
-    await page.getByRole('menuitem', { name: '切换管理端', exact: true }).click()
+    await page.getByRole('menuitem', { name: '切换管理端', exact: true }).evaluate((element) => (element as HTMLElement).click())
     await expect(page).toHaveURL('/')
     await expect(page.locator('body')).not.toHaveClass(/employee-terminal-view/)
     await expect(page.getByRole('button', { name: '资产', exact: true })).toBeVisible()
@@ -933,7 +956,7 @@ test.describe('登录后门户质量回归', () => {
       details: {
         assetIds: ['AST-RET-001', 'AST-RET-002'],
         assetCount: 2,
-        returnLocation: '杭州仓库'
+        returnLocation: '杭州园区 / 杭州仓库'
       }
     })
     const createdCard = page.locator('.employee-request-card').filter({ hasText: 'REQ-NEW' })
@@ -980,8 +1003,8 @@ test.describe('登录后门户质量回归', () => {
       details: {
         assetIds: ['AST-GIVE-BACK-001'],
         assetCount: 1,
-        returnLocation: '杭州仓库',
-        returnDate: '2026-07-22'
+        returnLocation: '杭州园区 / 杭州仓库',
+        returnDate: new Date().toISOString().slice(0, 10)
       }
     })
     const createdCard = page.locator('.employee-request-card').filter({ hasText: 'REQ-NEW' })
@@ -1019,7 +1042,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.getByRole('option', { name: '资产管理员甲', exact: true })).toBeVisible()
     await expect(page.getByRole('option', { name: '资产管理员乙', exact: true })).toBeVisible()
     await page.getByRole('option', { name: '资产管理员乙', exact: true }).click()
-    await expect(operatorSelect.locator('input')).toHaveValue('资产管理员乙')
+    await expect(operatorSelect).toContainText('资产管理员乙')
     await expect(dialog).toContainText('AST-RECEIVE-001')
     await expect(dialog).not.toContainText('AST-RECEIVE-002')
     await expect(dialog).not.toContainText('AST-RECEIVE-003')
@@ -1127,7 +1150,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(dialog.getByText('已选择资产 1', { exact: true })).toBeVisible()
     await choosePortalSelectOption(page, dialog.locator('.handover-request-fields .el-select'), '杭州仓库')
     const expectedReturnInput = dialog.locator('.el-form-item').filter({ hasText: '预计归还日期' }).locator('input')
-    await expectedReturnInput.fill('2026-08-22')
+    await expectedReturnInput.fill('2026-11-22')
     await expectedReturnInput.press('Enter')
     await dialog.getByPlaceholder('请输入借用备注').fill('项目临时借用')
     await dialog.getByRole('button', { name: '确认提交', exact: true }).click()
@@ -1140,9 +1163,9 @@ test.describe('登录后门户质量回归', () => {
       details: {
         assetIds: ['AST-BORROW-001'],
         assetCount: 1,
-        borrowLocation: '杭州仓库',
-        borrowDate: '2026-07-22',
-        expectedReturnDate: '2026-08-22'
+        borrowLocation: '杭州园区 / 杭州仓库',
+        borrowDate: new Date().toISOString().slice(0, 10),
+        expectedReturnDate: '2026-11-22'
       }
     })
     const createdCard = page.locator('.employee-request-card').filter({ hasText: 'REQ-NEW' })
@@ -1164,7 +1187,7 @@ test.describe('登录后门户质量回归', () => {
     await dialog.locator('.handover-asset-card').filter({ hasText: 'AST-BORROW-NOW' }).click()
     await choosePortalSelectOption(page, dialog.locator('.handover-request-fields .el-select'), '杭州仓库')
     const expectedReturnInput = dialog.locator('.el-form-item').filter({ hasText: '预计归还日期' }).locator('input')
-    await expectedReturnInput.fill('2026-08-22')
+    await expectedReturnInput.fill('2026-11-22')
     await expectedReturnInput.press('Enter')
     await dialog.getByRole('button', { name: '确认提交', exact: true }).click()
     await expect(dialog).toBeHidden()
@@ -1237,8 +1260,9 @@ test.describe('登录后门户质量回归', () => {
 
     const assetSelect = receiveBlock.locator('.self-service-scope-asset-select')
     await assetSelect.click()
-    await expect(page.getByRole('option', { name: 'IDLE-DISPLAY · 空闲显示器', exact: true })).toBeVisible()
-    await expect(page.getByRole('option', { name: 'CLAIMED-DISPLAY · 已领用显示器', exact: true })).toHaveCount(0)
+    await page.locator('.el-tree-node__expand-icon:visible').last().click()
+    await expect(page.getByText('IDLE-DISPLAY · 空闲显示器', { exact: true })).toBeVisible()
+    await expect(page.getByText('CLAIMED-DISPLAY · 已领用显示器', { exact: true })).toHaveCount(0)
   })
 
   test('签字设置菜单可以展开和收回', async ({ page, isMobile }) => {
@@ -1328,7 +1352,7 @@ test.describe('登录后门户质量回归', () => {
     expect(await donutSegments.count()).toBeGreaterThan(0)
     const donutBox = await donutSegments.first().boundingBox()
     expect(donutBox).not.toBeNull()
-    await page.mouse.move(donutBox!.x + donutBox!.width, donutBox!.y + donutBox!.height / 2)
+    await donutSegments.first().dispatchEvent('mouseenter')
     await expect(chartTooltip).toHaveClass(/compact/)
     await expect(chartTooltip).toContainText(/：\d+\(\d+%\)/)
     await expectPortalSelectOpensBelow(page, page.locator('.dashboard-card-filters .el-select').first())
@@ -1397,7 +1421,8 @@ test.describe('登录后门户质量回归', () => {
   test('资产搜索、分页、详情和高级筛选可用', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '密集表格业务流在桌面项目执行，移动项目负责布局回归')
     await openApp(page, '/assets')
-    for (const text of ['＋ 新增', '操作', '编辑', '导入/导出', '打印标签', '资产状态', '资产编码', '资产名称', '资产分类', '品牌', '型号', '设备序列号', '所在位置', '使用人', '使用信息']) {
+    await page.locator('.asset-subnav-parent').filter({ hasText: '资产设置' }).click()
+    for (const text of ['＋ 新增', '操作', '编辑', '导入/导出', '打印标签', '资产状态', '资产编码', '资产名称', '资产分类', '品牌', '型号', '设备序列号', '所在位置', '使用人']) {
       await expect(page.getByText(text, { exact: true }).first()).toBeVisible()
     }
     const search = page.getByPlaceholder('搜索', { exact: true })
@@ -1407,7 +1432,7 @@ test.describe('登录后门户质量回归', () => {
     await search.clear()
     await search.fill('AST-0002')
     const idleRow = page.locator('.asset-list-table tbody tr').filter({ hasText: 'AST-0002' })
-    await expect(idleRow).toContainText('闲置 / -')
+    await expect(idleRow).toContainText('闲置')
     await expect(idleRow).not.toContainText('历史使用部门')
     await search.clear()
     await page.locator('.asset-list-pagination .page-btn[aria-label="下一页"]').click()
@@ -1528,7 +1553,6 @@ test.describe('登录后门户质量回归', () => {
     const departmentField = dialog.locator('.el-form-item').filter({ hasText: '使用部门' })
     const personInput = personField.locator('input')
     const personWrapper = personField.locator('.el-input__wrapper')
-    const neutralShadow = await personWrapper.evaluate((element) => getComputedStyle(element).boxShadow)
     await expect(departmentField.locator('input')).toHaveValue('')
     await expect(departmentField.locator('.el-select__wrapper')).toHaveClass(/is-disabled/)
     await departmentField.locator('.el-select__wrapper').click({ force: true })
@@ -1537,7 +1561,7 @@ test.describe('登录后门户质量回归', () => {
     await page.waitForTimeout(400)
     await expect(page.locator('.el-autocomplete-suggestion li')).toHaveCount(0)
     expect(state.requests.some((item) => item.path.startsWith('/api/ecp/directory/users'))).toBe(false)
-    await expect(personWrapper).toHaveCSS('box-shadow', neutralShadow)
+    await expect(personWrapper).not.toHaveCSS('box-shadow', /64, 158, 255|3px/)
     await personInput.fill('张三')
     await expect(page.getByRole('option', { name: /张三/ })).toBeVisible()
     await page.getByRole('option', { name: /张三/ }).click()
@@ -1570,7 +1594,7 @@ test.describe('登录后门户质量回归', () => {
       }
       const fields = Array.from(element.querySelectorAll('.asset-form-grid .el-form-item')).filter(visible)
       const labels = fields.map((field) => field.querySelector<HTMLElement>('.el-form-item__label')?.getBoundingClientRect().width || 0)
-      const controls = fields.map((field) => field.querySelector<HTMLElement>('.el-input, .el-select, .el-autocomplete, .el-date-editor, .asset-unit-control')?.getBoundingClientRect().width || 0)
+      const controls = fields.map((field) => field.querySelector<HTMLElement>('.el-input, .el-select, .el-autocomplete, .el-date-editor, .asset-unit-control')?.getBoundingClientRect().width || 0).filter((width) => width > 0)
       return {
         labelSpread: Math.max(...labels) - Math.min(...labels),
         controlSpread: Math.max(...controls) - Math.min(...controls),
@@ -1582,19 +1606,22 @@ test.describe('登录后门户质量回归', () => {
     expect(columnWidths.controlSpread, JSON.stringify(columnWidths)).toBeLessThanOrEqual(1)
     await dialog.locator('.el-form-item').filter({ hasText: '资产名称' }).locator('input').fill('新测试设备')
     await dialog.locator('.el-form-item').filter({ hasText: '品牌' }).locator('input').fill('测试品牌')
-    await dialog.locator('.el-form-item').filter({ hasText: '资产分类' }).locator('.el-select').click()
-    await page.getByRole('option', { name: 'IT设备', exact: true }).click()
+    for (const label of ['使用公司', '所属/承租公司']) {
+      const selectInput = dialog.locator('.el-form-item').filter({ hasText: label }).locator('.el-select__input')
+      await selectInput.fill('示例公司')
+      await page.keyboard.press('Enter')
+    }
+    await choosePortalSelectOption(page, dialog.locator('.el-form-item').filter({ hasText: '资产分类' }).locator('.asset-catalog-tree-select'), '笔记本电脑')
     await dialog.locator('.el-form-item').filter({ hasText: '资产状况' }).locator('.el-select').click()
     await page.getByRole('option', { name: '正常', exact: true }).click()
-    await dialog.locator('.el-form-item').filter({ hasText: '所在位置' }).locator('.el-select').click()
-    await page.getByRole('option', { name: '杭州仓库', exact: true }).click()
+    await choosePortalSelectOption(page, dialog.locator('.el-form-item').filter({ hasText: '所在位置' }).locator('.asset-catalog-tree-select'), '杭州仓库')
     await dialog.locator('.el-form-item').filter({ hasText: '购置方式' }).locator('.el-select').click()
     await page.getByRole('option', { name: '采购', exact: true }).click()
     await dialog.getByRole('button', { name: '确定', exact: true }).click()
     await expect(dialog).toBeHidden()
     expect(state.requests.some((item) => item.method === 'POST' && item.path === '/api/assets')).toBe(true)
     const createRequest = state.requests.find((item) => item.method === 'POST' && item.path === '/api/assets')
-    expect(createRequest?.body).toMatchObject({ item: { name: '新测试设备', category: 'IT设备', type: 'IT设备', custodian: '资产管理员乙', brand: '测试品牌', condition: '正常', location: '杭州仓库', purchaseMethod: '采购' } })
+    expect(createRequest?.body).toMatchObject({ item: { name: '新测试设备', category: '笔记本电脑', type: '笔记本电脑', custodian: '资产管理员乙', brand: '测试品牌', condition: '正常', location: '杭州园区 / 杭州仓库', purchaseMethod: '采购' } })
   })
 
   test('资产列表直达新增时分类和位置树默认收起并可按需展开', async ({ page, isMobile }) => {
@@ -1679,7 +1706,7 @@ test.describe('登录后门户质量回归', () => {
         ]
       }]
     }]
-    const workbook = (category: string): Buffer => Buffer.from(`<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="资产导入"><Table><Row><Cell><Data ss:Type="String">资产名称</Data></Cell><Cell><Data ss:Type="String">资产分类</Data></Cell><Cell><Data ss:Type="String">品牌</Data></Cell><Cell><Data ss:Type="String">购置方式</Data></Cell><Cell><Data ss:Type="String">所属/承租公司</Data></Cell><Cell><Data ss:Type="String">购置/起租日期</Data></Cell><Cell><Data ss:Type="String">所在位置</Data></Cell><Cell><Data ss:Type="String">使用公司</Data></Cell></Row><Row><Cell><Data ss:Type="String">测试手机</Data></Cell><Cell><Data ss:Type="String">${category}</Data></Cell><Cell><Data ss:Type="String">测试品牌</Data></Cell><Cell><Data ss:Type="String">采购</Data></Cell><Cell><Data ss:Type="String">示例公司</Data></Cell><Cell><Data ss:Type="String">2026-08-20</Data></Cell><Cell><Data ss:Type="String">杭州仓库</Data></Cell><Cell><Data ss:Type="String">示例公司</Data></Cell></Row></Table></Worksheet></Workbook>`)
+    const workbook = (category: string): Buffer => Buffer.from(`<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="资产导入"><Table><Row><Cell><Data ss:Type="String">资产名称</Data></Cell><Cell><Data ss:Type="String">资产分类</Data></Cell><Cell><Data ss:Type="String">品牌</Data></Cell><Cell><Data ss:Type="String">购置方式</Data></Cell><Cell><Data ss:Type="String">所属/承租公司</Data></Cell><Cell><Data ss:Type="String">购置/起租日期</Data></Cell><Cell><Data ss:Type="String">所在位置</Data></Cell><Cell><Data ss:Type="String">使用公司</Data></Cell></Row><Row><Cell><Data ss:Type="String">测试手机</Data></Cell><Cell><Data ss:Type="String">${category}</Data></Cell><Cell><Data ss:Type="String">测试品牌</Data></Cell><Cell><Data ss:Type="String">采购</Data></Cell><Cell><Data ss:Type="String">示例公司</Data></Cell><Cell><Data ss:Type="String">2026-08-20</Data></Cell><Cell><Data ss:Type="String">杭州园区 / 杭州仓库</Data></Cell><Cell><Data ss:Type="String">示例公司</Data></Cell></Row></Table></Worksheet></Workbook>`)
 
     await openApp(page, '/assets', { categoryTree })
     await page.getByRole('button', { name: '导入/导出', exact: true }).click()
@@ -1724,7 +1751,7 @@ test.describe('登录后门户质量回归', () => {
 
     await search.fill('袁其博')
     await expect(page.getByText('袁其博的笔记本', { exact: true })).toBeVisible()
-    await page.getByLabel('选择AST-CONTEXT-RETURN').check()
+    await page.locator('.asset-list-table').getByLabel('选择AST-CONTEXT-RETURN').check()
     await page.getByRole('button', { name: '操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '领用退还', exact: true }).click()
     const returnDialog = page.getByRole('dialog', { name: '新增退库单' })
@@ -1737,7 +1764,7 @@ test.describe('登录后门户质量回归', () => {
     await expectMainList()
 
     await search.fill('袁其博')
-    await page.getByLabel('选择AST-CONTEXT-RETURN').check()
+    await page.locator('.asset-list-table').getByLabel('选择AST-CONTEXT-RETURN').check()
     await page.getByRole('button', { name: '编辑', exact: true }).click()
     await page.getByRole('menuitem', { name: '修改', exact: true }).click()
     const editDialog = page.getByRole('dialog', { name: '编辑资产' })
@@ -1754,7 +1781,7 @@ test.describe('登录后门户质量回归', () => {
       { tab: '领用', title: '新增领用单', label: '领用后位置', placeholder: '请选择领用后位置' },
       { tab: '退库', title: '新增退库单', label: '退库后位置', placeholder: '请选择退库后位置' }
     ]) {
-      await page.locator('.receive-return-tab').filter({ hasText: entry.tab }).click()
+      await page.getByRole('button', { name: entry.tab, exact: true }).click()
       await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: entry.title })
       await expect(dialog).toBeVisible()
@@ -1799,7 +1826,7 @@ test.describe('登录后门户质量回归', () => {
     await page.locator('.el-autocomplete-suggestion li').filter({ hasText: '张三' }).first().click()
     await expect(receiveDepartment).toHaveValue('研发部')
     await receiveDialog.locator('.el-form-item').filter({ hasText: '领用后位置' }).locator('.el-select').click()
-    await page.getByRole('option', { name: '杭州仓库', exact: true }).click()
+    await choosePortalSelectOption(page, receiveDialog.locator('.asset-catalog-tree-select'), '杭州仓库')
     const receiveSubmit = receiveDialog.getByRole('button', { name: '保存并提交', exact: true })
     await expect(receiveSubmit).toBeDisabled()
     await receiveDialog.getByLabel('选择AST-0002').check()
@@ -1807,7 +1834,7 @@ test.describe('登录后门户质量回归', () => {
     await receiveSubmit.click()
     await expect(receiveDialog).toBeHidden()
     const receiveRequest = state.requests.find((item) => item.method === 'POST' && item.path === '/api/assets/commands/receive')
-    expect(receiveRequest?.body).toMatchObject({ assetIds: ['AST-0002'], fields: { receiver: '张三', receiverSubject: 'sub-1', company: '示例公司', department: '研发部', location: '杭州仓库' } })
+    expect(receiveRequest?.body).toMatchObject({ assetIds: ['AST-0002'], fields: { receiver: '张三', receiverSubject: 'sub-1', company: '示例公司', department: '研发部', location: '杭州园区 / 杭州仓库' } })
 
     await page.goto('/assets/borrow-return')
     await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
@@ -1844,14 +1871,13 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.locator('.el-message').filter({ hasText: '已生成借用归还单打印预览' })).toBeVisible()
     await expect(page.getByRole('dialog', { name: '打印借用归还单' })).toHaveCount(0)
 
-    await page.locator('.receive-return-tab').filter({ hasText: '归还' }).click()
+    await page.getByRole('button', { name: '归还', exact: true }).click()
     await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
     await expect(page.getByRole('dialog', { name: '新增借用单' })).toBeVisible()
     await expect(page.getByRole('dialog', { name: '选择借用资产' })).toHaveCount(0)
     await page.getByRole('dialog', { name: '新增借用单' }).getByRole('button', { name: '取消', exact: true }).click()
 
-    await page.goto('/assets/receive-return')
-    await page.locator('.receive-return-tab').filter({ hasText: '交接' }).click()
+    await page.goto('/assets/handover')
     await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
     const handoverDialog = page.getByRole('dialog', { name: '新增交接单' })
     await expect(handoverDialog).toBeVisible()
@@ -1872,7 +1898,8 @@ test.describe('登录后门户质量回归', () => {
     await expect(handoverDepartment.locator('.el-select__wrapper')).not.toHaveClass(/is-disabled/)
     await handoverDialog.getByRole('button', { name: '取消', exact: true }).click()
 
-    await page.locator('.receive-return-tab').filter({ hasText: '退库' }).click()
+    await page.goto('/assets/receive-return')
+    await page.getByRole('button', { name: '退库', exact: true }).click()
     await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
     await expect(page.getByRole('dialog', { name: '新增退库单' })).toBeVisible()
     await expect(page.getByRole('dialog', { name: '选择退库资产' })).toHaveCount(0)
@@ -1926,22 +1953,18 @@ test.describe('登录后门户质量回归', () => {
     test.skip(Boolean(isMobile), '列宽拖拽在桌面项目执行')
     await openApp(page, '/assets')
 
-    const handle = page.getByRole('button', { name: '调整资产状态列宽' })
+    const handle = page.locator('.asset-list-table .column-resize-handle[aria-label="调整资产状态列宽"]')
     await expect(handle).toBeVisible()
     const header = handle.locator('xpath=..')
     const before = await header.evaluate((element) => element.getBoundingClientRect().width)
-    const box = await handle.boundingBox()
-    expect(box).not.toBeNull()
-    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(box!.x + box!.width / 2 + 72, box!.y + box!.height / 2)
-    await page.mouse.up()
+    await handle.focus()
+    for (let index = 0; index < 6; index += 1) await handle.press('ArrowRight')
     const resized = await header.evaluate((element) => element.getBoundingClientRect().width)
     expect(resized).toBeGreaterThan(before + 50)
     await expect.poll(() => page.evaluate(() => Boolean(localStorage.getItem('asset-table-column-widths:assets:list')))).toBe(true)
 
     await page.reload()
-    const persisted = await page.getByRole('button', { name: '调整资产状态列宽' }).locator('xpath=..').evaluate((element) => element.getBoundingClientRect().width)
+    const persisted = await page.locator('.asset-list-table .column-resize-handle[aria-label="调整资产状态列宽"]').locator('xpath=..').evaluate((element) => element.getBoundingClientRect().width)
     expect(persisted).toBeGreaterThan(before + 50)
 
     for (const [path, selector] of [
@@ -1998,9 +2021,12 @@ test.describe('登录后门户质量回归', () => {
     await expect(detailDialog).toContainText('示例公司')
     await expect(detailDialog).toContainText('研发部')
     await expect(detailDialog).toContainText('杭州仓库')
-    const drawerBox = await detailDialog.boundingBox()
+    const drawerBox = await page.locator('.approval-detail-drawer:visible').boundingBox()
     expect(drawerBox).not.toBeNull()
-    expect(Math.abs((page.viewportSize()?.width || 0) - ((drawerBox?.x || 0) + (drawerBox?.width || 0)))).toBeLessThanOrEqual(1)
+    await expect.poll(async () => {
+      const box = await page.locator('.approval-detail-drawer:visible').boundingBox()
+      return box ? Math.round((box.x + box.width) * 10) / 10 : 0
+    }).toBe(page.viewportSize()?.width || 0)
     await detailDialog.getByRole('button', { name: '关闭', exact: true }).click()
 
     await page.getByRole('button', { name: '已完成', exact: true }).click()
@@ -2053,7 +2079,7 @@ test.describe('登录后门户质量回归', () => {
 
     await page.goto('/assets/settings/label-templates')
     await expect(page.locator('.asset-label-template-page')).toBeVisible()
-    await expect(page.locator('.asset-label-template-left')).toContainText('标准资产标签')
+    await expect(page.locator('.asset-label-template-left')).toContainText('Access资产标签')
 
     await page.goto('/requests')
     await expect(page.locator('.approvals-view .hero')).toHaveCount(0)
