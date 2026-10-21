@@ -16747,10 +16747,13 @@ body.is-resizing-column * {
 }
 
 .asset-create-form .el-select__selected-item,
-.asset-create-form .el-select__placeholder,
 .asset-edit-form .el-select__selected-item,
+.asset-flow-form .el-select__selected-item {
+  color: #1f2937;
+}
+
+.asset-create-form .el-select__placeholder,
 .asset-edit-form .el-select__placeholder,
-.asset-flow-form .el-select__selected-item,
 .asset-flow-form .el-select__placeholder {
   color: #9ca3af;
 }
