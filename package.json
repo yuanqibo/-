@@ -3,18 +3,19 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "npm@10.9.0",
+  "packageManager": "npm@8.19.4",
   "engines": {
-    "node": "22.12.x",
-    "npm": "10.9.x"
+    "node": "16.20.x",
+    "npm": "8.19.x"
   },
   "overrides": {
     "babel-loader": "9.2.1",
     "browserslist": "4.25.4",
     "node-releases": "2.0.19",
     "axios": "1.20.0",
-    "casbin.js": "1.2.0",
-    "js-cookie": "3.0.8"
+    "casbin.js": "1.0.1",
+    "js-cookie": "3.0.8",
+    "@vueuse/core": "14.3.0"
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -48,8 +49,8 @@
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1",
-    "@types/node": "^22.10.0",
+    "@playwright/test": "1.38.1",
+    "@types/node": "^16.18.0",
     "@types/qrcode": "^1.5.5",
     "@types/sortablejs": "^1.15.9",
     "@vitejs/plugin-vue": "4.6.2",
