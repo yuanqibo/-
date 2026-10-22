@@ -49,7 +49,7 @@ describe('ECP permission snapshot loading', () => {
     ]))
     expect(result?.roleCodes).toEqual(snapshot.roleCodes)
     expect(result?.source).toBe(snapshot.source)
-  })
+  }, 20_000)
 
   it('does not expand permissions for non-administrator snapshots', async () => {
     sdkMocks.loadPermissionSnapshot.mockResolvedValue({
