@@ -29,11 +29,7 @@
     <frontend-maven-plugin.version>1.15.1</frontend-maven-plugin.version>
     <node.version>v22.12.0</node.version>
     <npm.version>10.9.0</npm.version>
-    <!--
-      Node 22 官方 Linux 二进制要求 glibc >= 2.28，而发布机镜像
-      maven:3.9.6-17.0.10 更老，因此 Linux 构建改用官方 glibc-217 变体。
-      两者的 node/npm 版本完全一致。
-    -->
+    <!-- Node 22 官方 Linux 二进制要求 glibc >= 2.28，发布机镜像更老，故改用 glibc-217 变体。 -->
     <node.legacy-glibc.url>https://unofficial-builds.nodejs.org/download/release/v22.12.0/node-v22.12.0-linux-x64-glibc-217.tar.gz</node.legacy-glibc.url>
     <ecp-sdk-java.version>1.0.3-release</ecp-sdk-java.version>
     <vite.ecp.app-code>WLY5YG</vite.ecp.app-code>
@@ -147,8 +143,8 @@
   <profiles>
     <!--
       Node 22 官方 Linux 二进制要求 glibc >= 2.28，而发布机是更老的发行版。
-      该 profile 在 Linux 构建时激活，用官方 glibc-217 构建预置到
-      frontend-maven-plugin 的安装目录，插件检测到 node 已存在便会跳过下载。
+      该 profile 在 Linux 构建时预先放入官方 glibc-217 的 node 二进制，
+      frontend-maven-plugin 检测到 node 已存在便会跳过官方包下载，并自行安装 npm。
       glibc 足够新的机器可用 -DskipLegacyNode 跳过。
     -->
     <profile>
@@ -174,29 +170,18 @@
                   <target>
                     <property name="portal.node.dir" value="${project.build.directory}/frontend/node" />
                     <property name="portal.node.work" value="${project.build.directory}/frontend/.glibc217" />
-                    <echo message="Installing Node ${node.version} (glibc-217 build) for the legacy release runner." />
+                    <echo message="Fetching Node ${node.version} glibc-217 binary for the legacy release runner." />
                     <delete dir="${portal.node.work}" quiet="true" />
                     <mkdir dir="${portal.node.work}" />
-                    <get src="${node.legacy-glibc.url}" dest="${portal.node.work}/node.tar.gz" verbose="true" retries="2" />
-                    <untar src="${portal.node.work}/node.tar.gz" dest="${portal.node.work}/unpacked" compression="gzip" />
-                    <mkdir dir="${portal.node.dir}" />
-                    <copy file="${portal.node.work}/unpacked/node-v22.12.0-linux-x64-glibc-217/bin/node"
+                    <get src="${node.legacy-glibc.url}" dest="${portal.node.work}/node.tar.gz" verbose="true" retries="3" />
+                    <untar src="${portal.node.work}/node.tar.gz" dest="${portal.node.work}" compression="gzip">
+                      <patternset>
+                        <include name="node-${node.version}-linux-x64-glibc-217/bin/node" />
+                      </patternset>
+                    </untar>
+                    <copy file="${portal.node.work}/node-${node.version}-linux-x64-glibc-217/bin/node"
                       tofile="${portal.node.dir}/node" />
                     <chmod file="${portal.node.dir}/node" perm="755" />
-                    <mkdir dir="${portal.node.dir}/node_modules" />
-                    <copy todir="${portal.node.dir}/node_modules/npm">
-                      <fileset dir="${portal.node.work}/unpacked/node-v22.12.0-linux-x64-glibc-217/lib/node_modules/npm" />
-                    </copy>
-                    <echo file="${portal.node.dir}/npm">#!/bin/sh
-basedir=$(dirname "$0")
-exec "$basedir/node" "$basedir/node_modules/npm/bin/npm-cli.js" "$@"
-</echo>
-                    <echo file="${portal.node.dir}/npx">#!/bin/sh
-basedir=$(dirname "$0")
-exec "$basedir/node" "$basedir/node_modules/npm/bin/npx-cli.js" "$@"
-</echo>
-                    <chmod file="${portal.node.dir}/npm" perm="755" />
-                    <chmod file="${portal.node.dir}/npx" perm="755" />
                     <delete dir="${portal.node.work}" quiet="true" />
                   </target>
                 </configuration>
