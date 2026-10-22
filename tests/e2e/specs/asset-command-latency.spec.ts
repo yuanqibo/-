@@ -3,6 +3,12 @@ import { installApiMocks } from '../fixtures/api'
 
 test('退库不等待履历响应，也不重新读取整套资产目录', async ({ page, isMobile }) => {
   test.skip(Boolean(isMobile), '管理端退库在桌面项目执行')
+  // The portal refreshes the catalog when the window regains focus. That
+  // background refresh is unrelated to the command under test, so keep the
+  // page hidden to make the catalog-read assertion deterministic.
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+  })
   const assigned = {
     id: 'AST-LATENCY', name: '延迟回归电脑', status: '领用', category: 'IT设备', type: '设备',
     owner: '张三', ownerSubject: 'sub-1', department: '研发部', company: '示例公司',
