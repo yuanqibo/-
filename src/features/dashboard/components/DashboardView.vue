@@ -175,7 +175,7 @@ const exactMetricLabel = (value: number, mode: CategoryMetricMode = 'count'): st
 <template>
   <el-alert v-if="state.errorMessage" :title="state.errorMessage" type="error" show-icon :closable="false" />
   <template v-if="isEmployeeTerminal">
-    <section class="hero employee-home-hero"><div><h1>你好，{{ user?.name }}</h1></div><button class="employee-home-signature-link" type="button" @click="router.push('/signatures')">签字</button></section>
+    <section class="hero employee-home-hero"><div><h1>你好，{{ user?.name }}</h1></div></section>
     <section v-loading="state.loading" class="device-overview-section">
       <div class="device-overview-heading">
         <div><h2 class="panel-title">我的设备概览</h2><div class="panel-subtitle">查看当前领用或借用的设备信息。</div></div>
