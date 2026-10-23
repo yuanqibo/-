@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Box, ChatLineRound, Download, Files, FullScreen, House, Memo, RefreshLeft, Search, Switch, TakeawayBox, Tickets, User } from '@element-plus/icons-vue'
+import { Box, ChatLineRound, Download, EditPen, Files, FullScreen, House, Memo, RefreshLeft, Search, Switch, TakeawayBox, Tickets, User } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { usePortalSession } from '../core/auth/portal-session'
 import { useAssets } from '../features/assets/composables/useAssets'
 import { useApprovals } from '../features/approvals/composables/useApprovals'
 import AssetRequestDialog from '../features/approvals/components/AssetRequestDialog.vue'
+import EmployeeSignatureView from '../features/signatures/components/EmployeeSignatureView.vue'
 import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetRecord } from '../features/assets/types/assets'
 import { extractScannedAssetCode, matchesAssetScan } from '../features/assets/composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
 
-type MobileTab = 'home' | 'workspace' | 'messages' | 'profile'
+type MobileTab = 'home' | 'workspace' | 'signatures' | 'messages' | 'profile'
 type AssetStatusFilter = 'all' | 'repairing' | 'returning' | 'handover' | 'borrowReturning'
 type MobileHistoryState = {
   mobileAssetPortal: true
@@ -27,7 +28,9 @@ type MobileHistoryState = {
 }
 
 const { ready, user, errorMessage } = usePortalSession()
-const { state, assets, loadAssets } = useAssets()
+const { state, assets, operations: assetOperations, loadAssets, loadOperations: loadAssetOperations } = useAssets()
+const operations = computed(() => assetOperations?.value || [])
+const loadOperations = loadAssetOperations || (() => Promise.resolve())
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
 const emit = defineEmits<{ (event: 'switch-to-manager'): void }>()
 const activeTab = ref<MobileTab>('home')
@@ -76,6 +79,8 @@ const myRequests = computed(() => approvalRows.value.filter((item) => {
 }))
 const pendingStatuses = new Set(['审批中', '待审批', '待执行'])
 const pendingRequests = computed(() => myRequests.value.filter((item) => pendingStatuses.has(String(item.status || ''))))
+const signatureTypes = new Set(['RECEIVE', 'BORROW', 'HANDOVER'])
+const pendingSignatureCount = computed(() => operations.value.filter((item) => signatureTypes.has(item.type) && item.status === '待签字' && item.canSign).length)
 const statusText = (asset: AssetRecord): string => displayAssetStatus(asset).trim()
 const statusMatches = (asset: AssetRecord, filter: AssetStatusFilter): boolean => {
   if (filter === 'all') return true
@@ -182,7 +187,7 @@ const setRequestAssetPickerOpen = (value: boolean): void => {
 }
 
 const loadMobileData = async (): Promise<void> => {
-  await Promise.all([loadAssets(true), loadApprovals()])
+  await Promise.all([loadAssets(true), loadApprovals(), loadOperations(true)])
 }
 const openScanner = async (): Promise<void> => {
   if (scanBusy.value) return
@@ -264,7 +269,7 @@ onBeforeUnmount(() => {
     <span>{{ errorMessage ? '请返回桌面端重新登录' : '认证完成后将进入移动资产工作台' }}</span>
   </main>
   <main v-else class="mobile-app">
-    <header v-if="!assetPageOpen && activeTab !== 'workspace'" class="mobile-header">
+    <header v-if="!assetPageOpen && activeTab !== 'workspace' && activeTab !== 'signatures'" class="mobile-header">
       <div>
         <span v-if="activeTab === 'home'" class="mobile-eyebrow">资产管理</span>
         <h1>{{ activeTab === 'messages' ? '消息' : activeTab === 'profile' ? '我的' : `你好，${user?.name || '同事'}` }}</h1>
@@ -307,13 +312,18 @@ onBeforeUnmount(() => {
       </section>
       <section class="mobile-workspace-section" aria-labelledby="mobile-workspace-tasks">
         <h2 id="mobile-workspace-tasks">我的任务</h2>
-        <div class="mobile-workspace-grid">
+        <div class="mobile-workspace-grid mobile-workspace-grid--tasks">
+          <button type="button" class="mobile-workspace-action mobile-workspace-action--blue" @click="openTab('signatures')"><span><el-icon><EditPen /></el-icon></span><strong>我的签字</strong><em v-if="pendingSignatureCount" class="mobile-workspace-badge">{{ pendingSignatureCount > 9 ? '9+' : pendingSignatureCount }}</em></button>
           <button type="button" class="mobile-workspace-action mobile-workspace-action--blue" @click="openTab('messages')"><span><el-icon><Tickets /></el-icon></span><strong>我的申请</strong></button>
           <button type="button" class="mobile-workspace-action mobile-workspace-action--amber" @click="openTab('messages')"><span><el-icon><Memo /></el-icon></span><strong>审批中</strong></button>
           <button type="button" class="mobile-workspace-action mobile-workspace-action--coral" @click="showAssets('returning')"><span><el-icon><RefreshLeft /></el-icon></span><strong>退还中</strong></button>
           <button type="button" class="mobile-workspace-action mobile-workspace-action--violet" @click="showAssets('handover')"><span><el-icon><User /></el-icon></span><strong>交接中</strong></button>
         </div>
       </section>
+    </section>
+
+    <section v-else-if="activeTab === 'signatures'" class="mobile-signature-page">
+      <EmployeeSignatureView mobile @back="openTab('workspace')" />
     </section>
 
     <section v-else-if="activeTab === 'messages'" class="mobile-message-page">
@@ -324,7 +334,7 @@ onBeforeUnmount(() => {
 
     <nav v-if="!assetPageOpen" class="mobile-bottom-nav" aria-label="移动端导航">
       <button type="button" :class="{ active: activeTab === 'home' }" @click="openTab('home')"><el-icon><House /></el-icon><span>首页</span></button>
-      <button type="button" :class="{ active: activeTab === 'workspace' }" @click="openTab('workspace')"><el-icon><Memo /></el-icon><span>工作台</span></button>
+      <button type="button" :class="{ active: activeTab === 'workspace' || activeTab === 'signatures' }" @click="openTab('workspace')"><el-icon><Memo /></el-icon><span>工作台</span></button>
       <button type="button" :class="{ active: activeTab === 'messages' }" @click="openTab('messages')"><el-icon><ChatLineRound /></el-icon><span>消息</span><b v-if="pendingRequests.length">{{ pendingRequests.length > 9 ? '9+' : pendingRequests.length }}</b></button>
       <button type="button" :class="{ active: activeTab === 'profile' }" @click="openTab('profile')"><el-icon><User /></el-icon><span>我的</span></button>
     </nav>
@@ -549,6 +559,8 @@ body:has(.mobile-app) { background: #f4f6f9; }
 .mobile-app .mobile-workspace-section h2 { margin-bottom: 15px; font-size: 17px; font-weight: 600; }
 .mobile-app .mobile-workspace-grid { gap: 16px 6px; }
 .mobile-app .mobile-workspace-section:first-child .mobile-workspace-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mobile-app .mobile-workspace-grid--tasks { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.mobile-app .mobile-workspace-grid--tasks .mobile-workspace-action strong { white-space: nowrap; }
 .mobile-app .mobile-workspace-action { min-height: 78px; grid-template-rows: 48px minmax(24px, auto); gap: 7px; }
 .mobile-app .mobile-workspace-action > span { width: 48px; height: 48px; border-radius: 12px; color: var(--m-brand); background: var(--m-brand-tint); box-shadow: none; }
 .mobile-app .mobile-workspace-action strong { color: var(--m-ink-2); font-size: 12px; }
@@ -561,6 +573,19 @@ body:has(.mobile-app) { background: #f4f6f9; }
 .mobile-app .mobile-workspace-action--teal > span,
 .mobile-app .mobile-workspace-action--sky > span,
 .mobile-app .mobile-workspace-action--coral > span { color: var(--m-brand); background: var(--m-brand-tint); }
+
+.mobile-app .mobile-workspace-action { position: relative; }
+.mobile-workspace-badge { position: absolute; top: -4px; right: calc(50% - 31px); min-width: 16px; height: 16px; border: 2px solid var(--m-surface); border-radius: 999px; padding: 0 3px; display: grid; place-items: center; color: #ffffff; background: var(--m-coral); font-size: 9px; font-style: normal; line-height: 1; }
+
+.mobile-app .mobile-signature-page { min-height: calc(100dvh - 60px); margin: 0 -16px; padding: 12px 16px 22px; background: var(--m-surface); }
+
+@media (max-width: 360px) {
+  .mobile-app .mobile-workspace-grid--tasks { gap: 14px 2px; }
+  .mobile-app .mobile-workspace-grid--tasks .mobile-workspace-action { grid-template-rows: 44px minmax(24px, auto); }
+  .mobile-app .mobile-workspace-grid--tasks .mobile-workspace-action > span { width: 44px; height: 44px; }
+  .mobile-app .mobile-workspace-grid--tasks .mobile-workspace-action strong { font-size: 11px; }
+  .employee-signature-page--mobile .employee-signature-tabs button { padding-inline: 1px; font-size: 12px; }
+}
 
 .mobile-app .mobile-status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--m-line); border-radius: 999px; color: var(--m-ink-2); background: #f7f9fb; font-size: 11px; line-height: 1.4; }
 .mobile-app .mobile-status::before { content: ''; width: 5px; height: 5px; flex: 0 0 auto; border-radius: 50%; background: var(--m-ink-3); }

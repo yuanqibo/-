@@ -38,7 +38,8 @@ const mountPage = () => mount(MobilePage, {
       'el-icon': true, 'el-tooltip': true, 'el-option': true, 'el-select': true, 'el-date-picker': true,
       'el-drawer': true, 'el-dropdown-item': true, 'el-dropdown-menu': true, 'el-dropdown': true, 'el-input': true,
       'el-checkbox': true, 'el-form-item': true, 'el-radio-button': true, 'el-radio-group': true, 'el-form': true,
-      'el-tree-select': true, 'el-button': true, 'el-dialog': true, 'el-radio': true, 'el-divider': true
+      'el-tree-select': true, 'el-button': true, 'el-dialog': true, 'el-radio': true, 'el-divider': true,
+      SignaturePad: true
     },
     directives: { loading: () => undefined, 'resizable-columns': () => undefined }
   }
@@ -231,8 +232,40 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.text()).toContain('资产交接')
     expect(wrapper.text()).toContain('我的任务')
     expect(wrapper.text()).toContain('我的申请')
-    expect(wrapper.findAll('.mobile-workspace-action')).toHaveLength(9)
+    expect(wrapper.findAll('.mobile-workspace-action')).toHaveLength(10)
     expect(wrapper.find('.mobile-workspace-page .mobile-request-list').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('exposes my signatures to employees and opens the mobile signature list', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadOperations = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '张三', externalSubject: 'ecp:user-1', permissionCodes: ['asset:receive_return:sign'] }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([]),
+      operations: ref([{ id: 'SIGN-MOBILE-001', type: 'RECEIVE', assetId: 'AST-1', assetName: '待签字笔记本', assetCode: 'AST-1', status: '待签字', canSign: true, date: '2026-10-23' }]),
+      loadAssets,
+      loadOperations
+    })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.find('nav[aria-label="移动端导航"] button:nth-child(2)').trigger('click')
+    const signatureEntry = wrapper.findAll('.mobile-workspace-action').find((button) => button.text().includes('我的签字'))
+    expect(signatureEntry).toBeTruthy()
+    expect(signatureEntry?.find('.mobile-workspace-badge').text()).toBe('1')
+    await signatureEntry?.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.find('.employee-signature-page--mobile').exists()).toBe(true)
+    expect(wrapper.find('.employee-signature-mobile-card').text()).toContain('待签字笔记本')
+    expect(wrapper.find('.employee-signature-mobile-sign').text()).toBe('签字')
     wrapper.unmount()
   })
 
@@ -434,10 +467,20 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.find('.stocktake-list-table').text()).toContain('移动端季度盘点')
     expect(wrapper.find('.stocktake-toolbar button').exists()).toBe(false)
     const stocktakePanel = wrapper.find('.stocktake-panel')
-    const stocktakeTableShell = stocktakePanel.find('.stocktake-table-shell')
-    const stocktakeCreateBar = stocktakePanel.find('.stocktake-mobile-create-bar')
-    expect(stocktakeCreateBar.exists()).toBe(true)
-    expect(Array.from(stocktakePanel.element.children).indexOf(stocktakeCreateBar.element)).toBeGreaterThan(Array.from(stocktakePanel.element.children).indexOf(stocktakeTableShell.element))
+    expect(stocktakePanel.find('.stocktake-mobile-search').exists()).toBe(true)
+    expect(stocktakePanel.find('.stocktake-mobile-task-tabs').text()).toContain('进行中')
+    expect(stocktakePanel.find('.stocktake-mobile-task-tabs').text()).toContain('已完成')
+    expect(stocktakePanel.find('.stocktake-table-actions').exists()).toBe(false)
+    expect(document.body.querySelector('.stocktake-mobile-create-bar')).not.toBeNull()
+    const stocktakeTabs = stocktakePanel.findAll('.stocktake-mobile-task-tabs button')
+    await stocktakeTabs[1].trigger('click')
+    expect(wrapper.find('.stocktake-list-table').text()).not.toContain('移动端季度盘点')
+    expect(wrapper.find('.stocktake-list-table').text()).toContain('暂无已完成的盘点任务')
+    await stocktakeTabs[0].trigger('click')
+    await stocktakePanel.find('.stocktake-mobile-search input').setValue('不存在的盘点')
+    expect(wrapper.find('.stocktake-list-table').text()).toContain('未找到匹配的盘点任务')
+    await stocktakePanel.find('.stocktake-mobile-search input').setValue('移动端季度')
+    expect(wrapper.find('.stocktake-list-table').text()).toContain('移动端季度盘点')
     await workspaceButton?.trigger('click')
     expect(wrapper.findAll('.manager-mobile-workspace-action')).toHaveLength(10)
     expect(wrapper.get('#manager-workspace-assets').text()).toBe('资产管理')

@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { ArrowLeft } from '@element-plus/icons-vue'
 import SignaturePad from '../../../shared/components/SignaturePad.vue'
 import { useAssets } from '../../assets/composables/useAssets'
 import type { AssetOperationRecord } from '../../assets/types/assets'
 
 type SignatureTab = '待签字' | '已签字' | '已驳回'
 
+const props = defineProps<{ mobile?: boolean }>()
+const emit = defineEmits<{ (event: 'back'): void }>()
 const { state, operations, loadOperations, command } = useAssets()
 const tab = ref<SignatureTab>('待签字')
 const selectedId = ref('')
@@ -28,7 +31,9 @@ const statusGroup = (item: AssetOperationRecord): SignatureTab => {
   return '已签字'
 }
 const statusLabel = (item: AssetOperationRecord): string => item.status === '已终止' ? '已终止' : statusGroup(item)
-const rows = computed(() => receiptRows.value.filter((item) => statusGroup(item) === tab.value))
+const rows = computed(() => receiptRows.value.filter((item) => statusGroup(item) === tab.value && (
+  !props.mobile || tab.value !== '待签字' || item.canSign
+)))
 const selected = computed(() => receiptRows.value.find((item) => item.id === selectedId.value) || null)
 const rejectLabel = computed(() => selected.value?.type === 'HANDOVER' ? '撤回交接' : '驳回')
 const tabCount = (value: SignatureTab): number => receiptRows.value.filter((item) => statusGroup(item) === value).length
@@ -40,6 +45,7 @@ const typeLabel = (type: AssetOperationRecord['type']): string => {
 }
 const displayTime = (item: AssetOperationRecord): string => String(item.createdAt || item.date || '-').replace('T', ' ').slice(0, 19)
 const choose = (item: AssetOperationRecord): void => { selectedId.value = item.id }
+const canSignItem = (item: AssetOperationRecord): boolean => item.status === '待签字' && Boolean(item.canSign)
 const requirePendingSelection = (): AssetOperationRecord | null => {
   if (!selected.value || selected.value.status !== '待签字' || !selected.value.canSign) {
     ElMessage.warning('请选择一条本人待签字的单据')
@@ -56,6 +62,14 @@ const openReject = (): void => {
   if (!requirePendingSelection()) return
   rejectionReason.value = ''
   rejectOpen.value = true
+}
+const signItem = (item: AssetOperationRecord): void => {
+  selectedId.value = item.id
+  openSign()
+}
+const rejectItem = (item: AssetOperationRecord): void => {
+  selectedId.value = item.id
+  openReject()
 }
 const submitSign = async (): Promise<void> => {
   const item = requirePendingSelection()
@@ -96,17 +110,33 @@ onMounted(() => { void loadOperations() })
 </script>
 
 <template>
-  <section class="employee-signature-page standard-business-view">
-    <header class="standard-page-header"><div><h1>签字</h1><p>核对待签收单据，签字确认或说明原因后驳回。</p></div></header>
+  <section class="employee-signature-page" :class="{ 'employee-signature-page--mobile': props.mobile, 'standard-business-view': !props.mobile }">
+    <header v-if="!props.mobile" class="standard-page-header"><div><h1>签字</h1><p>核对待签收单据，签字确认或说明原因后驳回。</p></div></header>
+    <header v-else class="employee-signature-mobile-header"><button type="button" aria-label="返回工作台" @click="emit('back')"><el-icon><ArrowLeft /></el-icon></button><div><h1>我的签字</h1><p>核对并签字确认本人待签收单据</p></div></header>
     <div class="employee-signature-tabs" role="tablist">
       <button v-for="item in (['待签字', '已签字', '已驳回'] as SignatureTab[])" :key="item" type="button"
         :class="{ active: tab === item }" @click="tab = item; selectedId = ''">{{ item }} ({{ tabCount(item) }})</button>
     </div>
-    <div v-if="tab === '待签字'" class="employee-signature-actions">
+    <div v-if="tab === '待签字' && !props.mobile" class="employee-signature-actions">
       <el-button type="primary" :disabled="!selected" @click="openSign">签字</el-button>
       <el-button :disabled="!selected" @click="openReject">{{ rejectLabel }}</el-button>
     </div>
-    <div v-loading="state.loading" class="employee-signature-table-wrap">
+    <div v-if="props.mobile" v-loading="state.loading" class="employee-signature-mobile-list">
+      <article v-for="item in rows" :key="item.id" class="employee-signature-mobile-card" :class="{ selected: selectedId === item.id }" @click="choose(item)">
+        <header><div><strong>{{ item.id }}</strong><small>{{ typeLabel(item.type) }} · {{ displayTime(item) }}</small></div><span class="signature-status" :class="statusLabel(item)">{{ statusLabel(item) }}</span></header>
+        <dl><div><dt>资产</dt><dd>{{ item.assetName || '-' }}</dd></div><div><dt>资产编码</dt><dd>{{ item.assetCode || item.assetId }}</dd></div><div><dt>操作人</dt><dd>{{ item.operator || '-' }}</dd></div><div><dt>备注</dt><dd>{{ item.note || '-' }}</dd></div></dl>
+        <footer>
+          <button type="button" class="employee-signature-mobile-view" @click.stop="detail = item">查看详情</button>
+          <template v-if="tab === '待签字' && canSignItem(item)">
+            <button type="button" class="employee-signature-mobile-reject" @click.stop="rejectItem(item)">{{ item.type === 'HANDOVER' ? '撤回交接' : '驳回' }}</button>
+            <button type="button" class="employee-signature-mobile-sign" @click.stop="signItem(item)">签字</button>
+          </template>
+          <span v-else-if="tab === '待签字'" class="employee-signature-mobile-hint">非本人待签单据</span>
+        </footer>
+      </article>
+      <div v-if="!rows.length" class="employee-signature-mobile-empty">当前没有{{ tab }}单据</div>
+    </div>
+    <div v-else v-loading="state.loading" class="employee-signature-table-wrap">
       <table class="employee-signature-table">
         <thead><tr><th class="signature-select-cell"></th><th>单据编号</th><th>签字类型</th><th>数量</th><th>备注说明</th><th>操作人</th><th>发起时间</th><th>签收状态</th></tr></thead>
         <tbody>
@@ -120,17 +150,17 @@ onMounted(() => { void loadOperations() })
       </table>
     </div>
 
-    <el-dialog v-model="signOpen" title="签收同意" width="min(760px, 94vw)" append-to-body destroy-on-close>
+    <el-dialog v-model="signOpen" title="签收同意" :width="props.mobile ? '100%' : 'min(760px, 94vw)'" :fullscreen="props.mobile" append-to-body destroy-on-close>
       <p v-if="selected?.noticeContent" class="signature-notice">{{ selected.noticeContent }}</p>
       <div class="signature-dialog-label">请签字确认收货</div>
-      <SignaturePad v-model="signatureImage" :height="300" />
+      <SignaturePad v-model="signatureImage" :height="props.mobile ? 230 : 300" />
       <template #footer><el-button @click="signOpen = false">取消</el-button><el-button type="primary" :loading="submitting" @click="submitSign">确定</el-button></template>
     </el-dialog>
-    <el-dialog v-model="rejectOpen" :title="selected?.type === 'HANDOVER' ? '撤回交接单' : '驳回签收单'" width="min(560px, 92vw)" append-to-body destroy-on-close>
+    <el-dialog v-model="rejectOpen" :title="selected?.type === 'HANDOVER' ? '撤回交接单' : '驳回签收单'" :width="props.mobile ? '100%' : 'min(560px, 92vw)'" :fullscreen="props.mobile" append-to-body destroy-on-close>
       <el-form label-position="top"><el-form-item :label="selected?.type === 'HANDOVER' ? '撤回原因' : '驳回原因'" required><el-input v-model="rejectionReason" type="textarea" :rows="4" maxlength="500" show-word-limit placeholder="请说明设备问题或非本人领用等原因" /></el-form-item></el-form>
       <template #footer><el-button @click="rejectOpen = false">取消</el-button><el-button type="primary" :loading="submitting" @click="submitReject">确定</el-button></template>
     </el-dialog>
-    <el-drawer :model-value="Boolean(detail)" title="签收单详情" size="min(620px, 92vw)" append-to-body @close="detail = null">
+    <el-drawer :model-value="Boolean(detail)" title="签收单详情" :size="props.mobile ? '100%' : 'min(620px, 92vw)'" append-to-body @close="detail = null">
       <div v-if="detail" class="signature-detail-grid">
         <div><span>单据编号</span><strong>{{ detail.id }}</strong></div><div><span>签字类型</span><strong>{{ typeLabel(detail.type) }}</strong></div>
         <div><span>资产编码</span><strong>{{ detail.assetId }}</strong></div><div><span>资产名称</span><strong>{{ detail.assetName || '-' }}</strong></div>

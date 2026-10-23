@@ -202,8 +202,23 @@ const filteredRows = computed(() => rows.value.filter((item) => {
     && (!filter.createdRange?.[0] || createdAt >= filter.createdRange[0])
     && (!filter.createdRange?.[1] || createdAt <= filter.createdRange[1])
 }))
-const allVisibleTasksSelected = computed(() => filteredRows.value.length > 0
-  && filteredRows.value.every((item) => selectedTaskIds.value.includes(item.id)))
+const mobileTaskQuery = ref('')
+const mobileTaskTab = ref<'OPEN' | 'DONE'>('OPEN')
+const stocktakeTaskGroup = (item: BusinessRecord): 'OPEN' | 'DONE' => ['已完成', '已归档', '已撤回'].includes(stocktakeProgress(item)) ? 'DONE' : 'OPEN'
+const mobileTaskRows = computed(() => {
+  const query = mobileTaskQuery.value.trim()
+  return filteredRows.value.filter((item) => {
+    if (stocktakeTaskGroup(item) !== mobileTaskTab.value) return false
+    if (!query) return true
+    return [item.id, item.name, stocktakeType(item), item.manager, item.owner, item.reviewer]
+      .some((value) => stocktakeTextMatches(value, query))
+  })
+})
+const visibleTaskRows = computed(() => props.mobile ? mobileTaskRows.value : filteredRows.value)
+const mobileOpenTaskCount = computed(() => filteredRows.value.filter((item) => stocktakeTaskGroup(item) === 'OPEN').length)
+const mobileDoneTaskCount = computed(() => filteredRows.value.filter((item) => stocktakeTaskGroup(item) === 'DONE').length)
+const allVisibleTasksSelected = computed(() => visibleTaskRows.value.length > 0
+  && visibleTaskRows.value.every((item) => selectedTaskIds.value.includes(item.id)))
 const detail = computed<BusinessRecord | null>(() => rows.value.find(item => item.id === detailId.value) || null)
 function employeeSubjectMatches(value: unknown): boolean {
   const subject = String(value || '').trim()
@@ -818,7 +833,7 @@ function resetDetailAdvancedSearch(): void {
   detailAdvancedOpen.value = false
 }
 function toggleAllVisibleTasks(checked: boolean): void {
-  const visible = filteredRows.value.map((item) => item.id)
+  const visible = visibleTaskRows.value.map((item) => item.id)
   const selected = new Set(selectedTaskIds.value)
   if (checked) visible.forEach((id) => selected.add(id))
   else visible.forEach((id) => selected.delete(id))
@@ -1355,16 +1370,23 @@ onMounted(() => void load())
       <div class="toolbar stocktake-toolbar stocktake-create-only-toolbar">
         <div class="stocktake-toolbar-actions"><button v-if="can('asset:stocktake:create') && !props.mobile" class="btn primary" type="button" @click="openCreate">新建盘点</button></div>
       </div>
+      <div v-if="props.mobile" class="stocktake-mobile-list-toolbar">
+        <label class="stocktake-mobile-search"><el-icon><Search /></el-icon><input v-model="mobileTaskQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索盘点单号或名称"></label>
+      </div>
+      <nav v-if="props.mobile" class="stocktake-mobile-task-tabs" role="tablist" aria-label="盘点状态">
+        <button type="button" role="tab" :aria-selected="mobileTaskTab === 'OPEN'" :class="{ active: mobileTaskTab === 'OPEN' }" @click="mobileTaskTab = 'OPEN'">进行中 <span>{{ mobileOpenTaskCount }}</span></button>
+        <button type="button" role="tab" :aria-selected="mobileTaskTab === 'DONE'" :class="{ active: mobileTaskTab === 'DONE' }" @click="mobileTaskTab = 'DONE'">已完成 <span>{{ mobileDoneTaskCount }}</span></button>
+      </nav>
       <div v-loading="state.loading" class="asset-table-shell stocktake-table-shell">
-        <div class="asset-table-actions stocktake-table-actions">
+        <div v-if="!props.mobile" class="asset-table-actions stocktake-table-actions">
           <button class="link" type="button" @click="openStocktakeAdvanced('search')">高级搜索</button>
           <el-tooltip content="列表设置" placement="top"><button class="list-settings-button" type="button" aria-label="列表设置" @click="openStocktakeAdvanced('columns')"><el-icon><Setting /></el-icon></button></el-tooltip>
         </div>
         <div class="asset-table-scroll stocktake-table-scroll">
           <table v-resizable-columns="'assets:stocktake:custom-v1'" class="asset-list-table stocktake-list-table" :style="props.mobile ? undefined : { minWidth: `${stocktakeTableMinWidth}px` }">
-            <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选盘点单" :checked="allVisibleTasksSelected" :disabled="!filteredRows.length" @change="toggleAllVisibleTasks(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeColumns" :key="column.key" :data-column-key="column.key" :style="{ width: `${column.width}px` }">{{ column.label }}</th></tr></thead>
+            <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选盘点单" :checked="allVisibleTasksSelected" :disabled="!visibleTaskRows.length" @change="toggleAllVisibleTasks(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeColumns" :key="column.key" :data-column-key="column.key" :style="{ width: `${column.width}px` }">{{ column.label }}</th></tr></thead>
             <tbody>
-              <tr v-for="item in filteredRows" :key="item.id">
+              <tr v-for="item in visibleTaskRows" :key="item.id">
                 <td class="stocktake-select-cell"><input type="checkbox" :aria-label="`选择${item.id}`" :checked="selectedTaskIds.includes(item.id)" @change="toggleTaskSelection(item.id, ($event.target as HTMLInputElement).checked)"></td>
                 <td v-for="column in displayedStocktakeColumns" :key="column.key" :data-column-key="column.key" :data-label="column.label">
                   <button v-if="column.key === 'order'" class="link stocktake-order-link" type="button" @click="openDetail(item)">{{ item.id }}</button>
@@ -1379,14 +1401,16 @@ onMounted(() => void load())
                   <div v-else class="stocktake-row-actions"><button class="link" type="button" @click="openDetail(item)">查看</button><button v-if="item.progress === '待盈亏处理'" class="link" type="button" @click="openDetail(item, 'settlement')">盈亏处理</button><button v-if="can('asset:stocktake:update') && isEditable(item.progress)" class="link danger-link" type="button" @click="withdraw(item)">撤回</button></div>
                 </td>
               </tr>
-              <tr v-if="!filteredRows.length" class="empty-row"><td :colspan="displayedStocktakeColumns.length + 1">当前筛选条件下没有盘点任务。</td></tr>
+              <tr v-if="!visibleTaskRows.length" class="empty-row"><td :colspan="displayedStocktakeColumns.length + 1">{{ props.mobile ? (mobileTaskQuery.trim() ? '未找到匹配的盘点任务。' : mobileTaskTab === 'OPEN' ? '当前没有进行中的盘点任务。' : '暂无已完成的盘点任务。') : '当前筛选条件下没有盘点任务。' }}</td></tr>
             </tbody>
           </table>
         </div>
       </div>
-      <div v-if="props.mobile && can('asset:stocktake:create')" class="stocktake-mobile-create-bar">
-        <button class="btn primary" type="button" @click="openCreate">新建盘点</button>
-      </div>
+      <Teleport to="body" :disabled="!props.mobile">
+        <div v-if="props.mobile && can('asset:stocktake:create')" class="stocktake-mobile-create-bar">
+          <button class="btn primary" type="button" @click="openCreate">新建盘点</button>
+        </div>
+      </Teleport>
     </section>
 
     <el-drawer v-model="advancedOpen" class="asset-advanced-search-drawer stocktake-advanced-drawer" :class="{ 'stocktake-mobile-layer': props.mobile }" :size="props.mobile ? '100%' : 'min(520px, 94vw)'" :show-close="false" append-to-body>
