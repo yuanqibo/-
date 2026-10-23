@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const launchOptions = process.env.PLAYWRIGHT_USE_SYSTEM_CHROME === '1' ? { channel: 'chrome' } : {}
+
 export default defineConfig({
   testDir: './tests/e2e/specs',
   fullyParallel: false,
@@ -11,8 +13,8 @@ export default defineConfig({
     screenshot: 'only-on-failure'
   },
   projects: [
-    { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
-    { name: 'mobile-chromium', use: { ...devices['Pixel 5'], viewport: { width: 393, height: 851 } } }
+    { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], ...launchOptions, viewport: { width: 1440, height: 900 } } },
+    { name: 'mobile-chromium', use: { ...devices['Pixel 5'], ...launchOptions, viewport: { width: 393, height: 851 } } }
   ],
   webServer: {
     command: 'npm run dev:e2e',
