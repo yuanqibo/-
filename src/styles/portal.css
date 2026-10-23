@@ -19409,6 +19409,45 @@ body:has(.mobile-self-service-page) {
   overflow: auto;
 }
 
+.stocktake-type-radio {
+  min-height: 34px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 24px;
+}
+
+.stocktake-type-radio .el-radio {
+  height: 28px;
+  margin-right: 0;
+  color: #344054;
+  font-size: 14px;
+}
+
+.stocktake-type-radio .el-radio__label {
+  padding-left: 6px;
+  color: #344054;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.stocktake-type-radio .el-radio__inner {
+  width: 16px;
+  height: 16px;
+  border-color: #b8c2cc;
+  background: #ffffff;
+}
+
+.stocktake-type-radio .el-radio__input.is-checked .el-radio__inner {
+  border-color: #2378c4;
+  background: #2378c4;
+}
+
+.stocktake-type-radio .el-radio__input.is-checked + .el-radio__label {
+  color: #1f2937;
+  font-weight: 600;
+}
+
 /* The stocktake setup is deliberately dense on desktop: keep the task context
    and primary action visible while allowing the remaining scope fields to fit
    within a short, contained scroll. */
