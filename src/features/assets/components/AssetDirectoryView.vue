@@ -404,6 +404,22 @@ const assetAdvancedOptions = computed(() => ({
   tags: uniqueStrings(assets.value.flatMap((item) => item.tags || []))
 }))
 const defaultAssetAdvanced = () => ({ status: [] as string[], id: '', name: '', category: '', type: '', model: '', sn: '', owner: '', department: '', location: '', supplier: '', risk: '', tag: '' })
+type AssetAdvancedState = ReturnType<typeof defaultAssetAdvanced>
+type AssetAdvancedTextKey = Exclude<keyof AssetAdvancedState, 'status'>
+const assetAdvancedTextFields: ReadonlyArray<{ key: AssetAdvancedTextKey, label: string }> = [
+  { key: 'id', label: '资产编码' },
+  { key: 'name', label: '资产名称' },
+  { key: 'category', label: '资产分类' },
+  { key: 'type', label: '品牌/类型' },
+  { key: 'model', label: '型号' },
+  { key: 'sn', label: '设备序列号' },
+  { key: 'owner', label: '使用人' },
+  { key: 'department', label: '所属部门' },
+  { key: 'location', label: '所在位置' },
+  { key: 'supplier', label: '供应商' },
+  { key: 'risk', label: '风险状态' },
+  { key: 'tag', label: '资产标签' }
+]
 const defaultInboundAdvanced = () => ({ status: '', id: '', type: '', dateRange: null as DateRange, operator: '', purchaser: '', company: '' })
 const defaultReceiveAdvanced = () => ({ status: '', id: '', dateRange: null as DateRange, handler: '', receiver: '', company: '', department: '', location: '', note: '', assetId: '', assetName: '', brand: '', model: '', sn: '', owner: '', manager: '', ownerCompany: '' })
 const defaultBorrowAdvanced = () => ({ status: '', id: '', handler: '', borrower: '', borrowDateRange: null as DateRange, expectedReturnDateRange: null as DateRange, assetId: '', sn: '', company: '', department: '', employeeCode: '', phone: '', email: '', location: '' })
@@ -458,6 +474,15 @@ const selectedAssetStatuses = computed(() => assetAdvanced.status
 const clearAssetStatusFilters = (): void => {
   assetAdvanced.status = []
   assetAdvancedDraft.status = []
+  page.value = 1
+  selected.value = []
+}
+const activeAssetAdvancedTextFilters = computed(() => assetAdvancedTextFields
+  .map(({ key, label }) => ({ key, label, value: String(assetAdvanced[key] || '').trim() }))
+  .filter((item) => Boolean(item.value)))
+const clearAssetAdvancedTextField = (key: AssetAdvancedTextKey): void => {
+  assetAdvanced[key] = ''
+  assetAdvancedDraft[key] = ''
   page.value = 1
   selected.value = []
 }
@@ -1739,8 +1764,9 @@ onBeforeUnmount(clearCreateValidationTimer)
       <el-alert v-if="state.errorMessage" :title="state.errorMessage" type="error" show-icon :closable="false" />
       <div v-loading="state.loading" class="asset-table-shell" :class="`density-${listDensity}`">
         <div class="asset-table-actions">
-          <div v-if="selectedAssetStatuses.length || isOffboardedOwnerFilterActive" class="asset-list-filter-summary" role="status">
+          <div v-if="selectedAssetStatuses.length || activeAssetAdvancedTextFilters.length || isOffboardedOwnerFilterActive" class="asset-list-filter-summary" role="status">
             <span v-if="selectedAssetStatuses.length" data-filter-kind="asset-status">资产状态：<strong>{{ selectedAssetStatuses.map(assetStatusLabel).join('，') }}</strong><button type="button" aria-label="清除资产状态筛选" @click="clearAssetStatusFilters">×</button></span>
+            <span v-for="filter in activeAssetAdvancedTextFilters" :key="filter.key" :data-filter-kind="`asset-advanced-${filter.key}`">{{ filter.label }}：<strong>{{ filter.value }}</strong><button type="button" :aria-label="`清除${filter.label}筛选`" @click="clearAssetAdvancedTextField(filter.key)">×</button></span>
             <span v-if="isOffboardedOwnerFilterActive" data-filter-kind="owner-status">使用人状态：<strong>离职</strong><button type="button" aria-label="清除使用人状态离职筛选" @click="clearOffboardedOwnerFilter">×</button></span>
           </div>
           <button v-if="can('asset:item:advancedSearch')" class="link" type="button" @click="openAdvancedSearch">高级搜索</button>

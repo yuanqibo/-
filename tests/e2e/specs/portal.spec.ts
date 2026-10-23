@@ -1504,6 +1504,19 @@ test.describe('登录后门户质量回归', () => {
     await statusFilter.getByRole('button', { name: '清除资产状态筛选', exact: true }).click()
     await expect(statusFilter).toHaveCount(0)
     await expect(page.getByText('测试笔记本', { exact: true })).toBeVisible()
+
+    await page.locator('.asset-table-actions .link').filter({ hasText: '高级搜索' }).click()
+    const nameField = advancedDrawer.locator('.advanced-filter-field').filter({ hasText: '资产名称' }).locator('input')
+    await search.clear()
+    await nameField.fill('测试笔记本')
+    await expect(nameField).toHaveCSS('color', 'rgb(31, 41, 55)')
+    await advancedDrawer.getByRole('button', { name: '查询', exact: true }).click()
+    const nameFilter = page.locator('[data-filter-kind="asset-advanced-name"]')
+    await expect(nameFilter).toHaveText('资产名称：测试笔记本×')
+    await expect(page.locator('.asset-list-table tbody tr').filter({ hasText: '测试笔记本' })).toHaveCount(1)
+    await nameFilter.getByRole('button', { name: '清除资产名称筛选', exact: true }).click()
+    await expect(nameFilter).toHaveCount(0)
+    await expect(page.getByRole('cell', { name: '测试显示器 2', exact: true })).toBeVisible()
   })
 
   test('各资产单据板块使用各自的高级搜索字段', async ({ page, isMobile }) => {

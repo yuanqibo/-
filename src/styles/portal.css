@@ -13910,10 +13910,10 @@ body.is-resizing-column * {
   box-shadow: none;
 }
 
-/* Keep every search control value quieter than its field label while retaining a clear focus state. */
+/* Filled-in search values must stay as readable as the field label; only empty placeholders stay muted. */
 .el-drawer.asset-advanced-search-drawer .advanced-filter-field > input,
 .el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-date-editor .el-input__inner {
-  color: #7c8aa0;
+  color: #1f2937;
 }
 
 .el-drawer.asset-advanced-search-drawer .advanced-filter-field > input::placeholder,
@@ -13923,15 +13923,18 @@ body.is-resizing-column * {
 }
 
 .el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-select {
-  --el-text-color-regular: #7c8aa0;
+  --el-text-color-regular: #1f2937;
   --el-text-color-placeholder: #aab4c2;
 }
 
 .el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-select .el-select__selected-item,
 .el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-select .el-select__input,
-.el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-select .el-select__caret,
 .el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-select .el-select__placeholder {
-  color: #7c8aa0 !important;
+  color: #1f2937 !important;
+}
+
+.el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-select .el-select__caret {
+  color: #64748b !important;
 }
 
 .el-drawer.asset-advanced-search-drawer .advanced-filter-field > .el-select .el-select__placeholder.is-transparent {
@@ -13963,7 +13966,7 @@ body.is-resizing-column * {
 .asset-status-multiselect.el-select .el-tag {
   --el-tag-bg-color: #f8fafc;
   --el-tag-border-color: #dbe4ef;
-  --el-tag-text-color: #7c8aa0;
+  --el-tag-text-color: #1f2937;
   font-size: 12px;
 }
 
