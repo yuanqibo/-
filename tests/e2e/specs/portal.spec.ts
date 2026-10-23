@@ -108,6 +108,7 @@ const expectPortalSelectOpensBelow = async (page: Page, select: Locator): Promis
   const combobox = select.getByRole('combobox')
   const listboxId = await combobox.getAttribute('aria-controls')
   expect(listboxId).toBeTruthy()
+  await select.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await select.click()
   await expect(combobox).toHaveAttribute('aria-expanded', 'true')
   const triggerBox = await select.locator('.el-select__wrapper').boundingBox()
