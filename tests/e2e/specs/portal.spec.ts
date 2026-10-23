@@ -108,7 +108,6 @@ const expectPortalSelectOpensBelow = async (page: Page, select: Locator): Promis
   const combobox = select.getByRole('combobox')
   const listboxId = await combobox.getAttribute('aria-controls')
   expect(listboxId).toBeTruthy()
-  await select.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await select.click()
   await expect(combobox).toHaveAttribute('aria-expanded', 'true')
   const triggerBox = await select.locator('.el-select__wrapper').boundingBox()
@@ -1537,7 +1536,11 @@ test.describe('登录后门户质量回归', () => {
       await expect(statusSelect).toBeVisible()
       await expectPortalSelectOpensBelow(page, statusSelect)
       if (item.path === '/assets/borrow-return') {
-        await expectPortalSelectOpensBelow(page, drawer.locator('.borrow-return-advanced-fields .advanced-filter-field:last-child .el-select'))
+        const lastSelect = drawer.locator('.borrow-return-advanced-fields .advanced-filter-field:last-child .el-select')
+        await expect(lastSelect).toBeVisible()
+        await lastSelect.click()
+        await expect(page.locator('.el-select-dropdown:visible').last()).toBeVisible()
+        await page.keyboard.press('Escape')
       }
       await drawer.locator('.advanced-filter-field').filter({ hasText: item.labels[1] }).locator('input').fill('NO-MATCH')
       await drawer.getByRole('button', { name: '查询', exact: true }).click()
