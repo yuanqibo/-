@@ -10348,7 +10348,7 @@ button.self-service-category-chip.more:hover {
 .stocktake-mobile-layer .stocktake-detail-list-table td[data-label]::before,
 .stocktake-mobile-layer .stocktake-items td[data-label]::before {
   content: attr(data-label);
-  color: #7b8b9c;
+  color: #5f7083;
   font-size: 11px;
 }
 
@@ -18837,7 +18837,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 
 .mobile-request-selected-card span {
   overflow: hidden;
-  color: #778392;
+  color: #435466;
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -18851,7 +18851,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   padding: 0;
   display: grid;
   place-items: center;
-  color: #9aa5b1;
+  color: #64748b;
   background: transparent;
 }
 
@@ -18967,7 +18967,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 
 .mobile-request-asset-copy span {
   overflow: hidden;
-  color: #697586;
+  color: #435466;
   font-size: 13px;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -18984,7 +18984,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   padding: 0 16px;
   display: grid;
   place-items: center;
-  color: #9aa5b1;
+  color: #64748b;
   font-size: 14px;
 }
 
@@ -19016,7 +19016,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 
 .mobile-self-service-label {
   min-width: 0;
-  color: #70747b;
+  color: #5f7083;
   font-size: 15px;
   font-weight: 400;
   line-height: 1.4;
@@ -19042,7 +19042,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 }
 
 .mobile-self-service-value.placeholder {
-  color: #c6cbd1;
+  color: #64748b;
   font-weight: 400;
 }
 
@@ -19084,7 +19084,7 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
 }
 
 .mobile-self-service-note textarea::placeholder {
-  color: #c6cbd1;
+  color: #64748b;
 }
 
 .mobile-self-service-form .mobile-request-selected-assets {
@@ -19154,8 +19154,13 @@ body:has(.mobile-self-service-page) {
 }
 
 .mobile-self-service-page .mobile-self-service-value {
-  color: #4b5563;
-  font-size: 14px;
+  color: #17212e;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.mobile-self-service-page .mobile-self-service-value.placeholder {
+  color: #64748b;
   font-weight: 400;
 }
 
@@ -19293,7 +19298,7 @@ body:has(.mobile-self-service-page) {
 }
 
 .mobile-field-picker-options button.selected {
-  color: #2586d1;
+  color: #1d6aa8;
   font-weight: 600;
 }
 
@@ -19343,14 +19348,14 @@ body:has(.mobile-self-service-page) {
 }
 
 .mobile-field-picker-receiver-copy small {
-  color: #7b8794;
+  color: #5f7083;
   font-size: 12px;
 }
 
 .mobile-field-picker-empty {
   margin: 0;
   padding: 30px 0;
-  color: #9aa5b1;
+  color: #64748b;
   text-align: center;
   font-size: 14px;
 }

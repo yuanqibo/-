@@ -538,13 +538,11 @@ body:has(.mobile-app) { background: #f4f6f9; }
 
 .mobile-app .mobile-data-section { padding: 19px 16px 21px; }
 .mobile-app .mobile-data-section h2 { margin-bottom: 14px; font-size: 17px; font-weight: 600; }
-.mobile-app .mobile-data-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; overflow: hidden; border: 1px solid var(--m-line); border-radius: 12px; background: var(--m-surface); }
-.mobile-app .mobile-data-grid button { min-height: 78px; border: 0; border-right: 1px solid var(--m-line-soft); border-radius: 0; padding: 10px 4px; gap: 7px; color: var(--m-ink-3); background: transparent; box-shadow: none; }
-.mobile-app .mobile-data-grid button:last-child { border-right: 0; }
+.mobile-app .mobile-data-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.mobile-app .mobile-data-grid button { min-height: 80px; border: 1px solid var(--m-line); border-radius: 10px; padding: 11px 4px; gap: 7px; color: var(--m-ink-3); background: var(--m-surface); box-shadow: none; }
 .mobile-app .mobile-data-grid span { font-size: 11px; }
-.mobile-app .mobile-data-grid strong { color: var(--m-ink); font-size: 21px; font-weight: 600; }
-.mobile-app .mobile-data-grid button.active { border-color: transparent; border-right-color: var(--m-line-soft); color: var(--m-brand-ink); background: var(--m-brand-tint); box-shadow: inset 0 2px 0 var(--m-brand); }
-.mobile-app .mobile-data-grid button.active:last-child { border-right-color: transparent; }
+.mobile-app .mobile-data-grid strong { color: var(--m-ink); font-size: 22px; font-weight: 600; }
+.mobile-app .mobile-data-grid button.active { border-color: var(--m-brand); color: var(--m-brand-ink); background: var(--m-brand-tint); box-shadow: none; }
 .mobile-app .mobile-data-grid button.active strong { color: var(--m-brand-ink); }
 
 .mobile-app .mobile-workspace-section { padding: 17px 16px 19px; }
