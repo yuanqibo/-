@@ -4817,6 +4817,9 @@ button.asset-code-rule-field-name {
 
 .stat-card-link {
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   color: inherit;
   font: inherit;
   text-align: left;
