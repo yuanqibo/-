@@ -202,6 +202,9 @@ class OaApprovalClientTest {
         } else if ("/getProcessNumberListByOaIds".equals(currentPath)) {
             respond(exchange, 200, "{\"code\":0,\"data\":[{\"requestId\":5235954,"
                 + "\"requestMark\":\"Access-gz-001\"}],\"success\":true}");
+        } else if ("/api/access/workflow4/getProcessNumber".equals(currentPath)
+            && String.valueOf(exchange.getRequestHeaders().getFirst("Accept")).contains("application/json")) {
+            respond(exchange, 406, "");
         } else if ("/api/access/workflow4/getProcessNumber".equals(currentPath)) {
             respond(exchange, 200, "{\"requestMark\":\"Access-gz-00120261026004\","
                 + "\"message\":\"流程编号获取成功\",\"isSuccess\":\"0\"}");

@@ -19,6 +19,7 @@ import java.util.Map;
 
 @Component
 public class OaApprovalClient {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OaApprovalClient.class);
     public static final String USER_INFO_PATH = "/oaApproval/getOaUserInfo";
     public static final String CREATE_WITH_DETAIL_PATH = "/createProcessWithDetailTable";
     public static final String STATUS_PATH = "/getOaMessageApprovalRecordByRequestId";
@@ -126,8 +127,9 @@ public class OaApprovalClient {
                 JsonNode response = postDirect(endpoint + "?requestId=" + id, null, null);
                 String requestMark = text(response.path("requestMark").asText(""));
                 if (!requestMark.isEmpty()) result.put(String.valueOf(id), requestMark);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException error) {
                 // 单个 requestId 查询失败不影响其余流程编号
+                log.debug("OA process number fallback failed for {}: {}", id, error.getMessage());
             }
         }
         return Map.copyOf(result);
@@ -136,7 +138,8 @@ public class OaApprovalClient {
     private JsonNode postDirect(String url, String body, String contentType) {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
             .timeout(properties.getRequestTimeout() == null ? Duration.ofSeconds(10) : properties.getRequestTimeout())
-            .header("Accept", "application/json")
+            // OA 的 workflow 接口对 Accept: application/json 返回 406，只放过通配符
+            .header("Accept", "*/*")
             .POST(body == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
