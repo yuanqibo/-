@@ -11,3 +11,6 @@ asset-portal:
     allow-unauthenticated-api-for-tests: true
   database:
     cleanup-enabled: true
+  oa-approval:
+    # OA tests opt in with @TestPropertySource; all other tests keep the ECP/local path.
+    enabled: false

@@ -60,7 +60,7 @@ asset-portal:
     reconciliation-delay-ms: ${APPROVAL_RECONCILIATION_DELAY_MS:30000}
     reconciliation-interval-ms: ${APPROVAL_RECONCILIATION_INTERVAL_MS:60000}
   oa-approval:
-    enabled: ${OA_APPROVAL_ENABLED:false}
+    enabled: ${OA_APPROVAL_ENABLED:true}
     base-url: ${OA_APPROVAL_BASE_URL:https://gate.danchuangglobal.com/api/approval-dingding}
     # Optional: the gateway currently whitelists these endpoints. Set it only
     # if the platform later starts enforcing authentication.

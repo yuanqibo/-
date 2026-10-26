@@ -24,7 +24,7 @@ services:
       APPROVAL_TEMPLATE_CODE: "${APPROVAL_TEMPLATE_CODE:-}"
       APPROVAL_MAIN_TABLE_CODE: "${APPROVAL_MAIN_TABLE_CODE:-MAIN}"
       APPROVAL_CALLBACK_URL: "${APPROVAL_CALLBACK_URL:-}"
-      OA_APPROVAL_ENABLED: "${OA_APPROVAL_ENABLED:-false}"
+      OA_APPROVAL_ENABLED: "${OA_APPROVAL_ENABLED:-true}"
       OA_APPROVAL_BASE_URL: "${OA_APPROVAL_BASE_URL:-https://gate.danchuangglobal.com/api/approval-dingding}"
       # Optional: gateway whitelist currently serves these endpoints without a token.
       OA_APPROVAL_TOKEN: "${OA_APPROVAL_TOKEN:-}"
