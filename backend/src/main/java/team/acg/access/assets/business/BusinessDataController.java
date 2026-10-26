@@ -199,19 +199,17 @@ public class BusinessDataController {
             String requestedOperatorSubject = command.details() == null
                 ? "" : command.details().path("operatorSubject").asText("").trim();
             if (requestedOperatorSubject.isBlank()) {
-                // OA 审批的经办人由 OA 表单维护；其余流程仍必须由申请人指定资产管理员
-                if (!oaApprovalRequest) throw new IllegalArgumentException("Request operator is required");
-            } else {
-                EcpRequestOperatorService.RequestOperator selectedOperator = assignedOperators.stream()
-                    .filter(operator -> operator.subject().equalsIgnoreCase(requestedOperatorSubject))
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("Selected request operator is not authorized"));
-                item.put("operator", selectedOperator.name());
-                item.put("operatorSubject", selectedOperator.subject());
-                item.put("operatorCompany", selectedOperator.company());
-                item.put("operatorDepartment", selectedOperator.department());
-                item.set("operatorCandidates", mapper.valueToTree(assignedOperators));
+                throw new IllegalArgumentException("Request operator is required");
             }
+            EcpRequestOperatorService.RequestOperator selectedOperator = assignedOperators.stream()
+                .filter(operator -> operator.subject().equalsIgnoreCase(requestedOperatorSubject))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Selected request operator is not authorized"));
+            item.put("operator", selectedOperator.name());
+            item.put("operatorSubject", selectedOperator.subject());
+            item.put("operatorCompany", selectedOperator.company());
+            item.put("operatorDepartment", selectedOperator.department());
+            item.set("operatorCandidates", mapper.valueToTree(assignedOperators));
         }
         item.put("status", selfServiceRequest ? "待审批" : "审批中");
         item.put("system", selfServiceRequest ? "资产管理员审批" : "ECP审批");

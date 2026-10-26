@@ -155,7 +155,7 @@ const approvalCompany = (item: ApprovalRecord): string => {
 }
 const approvalSummaryFields = (item: ApprovalRecord): Array<[string, unknown]> => {
   const config = requestFieldConfig[item.type]
-  const fields: Array<[string, unknown]> = [
+  return [
     ['申请单号', item.id],
     ['申请状态', displayStatus(item.status)],
     ['申请类型', displayRequestType(item)],
@@ -163,12 +163,10 @@ const approvalSummaryFields = (item: ApprovalRecord): Array<[string, unknown]> =
     ['所属公司', approvalCompany(item)],
     ['所在部门', item.department || '-'],
     [config?.dateLabel || '申请时间', config ? item[config.dateKey] || item.date : item.date],
-    [config?.locationLabel || '申请位置', config ? item[config.locationKey] : '-']
+    [config?.locationLabel || '申请位置', config ? item[config.locationKey] : '-'],
+    ['经办人', item.operator || item.decisionOperator || '-'],
+    ['说明', item.reason || '-']
   ]
-  // OA 审批的经办人由 OA 表单维护，资产系统不再展示申请单上的经办人
-  if (!isOaApproval(item)) fields.push(['经办人', item.operator || item.decisionOperator || '-'])
-  fields.push(['说明', item.reason || '-'])
-  return fields
 }
 const oaExecutionStatus = (item: ApprovalRecord): string => {
   const status = String(item.executionStatus || '')

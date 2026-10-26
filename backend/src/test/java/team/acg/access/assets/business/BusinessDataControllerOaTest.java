@@ -113,18 +113,17 @@ class BusinessDataControllerOaTest {
     }
 
     @Test
-    void letsAnEmployeeSubmitTheOaReceiveRequestWithoutChoosingAnOperator() throws Exception {
+    void requiresTheOperatorForAnOaSelfServiceReceiveRequest() throws Exception {
         mvc.perform(post("/api/business-data/requests").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"type\":\"资产领用\",\"applicant\":\"王振普\",\"asset\":\"电脑\",\"reason\":\"入职\","
                     + "\"details\":{\"selfServiceRequest\":true,\"assetIds\":[\"asset-1\"]}}"))
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.item.approvalProvider").value("OA"))
-            .andExpect(jsonPath("$.item.operator").doesNotExist());
-        verify(oaApproval).start(any(), any());
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Request operator is required"));
+        verify(oaApproval, never()).start(any(), any());
     }
 
     @Test
-    void stillRequiresTheOperatorForASelfServiceRequestOutsideOa() throws Exception {
+    void requiresTheOperatorForAnEcpSelfServiceRequest() throws Exception {
         mvc.perform(post("/api/business-data/requests").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"type\":\"资产借用\",\"applicant\":\"王振普\",\"asset\":\"电脑\",\"reason\":\"外派\","
                     + "\"details\":{\"selfServiceRequest\":true,\"assetIds\":[\"asset-1\"]}}"))

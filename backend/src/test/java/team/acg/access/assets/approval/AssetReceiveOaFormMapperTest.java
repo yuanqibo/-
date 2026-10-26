@@ -16,7 +16,7 @@ class AssetReceiveOaFormMapperTest {
         new AssetReceiveOaFormMapper("https://asset.acg.team");
 
     @Test
-    void keepsTheOperatorOutOfTheOaSummaryBecauseOaOwnsTheField() {
+    void writesTheOperatorIntoTheOaSummary() {
         ObjectNode request = mapper.createObjectNode();
         request.put("id", "REQ-TEST-1");
         request.put("applicant", "王振普");
@@ -31,8 +31,7 @@ class AssetReceiveOaFormMapperTest {
             List.of(asset("010400002", "Wacom数位板")));
 
         String summary = field(form, "sqsy");
-        assertThat(summary).doesNotContain("经办人");
-        assertThat(summary).doesNotContain("袁其博");
+        assertThat(summary).contains("经办人：袁其博");
         assertThat(summary).contains("申请单号：REQ-TEST-1");
         assertThat(summary).contains("领用数量：1 项");
         assertThat(summary).contains("领用日期：2026-10-26");

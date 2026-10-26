@@ -81,6 +81,8 @@ public class AssetReceiveOaFormMapper implements OaApprovalFormMapper {
         String reason = text(request.path("reason").asText(""));
         if (!reason.isEmpty()) lines.add(reason);
         lines.add("申请单号：" + text(request.path("id").asText("")));
+        String operator = text(request.path("operator").asText(""));
+        if (!operator.isEmpty()) lines.add("经办人：" + operator);
         lines.add("领用数量：" + assetCount + " 项");
         lines.add("领用日期：" + receiveDate);
         if (!location.isEmpty()) lines.add("领用位置：" + location);
