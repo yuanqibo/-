@@ -45,6 +45,7 @@ class BusinessDataControllerOaTest {
     @MockitoBean OaApprovalService oaApproval;
     @MockitoBean ApprovalIntegrationService approvalIntegration;
     @MockitoBean RequestIdentityService identityService;
+    @MockitoBean SelfServiceRequestPolicy selfServiceRequestPolicy;
     @Autowired OaApprovalProperties oaProperties;
 
     private final RequestIdentityService.Identity identity = new RequestIdentityService.Identity(
@@ -53,7 +54,7 @@ class BusinessDataControllerOaTest {
 
     @BeforeEach
     void setUp() {
-        reset(oaApproval, approvalIntegration, identityService);
+        reset(oaApproval, approvalIntegration, identityService, selfServiceRequestPolicy);
         jdbc.update("DELETE FROM approval_request_record");
         when(identityService.current(any(HttpServletRequest.class))).thenReturn(Optional.of(identity));
         when(identityService.trustedName(any(HttpServletRequest.class), any())).thenReturn(identity.name());
@@ -108,6 +109,27 @@ class BusinessDataControllerOaTest {
             .andExpect(jsonPath("$.item.system").value("ECP审批"))
             .andExpect(jsonPath("$.item.approvalNo").value("ECP-123"));
         verify(approvalIntegration).start(any(), eq(identity));
+        verify(oaApproval, never()).start(any(), any());
+    }
+
+    @Test
+    void letsAnEmployeeSubmitTheOaReceiveRequestWithoutChoosingAnOperator() throws Exception {
+        mvc.perform(post("/api/business-data/requests").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"type\":\"资产领用\",\"applicant\":\"王振普\",\"asset\":\"电脑\",\"reason\":\"入职\","
+                    + "\"details\":{\"selfServiceRequest\":true,\"assetIds\":[\"asset-1\"]}}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.item.approvalProvider").value("OA"))
+            .andExpect(jsonPath("$.item.operator").doesNotExist());
+        verify(oaApproval).start(any(), any());
+    }
+
+    @Test
+    void stillRequiresTheOperatorForASelfServiceRequestOutsideOa() throws Exception {
+        mvc.perform(post("/api/business-data/requests").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"type\":\"资产借用\",\"applicant\":\"王振普\",\"asset\":\"电脑\",\"reason\":\"外派\","
+                    + "\"details\":{\"selfServiceRequest\":true,\"assetIds\":[\"asset-1\"]}}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Request operator is required"));
         verify(oaApproval, never()).start(any(), any());
     }
 

@@ -105,12 +105,16 @@ const isOaApproval = (item: ApprovalRecord): boolean => item.approvalProvider ==
 const formatOaTime = (value: unknown): string => {
   const raw = String(value || '').trim()
   if (!raw) return '-'
-  const date = new Date(raw)
+  // 后端 Instant 带微秒/纳秒小数，JS Date 只认毫秒，先截断到 3 位
+  const date = new Date(raw.replace(/(\.\d{3})\d+/, '$1'))
   return Number.isNaN(date.getTime()) ? raw : date.toLocaleString('zh-CN', { hour12: false })
 }
 const oaProcessNumber = (item: ApprovalRecord): string => {
   if (!isOaApproval(item)) return '-'
-  return String(item.oaProcessNumber || item.externalApprovalId || item.approvalNo || '').trim() || '-'
+  const number = String(item.oaProcessNumber || '').trim()
+  if (number) return number
+  const fallback = String(item.externalApprovalId || item.approvalNo || '').trim()
+  return fallback ? `${fallback}（单号）` : '-'
 }
 const oaRowStatus = (item: ApprovalRecord): string => {
   if (item.submitStatus === 'FAILED') return '提交失败'
@@ -151,7 +155,7 @@ const approvalCompany = (item: ApprovalRecord): string => {
 }
 const approvalSummaryFields = (item: ApprovalRecord): Array<[string, unknown]> => {
   const config = requestFieldConfig[item.type]
-  return [
+  const fields: Array<[string, unknown]> = [
     ['申请单号', item.id],
     ['申请状态', displayStatus(item.status)],
     ['申请类型', displayRequestType(item)],
@@ -159,10 +163,12 @@ const approvalSummaryFields = (item: ApprovalRecord): Array<[string, unknown]> =
     ['所属公司', approvalCompany(item)],
     ['所在部门', item.department || '-'],
     [config?.dateLabel || '申请时间', config ? item[config.dateKey] || item.date : item.date],
-    [config?.locationLabel || '申请位置', config ? item[config.locationKey] : '-'],
-    ['经办人', item.operator || item.decisionOperator || '-'],
-    ['说明', item.reason || '-']
+    [config?.locationLabel || '申请位置', config ? item[config.locationKey] : '-']
   ]
+  // OA 审批的经办人由 OA 表单维护，资产系统不再展示申请单上的经办人
+  if (!isOaApproval(item)) fields.push(['经办人', item.operator || item.decisionOperator || '-'])
+  fields.push(['说明', item.reason || '-'])
+  return fields
 }
 const oaExecutionStatus = (item: ApprovalRecord): string => {
   const status = String(item.executionStatus || '')
@@ -193,6 +199,7 @@ const approvalProcessFields = (item: ApprovalRecord): Array<[string, unknown]> =
     return [
       ['审批平台', 'OA'],
       ['OA 流程编号', oaProcessNumber(item)],
+      ['OA 单号', String(item.externalApprovalId || item.approvalNo || '').trim() || '-'],
       ['OA 状态', oaApprovalStatus(item)],
       ['当前节点', item.currentNode || '-'],
       ['当前审批人', (item.oaCurrentOperators || []).join('、') || '-'],

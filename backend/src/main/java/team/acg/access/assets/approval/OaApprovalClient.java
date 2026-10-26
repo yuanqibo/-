@@ -79,13 +79,23 @@ public class OaApprovalClient {
 
     /**
      * Reads the OA process number (requestMark, the OA 流程编号) per requestId.
-     * This endpoint is not on the gateway whitelist yet; callers must treat a
+     * The gateway endpoint is not on the whitelist yet, so a rejected lookup falls
+     * back to the OA workflow endpoint when configured; callers still treat a total
      * failure as best-effort and keep the requestId as the displayed identifier.
      */
     public Map<String, String> processNumbers(Collection<String> requestIds) {
         List<Long> ids = numericIds(requestIds);
         if (ids.isEmpty()) return Map.of();
+        try {
+            return gatewayProcessNumbers(ids);
+        } catch (RuntimeException gatewayError) {
+            Map<String, String> fallback = oaProcessNumbers(ids);
+            if (fallback.isEmpty()) throw gatewayError;
+            return fallback;
+        }
+    }
 
+    private Map<String, String> gatewayProcessNumbers(List<Long> ids) {
         ObjectNode payload = mapper.createObjectNode();
         var array = payload.putArray("requestIdList");
         ids.forEach(array::add);
@@ -100,6 +110,57 @@ public class OaApprovalClient {
             if (!requestId.isEmpty() && !requestMark.isEmpty()) result.put(requestId, requestMark);
         });
         return Map.copyOf(result);
+    }
+
+    /**
+     * Falls back to the OA workflow endpoint approve-dingding itself calls. It answers with
+     * {"requestMark":"...","isSuccess":"0"} and is queried one requestId at a time, so a
+     * single failure only skips that request.
+     */
+    private Map<String, String> oaProcessNumbers(List<Long> ids) {
+        String endpoint = text(properties.getProcessNumberUrl());
+        if (endpoint.isEmpty()) return Map.of();
+        Map<String, String> result = new LinkedHashMap<>();
+        for (Long id : ids) {
+            try {
+                JsonNode response = postDirect(endpoint + "?requestId=" + id, null, null);
+                String requestMark = text(response.path("requestMark").asText(""));
+                if (!requestMark.isEmpty()) result.put(String.valueOf(id), requestMark);
+            } catch (RuntimeException ignored) {
+                // 单个 requestId 查询失败不影响其余流程编号
+            }
+        }
+        return Map.copyOf(result);
+    }
+
+    private JsonNode postDirect(String url, String body, String contentType) {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
+            .timeout(properties.getRequestTimeout() == null ? Duration.ofSeconds(10) : properties.getRequestTimeout())
+            .header("Accept", "application/json")
+            .POST(body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+        if (contentType != null) builder.header("Content-Type", contentType);
+
+        HttpResponse<String> response;
+        try {
+            response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new OaApprovalException("OA process number request was interrupted", error);
+        } catch (Exception error) {
+            throw new OaApprovalException("OA process number request failed: " + error.getMessage(), error);
+        }
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new OaApprovalException("OA process number HTTP " + response.statusCode()
+                + ": " + abbreviate(response.body()));
+        }
+        try {
+            return mapper.readTree(response.body());
+        } catch (Exception error) {
+            throw new OaApprovalException("OA process number returned invalid JSON: "
+                + abbreviate(response.body()), error);
+        }
     }
 
     public Map<String, List<String>> currentOperators(Collection<String> requestIds) {

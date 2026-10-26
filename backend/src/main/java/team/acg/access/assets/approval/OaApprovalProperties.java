@@ -13,6 +13,11 @@ public class OaApprovalProperties {
     private boolean enabled;
     private String baseUrl = "https://gate.danchuangglobal.com/api/approval-dingding";
     private String token = "";
+    /**
+     * OA 侧的流程编号直查地址。网关的 /getProcessNumberListByOaIds 未放行时作为
+     * 兜底通道，留空表示只走网关。
+     */
+    private String processNumberUrl = "";
     private long workflowId = 602;
     private String detailTable = "formtable_main_38_dt1";
     private List<Workflow> workflows = new ArrayList<>();
@@ -44,6 +49,14 @@ public class OaApprovalProperties {
 
     public void setToken(String token) {
         this.token = token;
+    }
+
+    public String getProcessNumberUrl() {
+        return processNumberUrl;
+    }
+
+    public void setProcessNumberUrl(String processNumberUrl) {
+        this.processNumberUrl = processNumberUrl;
     }
 
     public long getWorkflowId() {

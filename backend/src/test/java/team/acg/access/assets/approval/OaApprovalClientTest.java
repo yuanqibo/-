@@ -149,6 +149,32 @@ class OaApprovalClientTest {
             .hasMessageContaining("HTTP 401");
     }
 
+    @Test
+    void fallsBackToTheOaEndpointWhenTheGatewayRejectsTheProcessNumberLookup() {
+        failProcessNumbers.set(true);
+        OaApprovalProperties properties = new OaApprovalProperties();
+        properties.setEnabled(true);
+        properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        properties.setProcessNumberUrl("http://127.0.0.1:" + server.getAddress().getPort()
+            + "/api/access/workflow4/getProcessNumber");
+        properties.setRequestTimeout(Duration.ofSeconds(5));
+        OaApprovalClient withFallback = new OaApprovalClient(properties, mapper);
+
+        Map<String, String> numbers = withFallback.processNumbers(List.of("5235954"));
+
+        assertThat(numbers).containsEntry("5235954", "Access-gz-00120261026004");
+        assertThat(query.get()).isEqualTo("requestId=5235954");
+    }
+
+    @Test
+    void skipsTheFallbackWhenTheOaEndpointIsNotConfigured() {
+        failProcessNumbers.set(true);
+
+        assertThatThrownBy(() -> client.processNumbers(List.of("5235954")))
+            .isInstanceOf(OaApprovalClient.OaApprovalException.class)
+            .hasMessageContaining("HTTP 401");
+    }
+
     private void handle(HttpExchange exchange) throws IOException {
         path.set(exchange.getRequestURI().getPath());
         query.set(exchange.getRequestURI().getQuery() == null ? "" : exchange.getRequestURI().getQuery());
@@ -176,6 +202,9 @@ class OaApprovalClientTest {
         } else if ("/getProcessNumberListByOaIds".equals(currentPath)) {
             respond(exchange, 200, "{\"code\":0,\"data\":[{\"requestId\":5235954,"
                 + "\"requestMark\":\"Access-gz-001\"}],\"success\":true}");
+        } else if ("/api/access/workflow4/getProcessNumber".equals(currentPath)) {
+            respond(exchange, 200, "{\"requestMark\":\"Access-gz-00120261026004\","
+                + "\"message\":\"流程编号获取成功\",\"isSuccess\":\"0\"}");
         } else {
             respond(exchange, 404, "{\"code\":404,\"msg\":\"not found\",\"success\":false}");
         }

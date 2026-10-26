@@ -529,10 +529,14 @@ const submit = async (): Promise<void> => {
   // The mobile receiving date is set from the current local date, not user input.
   if (props.mobile && isSelfReceive.value) form.date = currentLocalDate()
   if (!requestEnabled.value) { ElMessage.warning('该员工自助功能已关闭'); close(); return }
-  if (requestOperatorsLoading.value) { ElMessage.warning('经办人正在加载，请稍候'); return }
-  if (!requestOperators.value.length) { ElMessage.warning('未获取到已授权的资产管理员，请联系系统管理员'); return }
-  if (!form.operatorSubject) form.operatorSubject = requestOperators.value[0]?.subject || ''
-  if (!form.operatorSubject) { ElMessage.warning('请选择经办人'); return }
+  // 资产领用走 OA 审批，经办人由 OA 表单维护，资产系统不再要求选择
+  const operatorRequired = !isSelfReceive.value
+  if (operatorRequired) {
+    if (requestOperatorsLoading.value) { ElMessage.warning('经办人正在加载，请稍候'); return }
+    if (!requestOperators.value.length) { ElMessage.warning('未获取到已授权的资产管理员，请联系系统管理员'); return }
+    if (!form.operatorSubject) form.operatorSubject = requestOperators.value[0]?.subject || ''
+    if (!form.operatorSubject) { ElMessage.warning('请选择经办人'); return }
+  }
   if (!isDeviceRequest.value && !form.assetIds.length) { ElMessage.warning('请至少选择一项资产'); return }
   if (!isDeviceRequest.value && !form.location.trim()) { ElMessage.warning(isHandover.value ? '请选择接收位置' : isSelfReturn.value ? '请选择退库后位置' : isSelfGiveBack.value ? '请选择归还后位置' : isSelfBorrow.value ? '请选择借用后位置' : '请选择领用后位置'); return }
   if (form.type === '资产借用' && !form.expectedReturnDate) { ElMessage.warning('请选择预计归还日期'); return }
@@ -553,7 +557,7 @@ const submit = async (): Promise<void> => {
   const details: Record<string, unknown> = isDeviceRequest.value
     ? { deviceItems: form.deviceItems.map((item) => ({ name: item.name.trim(), specification: item.specification.trim(), quantity: item.quantity })), assetCount: form.deviceItems.length, requestDate: form.date, selfServiceRequest: true }
     : { assetIds: [...form.assetIds], assetCount: form.assetIds.length, selfServiceRequest: true }
-  details.operatorSubject = form.operatorSubject
+  if (operatorRequired) details.operatorSubject = form.operatorSubject
   if (!isDeviceRequest.value) {
     const fieldPrefix = form.type === '资产借用' ? 'borrow' : form.type === '资产归还' || form.type === '资产退还' ? 'return' : isHandover.value ? 'handover' : 'receive'
     details[`${fieldPrefix}Location`] = form.location
@@ -778,7 +782,6 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" readonly /></el-form-item>
             <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" readonly /></el-form-item>
             <el-form-item :label="mobile ? '所在位置' : '领用后位置'" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" :placeholder="mobile ? '请选择' : '选择领用后位置'" /></el-form-item>
-            <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
             <el-form-item label="领用日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
           </template>
         </div>

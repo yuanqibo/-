@@ -101,7 +101,10 @@ const restoringHistory = ref(false)
 const pendingStatuses = new Set(['审批中', '待审批', '待执行'])
 const isOaApproval = (item: ApprovalRecord): boolean => item.approvalProvider === 'OA'
 const oaProcessNumber = (item: ApprovalRecord): string => {
-  return String(item.oaProcessNumber || item.externalApprovalId || item.approvalNo || '').trim() || '-'
+  const number = String(item.oaProcessNumber || '').trim()
+  if (number) return number
+  const fallback = String(item.externalApprovalId || item.approvalNo || '').trim()
+  return fallback ? `${fallback}（单号）` : '-'
 }
 const oaMobileStatus = (item: ApprovalRecord): string => {
   if (item.submitStatus === 'FAILED') return 'OA 提交失败，需人工核对'
