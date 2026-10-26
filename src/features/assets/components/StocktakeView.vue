@@ -1371,7 +1371,7 @@ onMounted(() => void load())
         <div class="stocktake-toolbar-actions"><button v-if="can('asset:stocktake:create') && !props.mobile" class="btn primary" type="button" @click="openCreate">新建盘点</button></div>
       </div>
       <div v-if="props.mobile" class="stocktake-mobile-list-toolbar">
-        <label class="stocktake-mobile-search"><el-icon><Search /></el-icon><input v-model="mobileTaskQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索盘点单号或名称"></label>
+        <label class="stocktake-mobile-search"><el-icon><Search /></el-icon><input v-model="mobileTaskQuery" type="text" inputmode="search" autocomplete="off" placeholder="搜索盘点单号或名称"></label>
       </div>
       <nav v-if="props.mobile" class="stocktake-mobile-task-tabs" role="tablist" aria-label="盘点状态">
         <button type="button" role="tab" :aria-selected="mobileTaskTab === 'OPEN'" :class="{ active: mobileTaskTab === 'OPEN' }" @click="mobileTaskTab = 'OPEN'">进行中 <span>{{ mobileOpenTaskCount }}</span></button>
@@ -1486,7 +1486,7 @@ onMounted(() => void load())
       </form>
     </el-drawer>
 
-    <el-drawer v-if="!isEmployeeWorkspace" :model-value="Boolean(detail)" class="stocktake-detail-drawer" :class="{ 'stocktake-mobile-layer': props.mobile }" :size="props.mobile ? '100%' : 'min(1120px, 96vw)'" append-to-body @close="detailId = ''">
+    <el-drawer v-if="!isEmployeeWorkspace" :model-value="Boolean(detail)" class="stocktake-detail-drawer" :class="{ 'stocktake-mobile-layer': props.mobile }" :size="props.mobile ? '100%' : 'min(1120px, 96vw)'" :show-close="!props.mobile" append-to-body @close="detailId = ''">
       <template #header>
         <div v-if="isEmployeeWorkspace"><span class="eyebrow">员工自助盘点</span><h2>{{ detail?.name }}</h2><div class="panel-subtitle">{{ detail?.scopeSummary || scopeLabel(detail?.scope) }} · {{ detail?.manager || detail?.owner }}</div></div>
         <div v-else class="stocktake-detail-drawer-title"><button class="stocktake-back-list" type="button" @click="detailId = ''">返回列表</button><h2>{{ detail?.name || '盘点单' }}</h2></div>

@@ -15,6 +15,7 @@ import type { DisposalRecord } from '../features/disposals/types/disposal'
 import { buildDashboardStatusRows } from '../features/dashboard/dashboard-status'
 import { extractScannedAssetCode, matchesAssetScan } from '../features/assets/composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
+import { useMobilePageTitle } from '../shared/mobilePageTitle'
 
 type ManagerTab = 'home' | 'workspace' | 'messages' | 'profile'
 type ManagerWorkspacePanel = 'menu' | 'assets' | 'inbound' | 'receive-return' | 'borrow' | 'borrow-return' | 'handover' | 'stocktake' | 'disposals' | 'approvals'
@@ -226,6 +227,20 @@ const managerHeader = computed(() => {
     handover: '资产交接', stocktake: '资产盘点', disposals: '资产处置', approvals: '审批中心'
   } as Partial<Record<ManagerWorkspacePanel, string>>)[workspacePanel.value] || ''
 })
+
+const managerPageTitle = computed(() => {
+  if (activeTab.value === 'home') return '首页'
+  if (activeTab.value === 'messages') return '消息'
+  if (activeTab.value === 'profile') return '我的'
+  if (workspacePanel.value === 'menu') return '工作台'
+  if (workspacePanel.value === 'receive-return') return operation.value === 'return' ? '领用退库' : '领用'
+  if (workspacePanel.value === 'borrow-return') return operation.value === 'borrow-delay' ? '借用延期' : '借用归还'
+  return ({
+    assets: '资产清单', inbound: '资产入库', borrow: '借用', handover: '交接',
+    stocktake: '资产盘点', disposals: '资产处置', approvals: '审批处理'
+  } as Partial<Record<ManagerWorkspacePanel, string>>)[workspacePanel.value] || '工作台'
+})
+useMobilePageTitle(managerPageTitle)
 
 const managerHistoryState = (): ManagerHistoryState => ({
   mobileManagerPortal: true,

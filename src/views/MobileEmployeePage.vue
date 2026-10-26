@@ -11,6 +11,7 @@ import type { ApprovalRecord } from '../features/approvals/types/approval'
 import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetRecord } from '../features/assets/types/assets'
 import { extractScannedAssetCode, matchesAssetScan } from '../features/assets/composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
+import { useMobilePageTitle } from '../shared/mobilePageTitle'
 
 type MobileTab = 'home' | 'workspace' | 'signatures' | 'messages' | 'profile'
 type AssetStatusFilter = 'all' | 'repairing' | 'returning' | 'handover' | 'borrowReturning'
@@ -155,6 +156,17 @@ const assetStatusTabs: Array<{ key: AssetStatusFilter; label: string }> = [
   { key: 'handover', label: '交接中' },
   { key: 'borrowReturning', label: '归还中' }
 ]
+
+const employeePageTitle = computed(() => {
+  if (requestOpen.value) return ({ 资产归还: '借用归还' } as Record<string, string>)[requestType.value] || requestType.value || '资产申请'
+  if (assetPageOpen.value) return '我的资产'
+  if (activeTab.value === 'workspace') return '工作台'
+  if (activeTab.value === 'signatures') return '我的签字'
+  if (activeTab.value === 'messages') return '消息'
+  if (activeTab.value === 'profile') return '我的'
+  return '首页'
+})
+useMobilePageTitle(employeePageTitle)
 
 const mobileHistoryState = (): MobileHistoryState => ({
   mobileAssetPortal: true,
