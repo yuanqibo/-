@@ -2,6 +2,40 @@ import { expect, test } from '@playwright/test'
 import { installApiMocks } from '../fixtures/api'
 
 test.describe('移动资产工作台', () => {
+  test('顶部标题跟随当前模块并在返回后恢复', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await installApiMocks(page)
+    const expectTitle = (title: string) => expect.poll(() => page.title()).toBe(title)
+
+    await page.goto('/')
+    await expectTitle('首页')
+    const managerNav = page.getByRole('navigation', { name: '管理端导航' })
+    await managerNav.getByRole('button', { name: '工作台', exact: true }).click()
+    await expectTitle('工作台')
+    await page.getByRole('button', { name: '资产盘点', exact: true }).click()
+    await expectTitle('资产盘点')
+    await page.goBack()
+    await expectTitle('工作台')
+    await page.getByRole('button', { name: '领用', exact: true }).click()
+    await expectTitle('领用')
+    await page.goBack()
+    await expectTitle('工作台')
+
+    await managerNav.getByRole('button', { name: '我的', exact: true }).click()
+    await expectTitle('我的')
+    await page.getByRole('button', { name: '切换至员工端', exact: true }).click()
+    await expectTitle('首页')
+    const employeeNav = page.getByRole('navigation', { name: '移动端导航' })
+    await employeeNav.getByRole('button', { name: '工作台', exact: true }).click()
+    await expectTitle('工作台')
+    await page.getByRole('button', { name: '资产退还', exact: true }).click()
+    await expectTitle('资产退还')
+    await page.goBack()
+    await expectTitle('工作台')
+    await page.getByRole('button', { name: '我的签字', exact: true }).click()
+    await expectTitle('我的签字')
+  })
+
   test('员工自助领用使用页面层并加载可领用资产', async ({ page, isMobile }) => {
     test.skip(!isMobile, '仅在移动端项目执行')
     await installApiMocks(page, {

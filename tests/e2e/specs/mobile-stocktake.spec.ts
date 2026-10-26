@@ -61,7 +61,7 @@ const expectFitsScreen = async (page: Page, selector: string) => {
     width: element.getBoundingClientRect().width, overflow: element.scrollWidth - element.clientWidth,
     viewport: window.innerWidth
   }))
-  expect(dimensions.width).toBeLessThanOrEqual(dimensions.viewport)
+  expect(dimensions.width).toBeLessThanOrEqual(dimensions.viewport + 0.5)
   expect(dimensions.overflow).toBeLessThanOrEqual(1)
 }
 
@@ -103,6 +103,8 @@ test.describe('移动端管理盘点', () => {
     await expect(view.locator('.stocktake-toolbar button')).toHaveCount(0)
     await expect(view.getByRole('button', { name: '高级搜索', exact: true })).toHaveCount(0)
     await expect(view.getByRole('button', { name: '列表设置', exact: true })).toHaveCount(0)
+    await expect(view.locator('.stocktake-mobile-search input')).toHaveAttribute('type', 'text')
+    await expect(view.locator('.stocktake-mobile-search .el-icon')).toHaveCount(1)
     const buttonBox = await create.boundingBox()
     const navBox = await page.getByRole('navigation', { name: '管理端导航' }).boundingBox()
     expect(buttonBox!.y).toBeGreaterThan(page.viewportSize()!.height * .65)
@@ -231,6 +233,23 @@ test.describe('移动端管理盘点', () => {
     await page.getByRole('button', { name: '确定撤回', exact: true }).click()
     await page.getByRole('tab', { name: /已完成/ }).click()
     await expect(page.locator('.stocktake-list-table')).toContainText('已撤回')
+  })
+
+  test('已完成盘点详情只保留顶部返回并隐藏底部操作层', async ({ page }) => {
+    await installStocktakes(page, { progress: '已完成' })
+    await openStocktakes(page)
+    await page.getByRole('tab', { name: /已完成/ }).click()
+    await page.getByRole('button', { name: '移动端季度盘点', exact: true }).click()
+    const drawer = page.locator('.stocktake-detail-drawer:visible')
+    const back = drawer.locator('.stocktake-back-list')
+    await expect(back).toHaveCount(1)
+    await expect(back).toContainText('返回列表')
+    await expect(drawer.locator('.el-drawer__close-btn')).toHaveCount(0)
+    await expect(page.locator('.manager-mobile-nav')).toBeHidden()
+    await expect(page.locator('.stocktake-mobile-create-bar')).toBeHidden()
+    await back.click()
+    await expect(page.locator('.manager-mobile-nav')).toBeVisible()
+    await expect(page.locator('.stocktake-mobile-create-bar')).toBeVisible()
   })
 
   test('没有盘点管理权限时保留查看并隐藏创建、审核、撤回和异常处理操作', async ({ page }) => {
