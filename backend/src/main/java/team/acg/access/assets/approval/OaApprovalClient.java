@@ -1,0 +1,184 @@
+package team.acg.access.assets.approval;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.stereotype.Component;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Component
+public class OaApprovalClient {
+    public static final String USER_INFO_PATH = "/oaApproval/getOaUserInfo";
+    public static final String CREATE_WITH_DETAIL_PATH = "/createProcessWithDetailTable";
+    public static final String STATUS_PATH = "/getOaMessageApprovalRecordByRequestId";
+    public static final String CURRENT_OPERATORS_PATH = "/getProcessOperatorListByOaIds";
+    private final OaApprovalProperties properties;
+    private final ObjectMapper mapper;
+    private final HttpClient http;
+
+    public OaApprovalClient(OaApprovalProperties properties, ObjectMapper mapper) {
+        this.properties = properties;
+        this.mapper = mapper;
+        Duration timeout = properties.getRequestTimeout() == null
+            ? Duration.ofSeconds(10) : properties.getRequestTimeout();
+        this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
+    }
+
+    public OaUser resolveUser(String employeeCode) {
+        String code = required(employeeCode, "OA approval employee code is required");
+        JsonNode response = post(USER_INFO_PATH, code, "text/plain; charset=UTF-8");
+        JsonNode data = response.path("data");
+        String id = required(data.path("id").asText(""), "OA user lookup returned no user id");
+        return new OaUser(id, text(data.path("workcode").asText(code)),
+            text(data.path("departmentid").asText("")), text(data.path("name").asText("")));
+    }
+
+    public String createProcessWithDetailTable(ObjectNode payload) {
+        if (payload == null || !payload.path("detailData").isObject()) {
+            throw new IllegalArgumentException("OA approval detailData must be a JSON object");
+        }
+        JsonNode response = post(CREATE_WITH_DETAIL_PATH, payload.toString(),
+            "application/json; charset=UTF-8");
+        String requestId = required(response.path("data").asText(""),
+            "OA approval creation returned no requestId");
+        long workflowId = payload.path("workflowId").asLong(0);
+        if (workflowId <= 0) throw new IllegalArgumentException("OA approval workflowId is required");
+        return requestId;
+    }
+
+    public OaStatus getStatus(String requestId) {
+        String id = required(requestId, "OA approval requestId is required");
+        JsonNode response = post(STATUS_PATH + "?requestId="
+            + java.net.URLEncoder.encode(id, StandardCharsets.UTF_8), null, null);
+        JsonNode data = response.path("data");
+        String returnedId = required(data.path("requestId").asText(""),
+            "OA approval status returned no requestId");
+        if (!id.equals(returnedId)) {
+            throw new IllegalStateException("OA approval status requestId mismatch: " + returnedId);
+        }
+        int oaStatus = data.path("oaStatus").asInt(-1);
+        if (oaStatus < 0 || oaStatus > 3) {
+            throw new IllegalStateException("OA approval status is outside the documented range: " + oaStatus);
+        }
+        return new OaStatus(returnedId, oaStatus, data.path("createId").asLong(0),
+            text(data.path("workFlowId").asText("")), text(data.path("messageJson").asText("")));
+    }
+
+    public Map<String, List<String>> currentOperators(Collection<String> requestIds) {
+        List<Long> ids = new ArrayList<>();
+        if (requestIds != null) {
+            for (String value : requestIds) {
+                String id = text(value);
+                if (id.isEmpty()) continue;
+                try {
+                    long numeric = Long.parseLong(id);
+                    if (numeric > 0) ids.add(numeric);
+                } catch (NumberFormatException error) {
+                    throw new IllegalArgumentException("OA approval requestId must be numeric: " + id, error);
+                }
+            }
+        }
+        if (ids.isEmpty()) return Map.of();
+
+        ObjectNode payload = mapper.createObjectNode();
+        var array = payload.putArray("requestIdList");
+        ids.forEach(array::add);
+        JsonNode response = post(CURRENT_OPERATORS_PATH, payload.toString(),
+            "application/json; charset=UTF-8");
+        JsonNode data = response.path("data");
+        if (!data.isArray()) throw new IllegalStateException("OA approval operators response is not an array");
+
+        Map<String, List<String>> grouped = new LinkedHashMap<>();
+        data.forEach(item -> {
+            String requestId = text(item.path("requestId").asText(""));
+            String userName = text(item.path("userName").asText(""));
+            if (!requestId.isEmpty() && !userName.isEmpty()) {
+                grouped.computeIfAbsent(requestId, ignored -> new ArrayList<>()).add(userName);
+            }
+        });
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        grouped.forEach((key, value) -> result.put(key, List.copyOf(value)));
+        return Map.copyOf(result);
+    }
+
+    private JsonNode post(String path, String body, String contentType) {
+        String token = properties.requiredToken();
+        String baseUrl = properties.normalizedBaseUrl();
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
+            .timeout(properties.getRequestTimeout() == null ? Duration.ofSeconds(10) : properties.getRequestTimeout())
+            .header("token", token)
+            .header("Accept", "application/json")
+            .POST(body == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+        if (contentType != null) builder.header("Content-Type", contentType);
+
+        HttpResponse<String> response;
+        try {
+            response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new OaApprovalException("OA approval request was interrupted", error);
+        } catch (Exception error) {
+            throw new OaApprovalException("OA approval request failed: " + error.getMessage(), error);
+        }
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new OaApprovalException("OA approval HTTP " + response.statusCode()
+                + ": " + abbreviate(response.body()));
+        }
+
+        JsonNode envelope;
+        try {
+            envelope = mapper.readTree(response.body());
+        } catch (Exception error) {
+            throw new OaApprovalException("OA approval returned invalid JSON: " + abbreviate(response.body()), error);
+        }
+        String code = envelope.path("code").asText("");
+        if (!"0".equals(code) || !envelope.path("success").asBoolean(false)) {
+            throw new OaApprovalException("OA approval rejected the request: code=" + code
+                + ", msg=" + abbreviate(envelope.path("msg").asText("")));
+        }
+        return envelope;
+    }
+
+    private static String abbreviate(String value) {
+        String text = text(value);
+        return text.length() <= 500 ? text : text.substring(0, 500) + "...";
+    }
+
+    private static String required(String value, String message) {
+        String normalized = text(value);
+        if (normalized.isEmpty()) throw new IllegalArgumentException(message);
+        return normalized;
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value.trim();
+    }
+
+    public record OaUser(String id, String workcode, String departmentId, String name) {}
+
+    public record OaStatus(String requestId, int oaStatus, long createId, String workflowId,
+                           String messageJson) {}
+
+    public static class OaApprovalException extends RuntimeException {
+        public OaApprovalException(String message) {
+            super(message);
+        }
+
+        public OaApprovalException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}

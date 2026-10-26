@@ -15,10 +15,31 @@ export type ApprovalRecord = {
   date: string
   currentNode: string
   approvalNo?: string
+  approvalProvider?: string
+  externalApprovalId?: string
   bizNo?: string
   templateCode?: string
   approvalStatus?: string
   approvalSyncedAt?: string
+  oaStatus?: number
+  oaUserId?: string
+  oaDepartmentId?: string
+  oaWorkflowId?: string
+  oaRequestName?: string
+  oaSubmittedAt?: string
+  oaCurrentOperators?: string[]
+  oaSyncedAt?: string
+  oaSyncFailedAt?: string
+  oaSyncAttempts?: number
+  approvalSyncError?: string
+  submitStatus?: string
+  executionStatus?: string
+  executionError?: string
+  executionAttempts?: number
+  executionNextRetryAt?: string
+  executionFailedAt?: string
+  approvalExecutedAt?: string
+  manualReviewRequired?: boolean
   approvalDate?: string
   decisionAt?: string
   decisionSubmitted?: ApprovalDecision

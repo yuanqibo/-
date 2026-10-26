@@ -59,6 +59,27 @@ asset-portal:
     callback-processing-delay-ms: ${APPROVAL_CALLBACK_PROCESSING_DELAY_MS:2000}
     reconciliation-delay-ms: ${APPROVAL_RECONCILIATION_DELAY_MS:30000}
     reconciliation-interval-ms: ${APPROVAL_RECONCILIATION_INTERVAL_MS:60000}
+  oa-approval:
+    enabled: ${OA_APPROVAL_ENABLED:false}
+    base-url: ${OA_APPROVAL_BASE_URL:https://gate.danchuangglobal.com/api/approval-dingding}
+    token: ${OA_APPROVAL_TOKEN:}
+    workflow-id: ${OA_APPROVAL_WORKFLOW_ID:602}
+    detail-table: ${OA_APPROVAL_DETAIL_TABLE:formtable_main_38_dt1}
+    workflows:
+      - request-type: 资产领用
+        workflow-id: ${OA_APPROVAL_WORKFLOW_ID:602}
+        detail-table: ${OA_APPROVAL_DETAIL_TABLE:formtable_main_38_dt1}
+      # Add one list item per request type after its OA form is published.
+      # A mapper alone is not enough; the type is routed to OA only when a
+      # workflow and detail table are explicitly configured here.
+      # - request-type: 资产借用
+      #   workflow-id: 7xx
+      #   detail-table: formtable_main_xx_dt1
+    request-timeout: ${OA_APPROVAL_REQUEST_TIMEOUT:10s}
+    reconciliation-delay-ms: ${OA_APPROVAL_RECONCILIATION_DELAY_MS:30000}
+    reconciliation-interval-ms: ${OA_APPROVAL_RECONCILIATION_INTERVAL_MS:60000}
+    batch-size: ${OA_APPROVAL_BATCH_SIZE:50}
+    max-execution-attempts: ${OA_APPROVAL_MAX_EXECUTION_ATTEMPTS:5}
   system-config:
     encryption-key: ${ASSET_PORTAL_SYSTEM_CONFIG_ENCRYPTION_KEY:}
   security:

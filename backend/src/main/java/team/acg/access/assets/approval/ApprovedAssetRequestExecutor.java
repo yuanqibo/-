@@ -49,7 +49,7 @@ public class ApprovedAssetRequestExecutor {
             assetService.requireStatusForApprovedRequest(assetIds, Set.of("空闲"));
         }
         fields.put("operator", operator.name());
-        fields.put("custodian", operator.name());
+        fields.put("custodian", custodian(item, operator));
         fields.put("operatorAccount", operator.account());
         fields.put("operatorSubject", operator.subject());
         fields.put("note", item.path("reason").asText(""));
@@ -144,6 +144,14 @@ public class ApprovedAssetRequestExecutor {
         if (!value.isEmpty()) target.put(targetField, value);
     }
 
+    private String custodian(JsonNode item, Operator operator) {
+        if (!"OA".equals(item.path("approvalProvider").asText("").trim())) return operator.name();
+        String value = item.path("operator").asText("").trim();
+        if (value.isEmpty()) value = item.path("applicant").asText("").trim();
+        if (value.isEmpty()) value = operator.name();
+        return value;
+    }
+
     public record Operator(String name, String account, String subject, String identitySubject) {
         public Operator {
             name = text(name);
@@ -159,6 +167,10 @@ public class ApprovedAssetRequestExecutor {
 
         public static Operator ecp() {
             return new Operator("ECP审批", "ecp-approval", "ecp-approval", "ecp-approval");
+        }
+
+        public static Operator oa() {
+            return new Operator("OA审批", "oa-approval", "oa-approval", "oa-approval");
         }
 
         private static String text(String value) {
