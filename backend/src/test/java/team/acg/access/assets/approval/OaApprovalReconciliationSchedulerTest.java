@@ -27,7 +27,6 @@ import static org.mockito.Mockito.when;
 @TestPropertySource(properties = {
     "spring.datasource.url=jdbc:h2:mem:oa-scheduler-test;MODE=MySQL;DB_CLOSE_DELAY=-1",
     "asset-portal.oa-approval.enabled=true",
-    "asset-portal.oa-approval.token=test-token",
     "asset-portal.oa-approval.reconciliation-delay-ms=3600000",
     "asset-portal.oa-approval.reconciliation-interval-ms=3600000"
 })

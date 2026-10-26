@@ -113,15 +113,15 @@ public class OaApprovalClient {
     }
 
     private JsonNode post(String path, String body, String contentType) {
-        String token = properties.requiredToken();
+        String token = properties.getToken() == null ? "" : properties.getToken().trim();
         String baseUrl = properties.normalizedBaseUrl();
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + path))
             .timeout(properties.getRequestTimeout() == null ? Duration.ofSeconds(10) : properties.getRequestTimeout())
-            .header("token", token)
             .header("Accept", "application/json")
             .POST(body == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+        if (!token.isEmpty()) builder.header("token", token);
         if (contentType != null) builder.header("Content-Type", contentType);
 
         HttpResponse<String> response;

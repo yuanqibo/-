@@ -29,6 +29,7 @@ class OaApprovalClientTest {
     private final AtomicReference<String> body = new AtomicReference<>("");
     private final AtomicReference<String> contentType = new AtomicReference<>("");
     private final AtomicReference<String> token = new AtomicReference<>("");
+    private final AtomicBoolean tokenHeaderPresent = new AtomicBoolean(false);
     private final AtomicReference<String> query = new AtomicReference<>("");
     private final AtomicBoolean failUserLookup = new AtomicBoolean(false);
 
@@ -39,7 +40,6 @@ class OaApprovalClientTest {
         server.start();
         OaApprovalProperties properties = new OaApprovalProperties();
         properties.setEnabled(true);
-        properties.setToken("test-token");
         properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
         properties.setRequestTimeout(Duration.ofSeconds(5));
         client = new OaApprovalClient(properties, mapper);
@@ -60,7 +60,22 @@ class OaApprovalClientTest {
         assertThat(path.get()).isEqualTo("/oaApproval/getOaUserInfo");
         assertThat(body.get()).isEqualTo("AG02101");
         assertThat(contentType.get()).startsWith("text/plain");
-        assertThat(token.get()).isEqualTo("test-token");
+        assertThat(tokenHeaderPresent).isFalse();
+    }
+
+    @Test
+    void sendsTheTokenHeaderOnlyWhenATokenIsConfigured() throws IOException {
+        OaApprovalProperties properties = new OaApprovalProperties();
+        properties.setEnabled(true);
+        properties.setToken(" configured-token ");
+        properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        properties.setRequestTimeout(Duration.ofSeconds(5));
+        OaApprovalClient withToken = new OaApprovalClient(properties, mapper);
+
+        withToken.resolveUser("AG02101");
+
+        assertThat(tokenHeaderPresent).isTrue();
+        assertThat(token.get()).isEqualTo("configured-token");
     }
 
     @Test
@@ -116,6 +131,7 @@ class OaApprovalClientTest {
         body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
         contentType.set(String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")));
         token.set(String.valueOf(exchange.getRequestHeaders().getFirst("token")));
+        tokenHeaderPresent.set(exchange.getRequestHeaders().getFirst("token") != null);
         String currentPath = path.get();
         if ("/oaApproval/getOaUserInfo".equals(currentPath) && failUserLookup.get()) {
             respond(exchange, 200, "{\"code\":9001,\"msg\":\"登入失效\",\"success\":false}");

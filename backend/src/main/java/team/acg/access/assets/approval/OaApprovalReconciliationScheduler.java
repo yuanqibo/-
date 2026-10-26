@@ -27,11 +27,6 @@ public class OaApprovalReconciliationScheduler {
     @Scheduled(initialDelayString = "${asset-portal.oa-approval.reconciliation-delay-ms:30000}",
                fixedDelayString = "${asset-portal.oa-approval.reconciliation-interval-ms:60000}")
     public void reconcilePendingRequests() {
-        String token = properties.getToken();
-        if (token == null || token.isBlank()) {
-            log.debug("OA approval reconciliation skipped: token is not configured");
-            return;
-        }
         List<ApprovalRequestRepository.RequestRecord> records =
             repository.findOaPending(properties.effectiveBatchSize());
         if (records.isEmpty()) return;

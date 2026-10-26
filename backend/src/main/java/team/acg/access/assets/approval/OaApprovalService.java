@@ -38,7 +38,6 @@ public class OaApprovalService {
     void validateConfiguration() {
         if (!properties.isEnabled()) return;
         properties.normalizedBaseUrl();
-        properties.requiredToken();
         properties.validateWorkflows();
         if (properties.getWorkflows().isEmpty()) {
             if (properties.getWorkflowId() <= 0) {

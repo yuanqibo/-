@@ -62,6 +62,8 @@ asset-portal:
   oa-approval:
     enabled: ${OA_APPROVAL_ENABLED:false}
     base-url: ${OA_APPROVAL_BASE_URL:https://gate.danchuangglobal.com/api/approval-dingding}
+    # Optional: the gateway currently whitelists these endpoints. Set it only
+    # if the platform later starts enforcing authentication.
     token: ${OA_APPROVAL_TOKEN:}
     workflow-id: ${OA_APPROVAL_WORKFLOW_ID:602}
     detail-table: ${OA_APPROVAL_DETAIL_TABLE:formtable_main_38_dt1}

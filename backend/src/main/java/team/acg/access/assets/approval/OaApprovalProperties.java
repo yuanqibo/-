@@ -117,12 +117,6 @@ public class OaApprovalProperties {
         return value;
     }
 
-    public String requiredToken() {
-        String value = text(token);
-        if (value.isEmpty()) throw new IllegalStateException("OA_APPROVAL_TOKEN is required when OA approval is enabled");
-        return value;
-    }
-
     public int effectiveBatchSize() {
         return Math.max(1, Math.min(batchSize, 200));
     }
