@@ -146,6 +146,9 @@ class OaApprovalEndToEndTest {
         assertThat(afterPoll.path("oaStatus").asInt()).isZero();
         assertThat(afterPoll.path("approvalStatus").asText()).isEqualTo("PENDING");
         assertThat(afterPoll.path("oaCurrentOperators").get(0).asText()).isEqualTo("王振普");
+        assertThat(afterPoll.path("oaProcessNumber").asText()).isEqualTo("Access-gz-001");
+        assertThat(afterPoll.path("oaRecordId").asLong()).isEqualTo(4295443L);
+        assertThat(afterPoll.path("oaCreatedAt").asText()).startsWith("2026-10-26T");
         assertThat(afterPoll.path("oaSyncedAt").asText()).isNotBlank();
         assertThat(afterPoll.path("currentNode").asText()).isEqualTo("OA审批中");
     }
@@ -240,11 +243,15 @@ class OaApprovalEndToEndTest {
             String query = exchange.getRequestURI().getQuery();
             String requestId = query == null ? "" : query.substring(query.indexOf('=') + 1);
             STATUS_REQUEST_ID.set(requestId);
-            response = "{\"code\":0,\"data\":{\"requestId\":\"" + requestId + "\",\"oaStatus\":"
-                + OA_STATUS.get() + ",\"createId\":1437,\"workFlowId\":\"602\",\"messageJson\":\"{}\"},"
+            response = "{\"code\":0,\"data\":{\"id\":4295443,\"requestId\":\"" + requestId + "\",\"oaStatus\":"
+                + OA_STATUS.get() + ",\"createId\":1437,\"workFlowId\":\"602\",\"createTime\":1792993869,"
+                + "\"updateTime\":1792993869,\"messageJson\":\"{}\"},"
                 + "\"success\":true}";
         } else if (OaApprovalClient.CURRENT_OPERATORS_PATH.equals(path)) {
             response = "{\"code\":0,\"data\":[{\"requestId\":5235999,\"userName\":\"王振普\"}],\"success\":true}";
+        } else if (OaApprovalClient.PROCESS_NUMBERS_PATH.equals(path)) {
+            response = "{\"code\":0,\"data\":[{\"requestId\":5235999,"
+                + "\"requestMark\":\"Access-gz-001\"}],\"success\":true}";
         } else {
             respond(exchange, 404, "{\"code\":404,\"msg\":\"not found\",\"success\":false}");
             return;

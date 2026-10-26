@@ -166,6 +166,21 @@ class OaApprovalStateServiceTest {
     }
 
     @Test
+    void storesTheOaIdentifiersAndTimestampsForDisplay() {
+        createOaRequest("REQ-1", "5235954");
+
+        state.applyStatus("REQ-1", status("5235954", 0), List.of(), "Access-gz-001");
+
+        ObjectNode item = request("REQ-1");
+        assertThat(item.path("oaProcessNumber").asText()).isEqualTo("Access-gz-001");
+        assertThat(item.path("oaRecordId").asLong()).isEqualTo(4295443L);
+        assertThat(item.path("oaCreateId").asLong()).isEqualTo(1437L);
+        assertThat(item.path("oaWorkflowId").asText()).isEqualTo("602");
+        assertThat(item.path("oaCreatedAt").asText()).startsWith("2026-10-26T");
+        assertThat(item.path("oaUpdatedAt").asText()).startsWith("2026-10-26T");
+    }
+
+    @Test
     void isolatesOaRequestsFromTheEcpPendingQuery() {
         createOaRequest("REQ-OA", "5235954");
         ObjectNode ecp = mapper.createObjectNode();
@@ -214,7 +229,8 @@ class OaApprovalStateServiceTest {
     }
 
     private OaApprovalClient.OaStatus status(String requestId, int oaStatus) {
-        return new OaApprovalClient.OaStatus(requestId, oaStatus, 1437, "602", "{}");
+        return new OaApprovalClient.OaStatus(requestId, oaStatus, 1437, "602", "{}",
+            4295443L, 1792993869L, 1792993869L);
     }
 
     private void assertThatThrownByExecution(Runnable action) {

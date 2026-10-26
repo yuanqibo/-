@@ -32,6 +32,7 @@ class OaApprovalClientTest {
     private final AtomicBoolean tokenHeaderPresent = new AtomicBoolean(false);
     private final AtomicReference<String> query = new AtomicReference<>("");
     private final AtomicBoolean failUserLookup = new AtomicBoolean(false);
+    private final AtomicBoolean failProcessNumbers = new AtomicBoolean(false);
 
     @BeforeEach
     void setUp() throws IOException {
@@ -101,6 +102,11 @@ class OaApprovalClientTest {
 
         assertThat(status.requestId()).isEqualTo("5235954");
         assertThat(status.oaStatus()).isEqualTo(1);
+        assertThat(status.createId()).isEqualTo(1437L);
+        assertThat(status.workflowId()).isEqualTo("602");
+        assertThat(status.recordId()).isEqualTo(4295443L);
+        assertThat(status.createTime()).isEqualTo(1792993869L);
+        assertThat(status.updateTime()).isEqualTo(1792993869L);
         assertThat(path.get()).isEqualTo("/getOaMessageApprovalRecordByRequestId");
         assertThat(query.get()).isEqualTo("requestId=5235954");
         assertThat(body.get()).isEmpty();
@@ -125,6 +131,24 @@ class OaApprovalClientTest {
             .hasMessageNotContaining("test-token");
     }
 
+    @Test
+    void readsTheOaProcessNumberFromRequestMark() {
+        Map<String, String> numbers = client.processNumbers(List.of("5235954"));
+
+        assertThat(numbers).containsEntry("5235954", "Access-gz-001");
+        assertThat(path.get()).isEqualTo("/getProcessNumberListByOaIds");
+        assertThat(read(body.get()).path("requestIdList")).hasSize(1);
+    }
+
+    @Test
+    void surfacesAnUnauthorizedProcessNumberLookupAsAFailure() {
+        failProcessNumbers.set(true);
+
+        assertThatThrownBy(() -> client.processNumbers(List.of("5235954")))
+            .isInstanceOf(OaApprovalClient.OaApprovalException.class)
+            .hasMessageContaining("HTTP 401");
+    }
+
     private void handle(HttpExchange exchange) throws IOException {
         path.set(exchange.getRequestURI().getPath());
         query.set(exchange.getRequestURI().getQuery() == null ? "" : exchange.getRequestURI().getQuery());
@@ -141,11 +165,17 @@ class OaApprovalClientTest {
         } else if ("/createProcessWithDetailTable".equals(currentPath)) {
             respond(exchange, 200, "{\"code\":0,\"msg\":\"ok\",\"data\":\"5235999\",\"success\":true}");
         } else if ("/getOaMessageApprovalRecordByRequestId".equals(currentPath)) {
-            respond(exchange, 200, "{\"code\":0,\"data\":{\"requestId\":\"5235954\",\"oaStatus\":1,"
-                + "\"createId\":1437,\"workFlowId\":\"602\",\"messageJson\":\"{}\"},\"success\":true}");
+            respond(exchange, 200, "{\"code\":0,\"data\":{\"id\":4295443,\"requestId\":\"5235954\","
+                + "\"oaStatus\":1,\"createId\":1437,\"workFlowId\":\"602\",\"createTime\":1792993869,"
+                + "\"updateTime\":1792993869,\"messageJson\":\"{}\"},\"success\":true}");
         } else if ("/getProcessOperatorListByOaIds".equals(currentPath)) {
             respond(exchange, 200, "{\"code\":0,\"data\":[{\"requestId\":5235954,"
                 + "\"userName\":\"王振普\"}],\"success\":true}");
+        } else if ("/getProcessNumberListByOaIds".equals(currentPath) && failProcessNumbers.get()) {
+            respond(exchange, 401, "{\"code\":9001,\"msg\":\"token不能为空\",\"success\":false}");
+        } else if ("/getProcessNumberListByOaIds".equals(currentPath)) {
+            respond(exchange, 200, "{\"code\":0,\"data\":[{\"requestId\":5235954,"
+                + "\"requestMark\":\"Access-gz-001\"}],\"success\":true}");
         } else {
             respond(exchange, 404, "{\"code\":404,\"msg\":\"not found\",\"success\":false}");
         }

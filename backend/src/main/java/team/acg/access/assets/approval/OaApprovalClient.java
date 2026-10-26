@@ -23,6 +23,7 @@ public class OaApprovalClient {
     public static final String CREATE_WITH_DETAIL_PATH = "/createProcessWithDetailTable";
     public static final String STATUS_PATH = "/getOaMessageApprovalRecordByRequestId";
     public static final String CURRENT_OPERATORS_PATH = "/getProcessOperatorListByOaIds";
+    public static final String PROCESS_NUMBERS_PATH = "/getProcessNumberListByOaIds";
     private final OaApprovalProperties properties;
     private final ObjectMapper mapper;
     private final HttpClient http;
@@ -72,23 +73,37 @@ public class OaApprovalClient {
             throw new IllegalStateException("OA approval status is outside the documented range: " + oaStatus);
         }
         return new OaStatus(returnedId, oaStatus, data.path("createId").asLong(0),
-            text(data.path("workFlowId").asText("")), text(data.path("messageJson").asText("")));
+            text(data.path("workFlowId").asText("")), text(data.path("messageJson").asText("")),
+            data.path("id").asLong(0), data.path("createTime").asLong(0), data.path("updateTime").asLong(0));
+    }
+
+    /**
+     * Reads the OA process number (requestMark, the OA 流程编号) per requestId.
+     * This endpoint is not on the gateway whitelist yet; callers must treat a
+     * failure as best-effort and keep the requestId as the displayed identifier.
+     */
+    public Map<String, String> processNumbers(Collection<String> requestIds) {
+        List<Long> ids = numericIds(requestIds);
+        if (ids.isEmpty()) return Map.of();
+
+        ObjectNode payload = mapper.createObjectNode();
+        var array = payload.putArray("requestIdList");
+        ids.forEach(array::add);
+        JsonNode response = post(PROCESS_NUMBERS_PATH, payload.toString(), "application/json; charset=UTF-8");
+        JsonNode data = response.path("data");
+        if (!data.isArray()) throw new IllegalStateException("OA approval process number response is not an array");
+
+        Map<String, String> result = new LinkedHashMap<>();
+        data.forEach(item -> {
+            String requestId = text(item.path("requestId").asText(""));
+            String requestMark = text(item.path("requestMark").asText(""));
+            if (!requestId.isEmpty() && !requestMark.isEmpty()) result.put(requestId, requestMark);
+        });
+        return Map.copyOf(result);
     }
 
     public Map<String, List<String>> currentOperators(Collection<String> requestIds) {
-        List<Long> ids = new ArrayList<>();
-        if (requestIds != null) {
-            for (String value : requestIds) {
-                String id = text(value);
-                if (id.isEmpty()) continue;
-                try {
-                    long numeric = Long.parseLong(id);
-                    if (numeric > 0) ids.add(numeric);
-                } catch (NumberFormatException error) {
-                    throw new IllegalArgumentException("OA approval requestId must be numeric: " + id, error);
-                }
-            }
-        }
+        List<Long> ids = numericIds(requestIds);
         if (ids.isEmpty()) return Map.of();
 
         ObjectNode payload = mapper.createObjectNode();
@@ -110,6 +125,23 @@ public class OaApprovalClient {
         Map<String, List<String>> result = new LinkedHashMap<>();
         grouped.forEach((key, value) -> result.put(key, List.copyOf(value)));
         return Map.copyOf(result);
+    }
+
+    private List<Long> numericIds(Collection<String> requestIds) {
+        List<Long> ids = new ArrayList<>();
+        if (requestIds != null) {
+            for (String value : requestIds) {
+                String id = text(value);
+                if (id.isEmpty()) continue;
+                try {
+                    long numeric = Long.parseLong(id);
+                    if (numeric > 0) ids.add(numeric);
+                } catch (NumberFormatException error) {
+                    throw new IllegalArgumentException("OA approval requestId must be numeric: " + id, error);
+                }
+            }
+        }
+        return ids;
     }
 
     private JsonNode post(String path, String body, String contentType) {
@@ -170,7 +202,11 @@ public class OaApprovalClient {
     public record OaUser(String id, String workcode, String departmentId, String name) {}
 
     public record OaStatus(String requestId, int oaStatus, long createId, String workflowId,
-                           String messageJson) {}
+                           String messageJson, long recordId, long createTime, long updateTime) {
+        public OaStatus(String requestId, int oaStatus, long createId, String workflowId, String messageJson) {
+            this(requestId, oaStatus, createId, workflowId, messageJson, 0L, 0L, 0L);
+        }
+    }
 
     public static class OaApprovalException extends RuntimeException {
         public OaApprovalException(String message) {

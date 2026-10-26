@@ -49,6 +49,8 @@ class OaApprovalReconciliationSchedulerTest {
         createOaRequest();
         when(client.currentOperators(List.of("5235954")))
             .thenReturn(Map.of("5235954", List.of("王振普")));
+        when(client.processNumbers(List.of("5235954")))
+            .thenReturn(Map.of("5235954", "Access-gz-001"));
         when(client.getStatus("5235954"))
             .thenReturn(new OaApprovalClient.OaStatus("5235954", 1, 1437, "602", "{}"));
         when(executor.supports("资产领用")).thenReturn(true);
@@ -61,9 +63,27 @@ class OaApprovalReconciliationSchedulerTest {
         assertThat(item.path("executionStatus").asText()).isEqualTo("SUCCEEDED");
         assertThat(item.path("status").asText()).isEqualTo("已同意");
         assertThat(item.path("oaCurrentOperators").get(0).asText()).isEqualTo("王振普");
+        assertThat(item.path("oaProcessNumber").asText()).isEqualTo("Access-gz-001");
         verify(executor, times(1)).execute(any(ObjectNode.class),
             org.mockito.ArgumentMatchers.eq(ApprovedAssetRequestExecutor.Operator.oa()));
         verify(client, times(1)).getStatus("5235954");
+    }
+
+    @Test
+    void keepsSyncingTheStatusWhenTheProcessNumberLookupIsRejected() {
+        createOaRequest();
+        when(client.currentOperators(List.of("5235954"))).thenReturn(Map.of());
+        when(client.processNumbers(List.of("5235954")))
+            .thenThrow(new IllegalStateException("OA approval HTTP 401: token required"));
+        when(client.getStatus("5235954"))
+            .thenReturn(new OaApprovalClient.OaStatus("5235954", 0, 1437, "602", "{}"));
+
+        scheduler.reconcilePendingRequests();
+
+        ObjectNode item = repository.find("REQ-OA").orElseThrow();
+        assertThat(item.path("oaStatus").asInt()).isZero();
+        assertThat(item.path("oaProcessNumber")).isEmpty();
+        assertThat(item.path("approvalSyncError").asText()).isEmpty();
     }
 
     @Test

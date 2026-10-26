@@ -37,9 +37,17 @@ public class OaApprovalReconciliationScheduler {
             .toList();
         Map<String, List<String>> operators = Map.of();
         try {
-            operators = client.currentOperators(requestIds);
+            Map<String, List<String>> resolved = client.currentOperators(requestIds);
+            if (resolved != null) operators = resolved;
         } catch (Exception error) {
             log.warn("OA current operator lookup failed: {}", error.getMessage());
+        }
+        Map<String, String> processNumbers = Map.of();
+        try {
+            Map<String, String> resolved = client.processNumbers(requestIds);
+            if (resolved != null) processNumbers = resolved;
+        } catch (Exception error) {
+            log.warn("OA process number lookup failed: {}", error.getMessage());
         }
 
         for (ApprovalRequestRepository.RequestRecord record : records) {
@@ -49,7 +57,8 @@ public class OaApprovalReconciliationScheduler {
             try {
                 OaApprovalClient.OaStatus status = client.getStatus(requestId);
                 boolean execute = state.applyStatus(localRequestId, status,
-                    operators.getOrDefault(requestId, List.of()));
+                    operators.getOrDefault(requestId, List.of()),
+                    processNumbers.getOrDefault(requestId, ""));
                 if (!execute) continue;
                 try {
                     state.executeApproved(localRequestId);

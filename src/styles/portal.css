@@ -9252,6 +9252,7 @@ button.self-service-category-chip.more:hover {
 .approval-manager-table th[data-column-key="reason"] { width: 180px; }
 .approval-manager-table th[data-column-key="status"] { width: 100px; }
 .approval-manager-table th[data-column-key="currentNode"] { width: 116px; }
+.approval-manager-table th[data-column-key="oaProcessNumber"] { width: 148px; }
 .approval-manager-table th[data-column-key="actions"] { width: 116px; }
 
 .approval-manager-table th[data-column-key="actions"],
@@ -9289,6 +9290,12 @@ button.self-service-category-chip.more:hover {
   color: #0369a1;
   text-decoration: underline;
   outline: none;
+}
+
+.approval-manager-table td.approval-oa-number-cell {
+  overflow-wrap: anywhere;
+  color: #475569;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .approval-row-actions {

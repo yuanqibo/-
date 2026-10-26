@@ -25,6 +25,11 @@ export type ApprovalRecord = {
   oaUserId?: string
   oaDepartmentId?: string
   oaWorkflowId?: string
+  oaProcessNumber?: string
+  oaRecordId?: number
+  oaCreateId?: number
+  oaCreatedAt?: string
+  oaUpdatedAt?: string
   oaRequestName?: string
   oaSubmittedAt?: string
   oaCurrentOperators?: string[]

@@ -102,6 +102,16 @@ const pagedEmployeeRequests = computed(() => {
 const statusType = (status: string): 'success' | 'warning' | 'danger' | 'info' => approvedStatuses.has(status) ? 'success' : pendingStatuses.has(status) ? 'warning' : rejectedStatuses.has(status) ? 'danger' : 'info'
 const isDecisionSyncing = (item: ApprovalRecord): boolean => Boolean(item.decisionSubmitted) && pendingStatuses.has(item.status)
 const isOaApproval = (item: ApprovalRecord): boolean => item.approvalProvider === 'OA'
+const formatOaTime = (value: unknown): string => {
+  const raw = String(value || '').trim()
+  if (!raw) return '-'
+  const date = new Date(raw)
+  return Number.isNaN(date.getTime()) ? raw : date.toLocaleString('zh-CN', { hour12: false })
+}
+const oaProcessNumber = (item: ApprovalRecord): string => {
+  if (!isOaApproval(item)) return '-'
+  return String(item.oaProcessNumber || item.externalApprovalId || item.approvalNo || '').trim() || '-'
+}
 const oaRowStatus = (item: ApprovalRecord): string => {
   if (item.submitStatus === 'FAILED') return '提交失败'
   if (item.manualReviewRequired && item.submitStatus === 'SUBMITTED') return '需人工核对'
@@ -182,12 +192,14 @@ const approvalProcessFields = (item: ApprovalRecord): Array<[string, unknown]> =
   if (isOaApproval(item)) {
     return [
       ['审批平台', 'OA'],
-      ['OA 单号', item.externalApprovalId || item.approvalNo || '-'],
+      ['OA 流程编号', oaProcessNumber(item)],
       ['OA 状态', oaApprovalStatus(item)],
       ['当前节点', item.currentNode || '-'],
       ['当前审批人', (item.oaCurrentOperators || []).join('、') || '-'],
       ['提交状态', oaSubmitStatus(item)],
-      ['最后同步', item.oaSyncedAt || '-'],
+      ['OA 发起时间', formatOaTime(item.oaCreatedAt)],
+      ['OA 更新时间', formatOaTime(item.oaUpdatedAt)],
+      ['最后同步', formatOaTime(item.oaSyncedAt)],
       ['资产执行', oaExecutionStatus(item)],
       ['同步异常', item.approvalSyncError || item.executionError || '-']
     ]
@@ -314,10 +326,10 @@ watch(canReview, () => {
         </div>
         <div v-loading="state.loading" class="table-wrap approval-table-wrap">
           <table v-resizable-columns="'approvals:manager'" class="approval-manager-table">
-            <thead><tr><th data-column-key="requestId">申请单号</th><th data-column-key="type">申请类型</th><th data-column-key="applicant">申请人</th><th data-column-key="company">所属公司</th><th data-column-key="department">所在部门</th><th data-column-key="date">申请时间</th><th data-column-key="reason">说明</th><th data-column-key="status">状态</th><th data-column-key="currentNode">当前节点</th><th data-column-key="actions">操作</th></tr></thead>
+            <thead><tr><th data-column-key="requestId">申请单号</th><th data-column-key="type">申请类型</th><th data-column-key="applicant">申请人</th><th data-column-key="company">所属公司</th><th data-column-key="department">所在部门</th><th data-column-key="date">申请时间</th><th data-column-key="reason">说明</th><th data-column-key="status">状态</th><th data-column-key="currentNode">当前节点</th><th data-column-key="oaProcessNumber">OA 流程编号</th><th data-column-key="actions">操作</th></tr></thead>
             <tbody>
-              <tr v-for="item in filtered" :key="item.id"><td class="approval-request-number-cell"><button class="approval-request-number-link" type="button" :title="item.id" @click="detail = item">{{ item.id }}</button></td><td>{{ displayRequestType(item) }}</td><td>{{ item.applicant }}</td><td :title="approvalCompany(item)">{{ approvalCompany(item) }}</td><td>{{ item.department || '-' }}</td><td>{{ item.date || '-' }}</td><td :title="item.reason || '-'">{{ item.reason || '-' }}</td><td><span class="tag" :class="statusType(item.status) === 'success' ? 'green' : statusType(item.status) === 'danger' ? 'red' : 'amber'">{{ item.status }}</span></td><td>{{ item.currentNode || '-' }}</td><td class="approval-actions-cell"><div class="approval-row-actions"><span v-if="isOaApproval(item) && pendingStatuses.has(item.status)" class="tag">{{ oaRowStatus(item) }}</span><span v-else-if="isDecisionSyncing(item)" class="tag">同步中</span><template v-else-if="pendingStatuses.has(item.status)"><button class="link" type="button" @click="openDecision(item, 'approve')">同意</button><span class="action-separator">|</span><button class="link" type="button" @click="openDecision(item, 'reject')">驳回</button></template><span v-else>-</span></div></td></tr>
-              <tr v-if="!filtered.length" class="empty-row"><td colspan="10">暂无审批单据。</td></tr>
+              <tr v-for="item in filtered" :key="item.id"><td class="approval-request-number-cell"><button class="approval-request-number-link" type="button" :title="item.id" @click="detail = item">{{ item.id }}</button></td><td>{{ displayRequestType(item) }}</td><td>{{ item.applicant }}</td><td :title="approvalCompany(item)">{{ approvalCompany(item) }}</td><td>{{ item.department || '-' }}</td><td>{{ item.date || '-' }}</td><td :title="item.reason || '-'">{{ item.reason || '-' }}</td><td><span class="tag" :class="statusType(item.status) === 'success' ? 'green' : statusType(item.status) === 'danger' ? 'red' : 'amber'">{{ item.status }}</span></td><td>{{ item.currentNode || '-' }}</td><td class="approval-oa-number-cell">{{ oaProcessNumber(item) }}</td><td class="approval-actions-cell"><div class="approval-row-actions"><span v-if="isOaApproval(item) && pendingStatuses.has(item.status)" class="tag">{{ oaRowStatus(item) }}</span><span v-else-if="isDecisionSyncing(item)" class="tag">同步中</span><template v-else-if="pendingStatuses.has(item.status)"><button class="link" type="button" @click="openDecision(item, 'approve')">同意</button><span class="action-separator">|</span><button class="link" type="button" @click="openDecision(item, 'reject')">驳回</button></template><span v-else>-</span></div></td></tr>
+              <tr v-if="!filtered.length" class="empty-row"><td colspan="11">暂无审批单据。</td></tr>
             </tbody>
           </table>
         </div>

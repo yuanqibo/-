@@ -100,6 +100,9 @@ const restoringHistory = ref(false)
 
 const pendingStatuses = new Set(['审批中', '待审批', '待执行'])
 const isOaApproval = (item: ApprovalRecord): boolean => item.approvalProvider === 'OA'
+const oaProcessNumber = (item: ApprovalRecord): string => {
+  return String(item.oaProcessNumber || item.externalApprovalId || item.approvalNo || '').trim() || '-'
+}
 const oaMobileStatus = (item: ApprovalRecord): string => {
   if (item.submitStatus === 'FAILED') return 'OA 提交失败，需人工核对'
   if (item.executionStatus === 'DEAD') return 'OA 已通过，资产执行失败，需人工处理'
@@ -964,7 +967,7 @@ onBeforeUnmount(() => {
       </section>
       <section v-else class="manager-mobile-content">
         <p v-if="!canReview" class="manager-mobile-notice">当前 ECP 账号没有审批权限，仅可查看当前范围内的申请。</p>
-        <div v-if="pendingApprovals.length" class="manager-mobile-approval-list"><article v-for="item in pendingApprovals" :key="item.id"><div class="manager-mobile-approval-main"><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.applicant || '未填写申请人' }} · {{ item.date || '-' }}</small><small>{{ item.id }} · {{ item.asset || '未关联资产' }}</small><small v-if="isOaApproval(item)">{{ oaMobileStatus(item) }} · OA 单号 {{ item.externalApprovalId || item.approvalNo || '-' }}</small><small v-if="isOaApproval(item)">当前审批人：{{ (item.oaCurrentOperators || []).join('、') || '-' }}</small></div><span class="manager-mobile-status is-pending">{{ item.status || '待审批' }}</span><div v-if="canReview && !isOaApproval(item)" class="mobile-approval-actions"><button type="button" class="mobile-approval-actions__reject" @click="openDecision(item, 'reject')"><el-icon><Close /></el-icon>驳回</button><button type="button" class="mobile-approval-actions__approve" @click="openDecision(item, 'approve')"><el-icon><Check /></el-icon>同意</button></div></article></div>
+        <div v-if="pendingApprovals.length" class="manager-mobile-approval-list"><article v-for="item in pendingApprovals" :key="item.id"><div class="manager-mobile-approval-main"><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.applicant || '未填写申请人' }} · {{ item.date || '-' }}</small><small>{{ item.id }} · {{ item.asset || '未关联资产' }}</small><small v-if="isOaApproval(item)">{{ oaMobileStatus(item) }} · OA 流程编号 {{ oaProcessNumber(item) }}</small><small v-if="isOaApproval(item)">当前审批人：{{ (item.oaCurrentOperators || []).join('、') || '-' }}</small></div><span class="manager-mobile-status is-pending">{{ item.status || '待审批' }}</span><div v-if="canReview && !isOaApproval(item)" class="mobile-approval-actions"><button type="button" class="mobile-approval-actions__reject" @click="openDecision(item, 'reject')"><el-icon><Close /></el-icon>驳回</button><button type="button" class="mobile-approval-actions__approve" @click="openDecision(item, 'approve')"><el-icon><Check /></el-icon>同意</button></div></article></div>
         <div v-else class="manager-mobile-empty"><el-icon><Tickets /></el-icon><span>暂无待审批申请</span></div>
       </section>
     </section>

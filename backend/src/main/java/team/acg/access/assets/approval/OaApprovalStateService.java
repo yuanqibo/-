@@ -34,6 +34,12 @@ public class OaApprovalStateService {
      */
     @Transactional
     public boolean applyStatus(String requestId, OaApprovalClient.OaStatus status, List<String> operators) {
+        return applyStatus(requestId, status, operators, "");
+    }
+
+    @Transactional
+    public boolean applyStatus(String requestId, OaApprovalClient.OaStatus status, List<String> operators,
+                               String processNumber) {
         ApprovalRequestRepository.RequestRecord record = lockedRequest(requestId);
         ObjectNode target = record.document().deepCopy();
         requireOa(target);
@@ -52,6 +58,12 @@ public class OaApprovalStateService {
         target.put("oaStatus", status.oaStatus());
         target.put("oaSyncedAt", now.toString());
         if (!status.workflowId().isBlank()) target.put("oaWorkflowId", status.workflowId());
+        if (status.recordId() > 0) target.put("oaRecordId", status.recordId());
+        if (status.createId() > 0) target.put("oaCreateId", status.createId());
+        if (status.createTime() > 0) target.put("oaCreatedAt", Instant.ofEpochSecond(status.createTime()).toString());
+        if (status.updateTime() > 0) target.put("oaUpdatedAt", Instant.ofEpochSecond(status.updateTime()).toString());
+        String processNumberValue = text(processNumber);
+        if (!processNumberValue.isEmpty()) target.put("oaProcessNumber", processNumberValue);
         ArrayNode operatorArray = target.putArray("oaCurrentOperators");
         if (operators != null) operators.forEach(operatorArray::add);
         target.remove("approvalSyncError");
