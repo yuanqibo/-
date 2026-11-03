@@ -2231,6 +2231,27 @@ test.describe('登录后门户质量回归', () => {
     expect(request?.body).toMatchObject({ value: [{ id: 'cat-it', name: 'IT设备', enabled: false }] })
   })
 
+  test('位置与分类的编码开关使用紧凑尺寸且操作文字与盘点一致', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '资产设置表格视觉在桌面项目执行')
+    await openApp(page, '/assets/settings/locations')
+
+    const locationSwitch = page.locator('.location-settings-table tbody .asset-code-switch').first()
+    await expect(locationSwitch).toBeVisible()
+    await expect(locationSwitch).toHaveCSS('width', '42px')
+    await expect(locationSwitch).toHaveCSS('height', '22px')
+    const locationAction = page.locator('.location-settings-table tbody .link').first()
+    await expect(locationAction).toHaveCSS('color', 'rgb(18, 150, 219)')
+    await expect(locationAction).toHaveCSS('font-size', '14px')
+    await expect(locationAction).toHaveCSS('font-weight', '400')
+
+    await page.goto('/assets/settings/categories')
+    const categorySwitch = page.locator('.asset-category-settings-table tbody .asset-code-switch').first()
+    await expect(categorySwitch).toBeVisible()
+    await expect(categorySwitch).toHaveCSS('width', '42px')
+    await expect(categorySwitch).toHaveCSS('height', '22px')
+    await expect(page.locator('.asset-category-settings-table tbody .link').first()).toHaveCSS('font-weight', '400')
+  })
+
   test('管理端盘点详情使用工作台布局与状态筛选', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '盘点详情工作台在桌面项目执行')
     await openApp(page, '/assets/stocktake')
