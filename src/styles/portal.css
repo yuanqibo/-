@@ -10930,7 +10930,7 @@ td .link {
 }
 
 .disposal-row-actions .el-button { height: auto; padding: 0 4px; font-size: 13px; }
-.disposal-row-actions .el-button.is-link { color: #1296db; }
+.disposal-row-actions .el-button.is-link { color: #1296db; font-weight: 400; }
 .disposal-row-actions .el-button + .el-button { margin-left: 4px; }
 
 .disposal-table-footer {
