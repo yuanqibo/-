@@ -10930,6 +10930,7 @@ td .link {
 }
 
 .disposal-row-actions .el-button { height: auto; padding: 0 4px; font-size: 13px; }
+.disposal-row-actions .el-button.is-link { color: #1296db; }
 .disposal-row-actions .el-button + .el-button { margin-left: 4px; }
 
 .disposal-table-footer {
@@ -12452,6 +12453,11 @@ td .link {
 
 .receive-return-action-link + .receive-return-action-link {
   margin-left: 14px;
+}
+
+.receive-return-table .receive-return-action-link {
+  color: #1296db;
+  font-weight: 400;
 }
 
 .receive-return-action-link.danger {
