@@ -41,7 +41,7 @@ const disposalColumns = reactive<DisposalColumn[]>([
   { key: 'fee', label: '处置费用', width: 120, defaultWidth: 120, minWidth: 72 },
   { key: 'createdAt', label: '创建时间', width: 170, defaultWidth: 170, minWidth: 100 },
   { key: 'completedAt', label: '完成时间', width: 170, defaultWidth: 170, minWidth: 100 },
-  { key: 'actions', label: '操作', width: 190, defaultWidth: 190, minWidth: 126 }
+  { key: 'actions', label: '操作', width: 160, defaultWidth: 160, minWidth: 104 }
 ])
 const disposalTableWidth = computed(() => disposalColumns.reduce((total, column) => total + column.width, 0))
 let columnResizeCleanup: (() => void) | null = null
