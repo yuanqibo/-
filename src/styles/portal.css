@@ -10732,6 +10732,8 @@ td .link {
   border: 0;
   padding: 0 12px;
   outline: 0;
+  appearance: none;
+  -webkit-appearance: none;
   color: var(--text);
   font: inherit;
   font-size: 14px;
@@ -11548,8 +11550,8 @@ td .link {
 
 .asset-search-icon::after {
   position: absolute;
-  top: 12px;
-  left: 11px;
+  top: 11px;
+  left: 10px;
   width: 7px;
   height: 1.4px;
   border-radius: 2px;
@@ -18737,6 +18739,8 @@ td .asset-code-text {
   border: 0 !important;
   border-radius: 0;
   box-shadow: none !important;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
 .asset-list-page .asset-list-search .search-submit,
@@ -18747,9 +18751,10 @@ td .asset-code-text {
   flex: 0 0 44px;
   width: 44px;
   min-width: 44px;
-  margin: -1px -1px -1px 0;
-  height: calc(100% + 2px);
+  margin: 0;
+  height: 100%;
   border: 0 !important;
+  border-radius: 0 !important;
   outline: 0 !important;
   box-shadow: none !important;
 }
