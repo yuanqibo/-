@@ -1270,7 +1270,7 @@ button {
   color: #a3aab6;
 }
 
-.location-search span {
+.location-search > span {
   display: grid;
   place-items: center;
   border-left: 1px solid #d6dee9;
@@ -1804,7 +1804,7 @@ button {
   font-size: 14px;
 }
 
-.asset-category-tree-panel .location-search span {
+.asset-category-tree-panel .location-search > span {
   font-size: 18px;
 }
 
