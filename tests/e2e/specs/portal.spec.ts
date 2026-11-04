@@ -2314,6 +2314,87 @@ test.describe('登录后门户质量回归', () => {
     ])
   })
 
+  test('盘点异常操作按钮紧凑且登记弹窗单屏展示', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '盘点详情和登记弹窗在桌面项目执行')
+    await installApiMocks(page)
+    await page.route('**/api/business-data', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        values: {
+          requests: [],
+          stocktakes: [{
+            id: 'STK-EXCEPTION', name: '异常盘点', type: 'NORMAL', progress: '盘点中',
+            manager: '测试管理员', managerSubject: 'E2E001', total: 2, checked: 2, diff: 2,
+            items: [
+              {
+                assetId: 'AST-0001', assetCode: '010100829', name: 'ThinkPad T14', owner: '袁其博', ownerSubject: 'sub-1',
+                result: 'SUSPECT', note: '屏幕边框有磕碰', countedAt: '2026-11-04T09:11:00Z', exceptionResolved: false,
+                assetSnapshot: {
+                  location: '杭州公司', condition: '外观轻微磕碰', name: 'ThinkPad T14', category: '笔记本电脑',
+                  company: '默认公司', department: 'IT与信息安全部', ownerCompany: '默认公司', custodian: '周洲',
+                  brand: '联想', model: 'ThinkPad T14 I7 16G 512G', sn: 'SN-T14-001', assetTag: ''
+                }
+              },
+              {
+                assetId: 'AST-0002', assetCode: '020300004', name: 'AOC 27寸', owner: '袁其博', ownerSubject: 'sub-1',
+                result: 'SUSPECT', note: '底座松动', countedAt: '2026-11-04T09:12:00Z', exceptionResolved: true,
+                assetSnapshot: { location: '杭州公司', name: 'AOC 27寸', category: '显示器', brand: 'AOC', model: '27B2H' }
+              }
+            ]
+          }],
+          consumables: [], repairs: [], contracts: []
+        },
+        versions: {}
+      })
+    }))
+    await page.goto('/assets/stocktake')
+    await expect(page.locator('.standard-portal-shell')).toBeVisible()
+    await page.getByRole('button', { name: '异常盘点', exact: true }).click()
+    const detailDrawer = page.locator('.stocktake-detail-drawer:visible')
+    await detailDrawer.getByRole('button', { name: '异常情况', exact: true }).click()
+    const exceptionRow = detailDrawer.locator('.stocktake-items tbody tr').first()
+    const actionButtons = exceptionRow.locator('td[data-label="操作"] .btn')
+    await expect(actionButtons).toHaveCount(2)
+    const buttonMetrics = await actionButtons.evaluateAll((buttons) => buttons.map((button) => {
+      const rect = button.getBoundingClientRect()
+      return { left: rect.left, right: rect.right, height: Math.round(rect.height), fontSize: getComputedStyle(button).fontSize }
+    }))
+    expect(buttonMetrics.map((item) => item.height)).toEqual([24, 24])
+    expect(buttonMetrics.map((item) => item.fontSize)).toEqual(['11px', '11px'])
+    expect(Math.round(buttonMetrics[1].left - buttonMetrics[0].right)).toBeGreaterThanOrEqual(8)
+
+    await actionButtons.filter({ hasText: '查看资产' }).click()
+    const countDialog = page.getByRole('dialog', { name: '登记盘点结果' })
+    await expect(countDialog).toBeVisible()
+    const countDialogPanel = countDialog.locator('.el-dialog.stocktake-count-dialog')
+    const layout = await countDialogPanel.evaluate((element) => {
+      const body = element.querySelector<HTMLElement>('.el-dialog__body')
+      const rect = element.getBoundingClientRect()
+      const grid = element.querySelector<HTMLElement>('.stocktake-count-grid')
+      return {
+        top: Math.round(rect.top),
+        bottom: Math.round(rect.bottom),
+        viewport: window.innerHeight,
+        width: Math.round(rect.width),
+        bodyScrollHeight: body?.scrollHeight || 0,
+        bodyClientHeight: body?.clientHeight || 0,
+        gridColumns: grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 0,
+        className: element.className,
+        maxHeight: getComputedStyle(element).maxHeight,
+        height: getComputedStyle(element).height,
+        marginTop: getComputedStyle(element).marginTop,
+        bodyOverflowY: body ? getComputedStyle(body).overflowY : '',
+        bodyMaxHeight: body ? getComputedStyle(body).maxHeight : ''
+      }
+    })
+    expect(layout.top).toBeGreaterThanOrEqual(0)
+    expect(layout.bottom).toBeLessThanOrEqual(layout.viewport)
+    expect(layout.width).toBeLessThanOrEqual(920)
+    expect(layout.bodyScrollHeight).toBeLessThanOrEqual(layout.bodyClientHeight + 1)
+    expect(layout.gridColumns).toBe(3)
+  })
+
   test('盘点列表、列表操作与新建表单保留新版结构和范围设置', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '密集设置表单在桌面项目执行')
     const state = await openApp(page, '/assets/stocktake')

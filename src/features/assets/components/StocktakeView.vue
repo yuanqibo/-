@@ -1694,7 +1694,7 @@ onMounted(() => void load())
       <template #footer><el-button @click="createOpen = false">取消</el-button><el-button v-if="createStep === 2" @click="createStep = 1">上一步</el-button><el-button v-if="createStep === 1" type="primary" @click="nextCreateStep">下一步</el-button><el-button v-else type="primary" :loading="submitting" @click="submitCreate">创建盘点单</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="countOpen" :class="{ 'stocktake-mobile-layer': props.mobile, 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm }" :modal-class="isEmployeeCount() && !isGainForm ? 'stocktake-employee-count-overlay' : undefined" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="props.mobile ? '100%' : isEmployeeCount() && !isGainForm ? 'min(980px, calc(100vw - 32px))' : 'min(620px, 94vw)'" append-to-body>
+    <el-dialog v-model="countOpen" :class="{ 'stocktake-mobile-layer': props.mobile, 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm, 'stocktake-count-dialog': !props.mobile && (!isEmployeeCount() || isGainForm) }" :modal-class="isEmployeeCount() && !isGainForm ? 'stocktake-employee-count-overlay' : undefined" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="props.mobile ? '100%' : isEmployeeCount() && !isGainForm ? 'min(980px, calc(100vw - 32px))' : 'min(920px, calc(100vw - 24px))'" append-to-body>
       <template v-if="isEmployeeCount() && !isGainForm">
         <div class="stocktake-employee-count-form">
           <div class="stocktake-employee-ownership" role="radiogroup" aria-label="资产确认"><span>资产确认：</span><el-radio-group v-model="employeeOwnership"><el-radio value="MINE">在我名下</el-radio><el-radio value="NOT_MINE">不在我名下</el-radio></el-radio-group></div>
@@ -1724,15 +1724,22 @@ onMounted(() => void load())
           </section>
         </div>
       </template>
-      <el-form v-else label-position="top">
-        <el-form-item label="盘点结果"><el-radio-group v-model="countForm.result"><template v-if="!isGainForm"><el-radio-button label="FOUND">正常</el-radio-button><el-radio-button label="SUSPECT">存疑</el-radio-button><el-radio-button label="LOSS">盘亏</el-radio-button></template><el-radio-button v-else label="GAIN">盘盈</el-radio-button></el-radio-group></el-form-item>
-        <el-form-item v-if="isGainForm" label="盘盈资产名称" required><el-input v-model="countForm.fields.name" /></el-form-item>
-        <el-form-item v-if="isGainForm" label="盘盈资产分类" required><el-input v-model="countForm.fields.category" /></el-form-item>
-        <el-form-item v-if="isGainForm" label="盘盈资产位置" required><el-input v-model="countForm.fields.location" /></el-form-item>
-        <template v-if="!isGainForm && !isEmployeeCount()"><el-form-item label="盘点后位置"><el-input v-model="countForm.fields.location" /></el-form-item><el-form-item label="资产状态说明"><el-input v-model="countForm.fields.condition" /></el-form-item></template>
+      <el-form v-else label-position="top" class="stocktake-count-form">
+        <div class="stocktake-count-basics">
+          <el-form-item label="盘点结果"><el-radio-group v-model="countForm.result"><template v-if="!isGainForm"><el-radio-button label="FOUND">正常</el-radio-button><el-radio-button label="SUSPECT">存疑</el-radio-button><el-radio-button label="LOSS">盘亏</el-radio-button></template><el-radio-button v-else label="GAIN">盘盈</el-radio-button></el-radio-group></el-form-item>
+          <template v-if="isGainForm">
+            <el-form-item label="盘盈资产名称" required><el-input v-model="countForm.fields.name" /></el-form-item>
+            <el-form-item label="盘盈资产分类" required><el-input v-model="countForm.fields.category" /></el-form-item>
+            <el-form-item label="盘盈资产位置" required><el-input v-model="countForm.fields.location" /></el-form-item>
+          </template>
+          <template v-if="!isGainForm && !isEmployeeCount()">
+            <el-form-item label="盘点后位置"><el-input v-model="countForm.fields.location" /></el-form-item>
+            <el-form-item label="资产状态说明"><el-input v-model="countForm.fields.condition" /></el-form-item>
+          </template>
+        </div>
         <template v-if="!isGainForm && !isEmployeeCount()">
           <el-divider content-position="left">资产信息更正</el-divider>
-          <div class="form-grid">
+          <div class="form-grid stocktake-count-grid">
             <el-form-item label="资产名称"><el-input v-model="countForm.fields.name" /></el-form-item>
             <el-form-item label="资产分类"><el-input v-model="countForm.fields.category" /></el-form-item>
             <el-form-item label="使用公司"><el-input v-model="countForm.fields.company" /></el-form-item>
@@ -1745,9 +1752,11 @@ onMounted(() => void load())
             <el-form-item label="资产标签"><el-input v-model="countForm.fields.assetTag" /></el-form-item>
           </div>
         </template>
-        <el-form-item v-if="!isGainForm && historicalImage(countTarget)" label="历史图片"><img class="stocktake-historical-image" :src="historicalImage(countTarget)" alt="资产历史图片"></el-form-item>
-        <el-form-item v-if="!isGainForm" label="盘点照片" :required="requiresPhoto()"><input type="file" accept="image/png,image/jpeg" capture="environment" @change="readPhoto"></el-form-item>
-        <el-form-item label="说明" :required="countForm.result === 'SUSPECT' || countForm.result === 'LOSS' || employeeFieldRequired('note')"><el-input v-model="countForm.note" type="textarea" :rows="3" :disabled="isEmployeeCount() && !employeeFieldEditable('note') && countForm.result !== 'SUSPECT' && countForm.result !== 'LOSS'" /></el-form-item>
+        <div v-if="!isGainForm" class="stocktake-count-media" :class="{ 'is-single': !historicalImage(countTarget) }">
+          <el-form-item v-if="historicalImage(countTarget)" label="历史图片"><img class="stocktake-historical-image" :src="historicalImage(countTarget)" alt="资产历史图片"></el-form-item>
+          <el-form-item label="盘点照片" :required="requiresPhoto()"><input type="file" accept="image/png,image/jpeg" capture="environment" @change="readPhoto"></el-form-item>
+        </div>
+        <el-form-item label="说明" :required="countForm.result === 'SUSPECT' || countForm.result === 'LOSS' || employeeFieldRequired('note')"><el-input v-model="countForm.note" type="textarea" :rows="2" :disabled="isEmployeeCount() && !employeeFieldEditable('note') && countForm.result !== 'SUSPECT' && countForm.result !== 'LOSS'" /></el-form-item>
       </el-form>
       <template #footer><el-button @click="countOpen = false">取消</el-button><template v-if="isEmployeeCount() && !isGainForm"><el-button type="danger" plain :loading="submitting" @click="submitEmployeeCount('SUSPECT')">异常上报</el-button><el-button type="primary" :loading="submitting" @click="submitEmployeeCount(employeeOwnership === 'MINE' ? 'FOUND' : 'LOSS')">确定</el-button></template><el-button v-else type="primary" :loading="submitting" @click="submitCount">保存结果</el-button></template>
     </el-dialog>
