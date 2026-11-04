@@ -2330,7 +2330,7 @@ test.describe('登录后门户质量回归', () => {
             items: [
               {
                 assetId: 'AST-0001', assetCode: '010100829', name: 'ThinkPad T14', owner: '袁其博', ownerSubject: 'sub-1',
-                result: 'SUSPECT', note: '屏幕边框有磕碰', countedAt: '2026-11-04T09:11:00Z', exceptionResolved: false,
+                result: 'SUSPECT', note: '屏幕边框有磕碰', countedAt: '2026-11-04T09:11:00Z', exceptionResolved: false, exceptionNote: '1',
                 assetSnapshot: {
                   location: '杭州公司', condition: '外观轻微磕碰', name: 'ThinkPad T14', category: '笔记本电脑',
                   company: '默认公司', department: 'IT与信息安全部', ownerCompany: '默认公司', custodian: '周洲',
@@ -2360,7 +2360,9 @@ test.describe('登录后门户质量回归', () => {
     const exceptionRowHeight = await exceptionRow.evaluate((element) => Math.round(element.getBoundingClientRect().height))
     const exceptionHeaderHeight = await detailDrawer.locator('.stocktake-items thead th').first().evaluate((element) => Math.round(element.getBoundingClientRect().height))
     expect(exceptionHeaderHeight).toBeLessThanOrEqual(40)
-    expect(exceptionRowHeight).toBeLessThanOrEqual(50)
+    expect(exceptionRowHeight).toBeLessThanOrEqual(38)
+    const inlineSubtitles = await exceptionRow.evaluate((row) => [...row.querySelectorAll('.panel-subtitle')].map((element) => ({ text: element.textContent.trim(), display: getComputedStyle(element).display })))
+    expect(inlineSubtitles).toEqual([{ text: '010100829', display: 'inline' }, { text: '1', display: 'inline' }])
     const buttonMetrics = await actionButtons.evaluateAll((buttons) => buttons.map((button) => {
       const rect = button.getBoundingClientRect()
       return { left: rect.left, right: rect.right, height: Math.round(rect.height), fontSize: getComputedStyle(button).fontSize }

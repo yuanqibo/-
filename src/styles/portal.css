@@ -9937,6 +9937,16 @@ button.self-service-category-chip.more:hover {
 .stocktake-detail-drawer .stocktake-items td strong { line-height: 18px; }
 .stocktake-detail-drawer .stocktake-items td .panel-subtitle { margin-top: 0; font-size: 11px; line-height: 14px; }
 
+.stocktake-detail-drawer .stocktake-exception-table td { vertical-align: middle; }
+
+.stocktake-detail-drawer .stocktake-exception-table td[data-label="资产"],
+.stocktake-detail-drawer .stocktake-exception-table td[data-label="处理状态"] { white-space: nowrap; }
+
+.stocktake-detail-drawer .stocktake-exception-table td .panel-subtitle {
+  display: inline;
+  margin: 0 0 0 6px;
+}
+
 .stocktake-items {
   max-height: calc(100vh - 280px);
   overflow: auto;
