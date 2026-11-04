@@ -19642,6 +19642,27 @@ body:has(.mobile-self-service-page) {
   overflow: auto;
 }
 
+/* Selected values should read as entered data rather than placeholders.
+   Element Plus renders single selections inside the placeholder element and
+   multiple selections as tags, both with a muted default color. */
+.stocktake-create-dialog .business-form .el-select__placeholder:not(.is-transparent) {
+  color: #1f2937;
+  -webkit-text-fill-color: #1f2937;
+}
+
+.stocktake-create-dialog .business-form .el-select .el-tag {
+  color: #1f2937;
+  -webkit-text-fill-color: #1f2937;
+}
+
+/* Element Plus links a form label to its control with a `for` attribute, so a
+   click on the label would focus and expand the adjacent select. Restrict the
+   user scope dropdown to the control itself. */
+.stocktake-user-scope .el-form-item__label {
+  pointer-events: none;
+  cursor: default;
+}
+
 .stocktake-type-radio {
   min-height: 34px;
   display: flex;

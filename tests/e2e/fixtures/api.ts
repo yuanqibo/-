@@ -27,7 +27,7 @@ export type ApiMockState = {
   approvals: Array<Record<string, unknown>>
 }
 
-const assets = Array.from({ length: 45 }, (_, index) => ({
+export const assets = Array.from({ length: 45 }, (_, index) => ({
   id: `AST-${String(index + 1).padStart(4, '0')}`,
   name: index === 0 ? '测试笔记本' : `测试显示器 ${index + 1}`,
   status: index % 5 === 0 ? '领用' : index % 7 === 0 ? '借用中' : '闲置',

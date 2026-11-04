@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { installApiMocks, type ApiMockOptions, type ApiMockState } from '../fixtures/api'
+import { assets, installApiMocks, type ApiMockOptions, type ApiMockState } from '../fixtures/api'
 
 const openApp = async (page: Page, path: string, options?: ApiMockOptions): Promise<ApiMockState> => {
   const state = await installApiMocks(page, options)
@@ -2422,6 +2422,17 @@ test.describe('登录后门户质量回归', () => {
     const purchaseDateScope = stocktakeDialog.locator('.stocktake-purchase-date-range')
     await expect(purchaseDateScope.locator('input[placeholder="开始日期"]')).toHaveCount(1)
     await expect(purchaseDateScope.locator('input[placeholder="结束日期"]')).toHaveCount(1)
+    const userScope = stocktakeDialog.locator('.stocktake-user-scope')
+    await expect(userScope.locator('.el-form-item__label')).toHaveCSS('pointer-events', 'none')
+    await userScope.locator('.el-select__wrapper').click()
+    const userOption = page.locator('.el-select-dropdown:visible').getByRole('option', { name: '张三', exact: true })
+    await expect(userOption).toBeVisible()
+    await userOption.click()
+    await expect(userScope.locator('.el-tag').first()).toHaveCSS('color', 'rgb(31, 41, 55)')
+    const userLabelBox = await userScope.locator('.el-form-item__label').boundingBox()
+    expect(userLabelBox).not.toBeNull()
+    await page.mouse.click(userLabelBox!.x + userLabelBox!.width / 2, userLabelBox!.y + userLabelBox!.height / 2)
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     const administratorScope = stocktakeDialog.locator('.stocktake-administrator-scope')
     await administratorScope.locator('.el-select__wrapper').click()
     await expect(page.getByRole('option', { name: /^测试管理员/ })).toBeVisible()
@@ -2432,6 +2443,7 @@ test.describe('登录后门户质量回归', () => {
     await stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点名称' }).locator('input').fill('迁移回归盘点')
     const managerSelect = stocktakeDialog.locator('.el-form-item').filter({ hasText: '盘点管理员' })
     await expect(managerSelect).toContainText('测试管理员')
+    await expect(managerSelect.locator('.el-select__placeholder:not(.is-transparent)')).toHaveCSS('color', 'rgb(31, 41, 55)')
     await managerSelect.locator('.el-select__wrapper').click()
     const alternateManager = page.locator(`#${await managerSelect.getByRole('combobox').getAttribute('aria-controls')}`).getByRole('option').filter({ hasText: '资产管理员乙' })
     await expect(alternateManager).toBeVisible()
@@ -2453,6 +2465,40 @@ test.describe('登录后门户质量回归', () => {
       }
     })
 
+  })
+
+  test('盘点使用人多选折叠且仅点击选择框展开', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '使用人下拉在桌面项目执行')
+    const owners = ['张三', '李四', '王五']
+    await openApp(page, '/assets/stocktake', {
+      assets: assets.slice(0, 3).map((asset, index) => ({
+        ...asset,
+        owner: owners[index],
+        ownerSubject: `sub-${index + 1}`
+      }))
+    })
+    await page.getByRole('button', { name: '新建盘点', exact: true }).click()
+    const stocktakeDialog = page.getByRole('dialog', { name: '新增盘点单' })
+    const userScope = stocktakeDialog.locator('.stocktake-user-scope')
+    const userWrapper = userScope.locator('.el-select__wrapper')
+    await userWrapper.click()
+    const userDropdown = page.locator('.el-select-dropdown:visible').last()
+    for (const owner of owners) {
+      await userDropdown.getByRole('option', { name: owner, exact: true }).click()
+    }
+    await expect(userScope.locator('.el-tag')).toHaveCount(3)
+    await expect(userScope.locator('.el-tag').filter({ hasText: '+ 1' })).toBeVisible()
+    await expect(userScope.locator('.el-tag').first()).toHaveCSS('color', 'rgb(31, 41, 55)')
+    const collapsedHeight = await userWrapper.evaluate((element) => element.getBoundingClientRect().height)
+    expect(collapsedHeight).toBeLessThanOrEqual(36)
+    await userScope.getByRole('combobox').press('Escape')
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
+    const labelBox = await userScope.locator('.el-form-item__label').boundingBox()
+    expect(labelBox).not.toBeNull()
+    await page.mouse.click(labelBox!.x + labelBox!.width / 2, labelBox!.y + labelBox!.height / 2)
+    await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
+    await userWrapper.click()
+    await expect(userDropdown.getByRole('option', { name: '张三', exact: true })).toBeVisible()
   })
 
   test('资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {
