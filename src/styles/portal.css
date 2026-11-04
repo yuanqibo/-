@@ -19684,12 +19684,6 @@ body:has(.mobile-self-service-page) {
 .stocktake-user-search:hover { box-shadow: 0 0 0 1px #c0c4cc inset; }
 .stocktake-user-search.is-focused { box-shadow: 0 0 0 1px #409eff inset; }
 
-.stocktake-user-search-icon {
-  flex: 0 0 auto;
-  color: #98a2b3;
-  font-size: 15px;
-}
-
 .stocktake-user-chip {
   box-sizing: border-box;
   max-width: 90px;

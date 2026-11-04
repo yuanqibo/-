@@ -2494,6 +2494,7 @@ test.describe('登录后门户质量回归', () => {
     const stocktakeDialog = page.getByRole('dialog', { name: '新增盘点单' })
     const userScope = stocktakeDialog.locator('.stocktake-user-scope')
     const userWrapper = userScope.locator('.stocktake-user-search')
+    await expect(userWrapper.locator('svg')).toHaveCount(0)
     await userWrapper.click()
     await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     const userSearch = userScope.getByRole('textbox', { name: '搜索使用人' })
