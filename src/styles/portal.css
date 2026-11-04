@@ -10200,10 +10200,10 @@ button.self-service-category-chip.more:hover {
   border-top: 1px solid #e7ebf0;
 }
 
-.stocktake-count-form .el-form-item { margin-bottom: 10px; }
-.stocktake-count-form .el-form-item__label { padding-bottom: 2px; font-size: 13px; line-height: 20px; }
-.stocktake-count-form .el-input__wrapper { min-height: 30px; }
-.stocktake-count-form .el-textarea__inner { min-height: 54px; }
+.stocktake-count-form .el-form-item { margin-bottom: 6px; }
+.stocktake-count-form .el-form-item__label { padding-bottom: 0; font-size: 13px; line-height: 18px; }
+.stocktake-count-form .el-input__wrapper { min-height: 28px; }
+.stocktake-count-form .el-textarea__inner { min-height: 44px; height: 44px; }
 
 .stocktake-count-basics {
   display: grid;
@@ -10216,7 +10216,7 @@ button.self-service-category-chip.more:hover {
   gap: 8px 16px;
 }
 
-.stocktake-count-form .el-divider { margin: 2px 0 10px; }
+.stocktake-count-form .el-divider { margin: 0 0 8px; }
 .stocktake-count-form .el-divider__text { color: #344054; font-size: 13px; font-weight: 600; }
 
 .stocktake-count-media {

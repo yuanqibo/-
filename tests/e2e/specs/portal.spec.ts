@@ -2317,6 +2317,7 @@ test.describe('登录后门户质量回归', () => {
   test('盘点异常操作按钮紧凑且登记弹窗单屏展示', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '盘点详情和登记弹窗在桌面项目执行')
     await installApiMocks(page)
+    await page.setViewportSize({ width: 1440, height: 706 })
     await page.route('**/api/business-data', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
