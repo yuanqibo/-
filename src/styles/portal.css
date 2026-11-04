@@ -19656,12 +19656,98 @@ body:has(.mobile-self-service-page) {
 }
 
 /* Element Plus links a form label to its control with a `for` attribute, so a
-   click on the label would focus and expand the adjacent select. Restrict the
-   user scope dropdown to the control itself. */
-.stocktake-user-scope .el-form-item__label {
+   click on the label would focus and expand the adjacent select. Stocktake
+   form labels behave as plain text; only the controls themselves react. */
+.stocktake-create-dialog .business-form .el-form-item__label {
   pointer-events: none;
   cursor: default;
 }
+
+/* The user scope stays inside a single field: type a name and press Enter to
+   add it. There is no dropdown list, and selected names collapse after two. */
+.stocktake-user-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px #dcdfe6 inset;
+  cursor: text;
+  overflow: hidden;
+  transition: box-shadow 0.2s ease;
+}
+
+.stocktake-user-search:hover { box-shadow: 0 0 0 1px #c0c4cc inset; }
+.stocktake-user-search.is-focused { box-shadow: 0 0 0 1px #409eff inset; }
+
+.stocktake-user-search-icon {
+  flex: 0 0 auto;
+  color: #98a2b3;
+  font-size: 15px;
+}
+
+.stocktake-user-chip {
+  box-sizing: border-box;
+  max-width: 90px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 1 auto;
+  border: 1px solid #e9e9eb;
+  border-radius: 4px;
+  background: #f4f4f5;
+  color: #1f2937;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.stocktake-user-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stocktake-user-chip-close {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #909399;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.stocktake-user-chip-close:hover { color: #1f2937; }
+.stocktake-user-chip-more { color: #475467; }
+
+.stocktake-user-search-input {
+  flex: 1 1 48px;
+  min-width: 48px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #1f2937;
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.stocktake-user-search-input::placeholder { color: #a8abb2; }
 
 .stocktake-type-radio {
   min-height: 34px;
