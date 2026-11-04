@@ -199,6 +199,25 @@ class StocktakeServiceTest {
     }
 
     @Test
+    void managerCanSubmitOwnEmployeeStocktake() throws Exception {
+        String asset = jdbc.queryForObject("SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1");
+        ObjectNode assigned = (ObjectNode) mapper.readTree(asset);
+        assigned.put("owner", manager.name());
+        assigned.put("ownerSubject", manager.subject());
+        jdbc.update("UPDATE asset_record SET document = ? WHERE asset_id = ?", assigned.toString(), "STK-ENFORCED-1");
+        ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
+            "管理员员工盘点", "EMPLOYEE", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, mapper.createObjectNode(), mapper.createObjectNode()), manager);
+        String taskId = task.path("id").asText();
+
+        stocktakes.count(taskId, "STK-ENFORCED-1", new StocktakeService.CountCommand(
+            "FOUND", "", "", "", mapper.createObjectNode()), manager);
+
+        var submitted = stocktakes.submitEmployee(taskId, manager);
+        assertThat(submitted.item().path("employeeSubmissions").path(manager.directorySubject()).path("submittedAt").asText()).isNotBlank();
+    }
+
+    @Test
     void employeeCanSeeLegacyAssignedNormalStocktakeAfterItIsArchived() {
         ObjectNode task = mapper.createObjectNode();
         task.put("id", "STK-LEGACY-ARCHIVED");

@@ -367,15 +367,12 @@ public class StocktakeService {
         });
     }
 
-    /** Records the employee's final acknowledgement after all of their visible assets have been counted. */
+    /** Records the assignee's final acknowledgement after all of their visible assets have been counted. */
     @Transactional
     public Mutation submitEmployee(String id, RequestIdentityService.Identity actor) {
         return mutate(id, task -> {
             ensureOpen(task);
             if (!"EMPLOYEE".equals(task.path("type").asText())) throw new IllegalArgumentException("Only employee stocktakes can be submitted by an employee");
-            if (actor != null && (isAssigned(task, "managerSubject", actor) || actor.hasPermission("asset:stocktake:update"))) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "The assigned manager does not submit an employee stocktake");
-            }
             List<ObjectNode> employeeRows = rowsForEmployeeSubmission(task, actor);
             if (employeeRows.isEmpty()) throw new IllegalArgumentException("No stocktake assets are assigned to this employee");
             if (employeeRows.stream().anyMatch(row -> "PENDING".equals(row.path("result").asText()))) {

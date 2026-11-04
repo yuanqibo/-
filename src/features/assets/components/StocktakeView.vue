@@ -238,10 +238,6 @@ function employeeNameMatches(value: unknown): boolean {
   const name = String(value || '').trim()
   return Boolean(name) && name !== '未分配' && name === String(user.value?.name || '').trim()
 }
-function currentUserManagesStocktake(task: BusinessRecord): boolean {
-  const managerSubject = String(task.managerSubject || '').trim()
-  return managerSubject ? employeeSubjectMatches(managerSubject) : employeeNameMatches(task.manager)
-}
 function employeeTaskItems(task: BusinessRecord): StocktakeItem[] {
   const items = task.items || []
   if (!isEmployeeTerminal.value || !can('asset:stocktake:update')) return items
@@ -273,7 +269,6 @@ function employeeTaskPendingItems(task: BusinessRecord): StocktakeItem[] {
 }
 function employeeTaskCanSubmit(task: BusinessRecord): boolean {
   return task.type === 'EMPLOYEE'
-    && !currentUserManagesStocktake(task)
     && employeeTaskIsOpen(task)
     && employeeTaskItems(task).length > 0
     && !employeeTaskPendingItems(task).length

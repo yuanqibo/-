@@ -694,6 +694,36 @@ test.describe('登录后门户质量回归', () => {
     await expect(employeePage.getByRole('button', { name: '提交盘点结果', exact: true })).toHaveCount(0)
   })
 
+  test('员工盘点管理员完成本人资产后可以提交', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '员工端盘点卡片在桌面项目执行')
+    await page.addInitScript(() => localStorage.setItem('assetPortalTerminalMode', 'employee'))
+    await installApiMocks(page)
+    await page.route('**/api/business-data', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        values: {
+          requests: [],
+          stocktakes: [{
+            id: 'STK-EMPLOYEE-MANAGER', name: '管理员员工盘点', type: 'EMPLOYEE', progress: '盘点中',
+            manager: '测试管理员', managerSubject: 'E2E001', createdAt: '2026-11-04T07:44:00Z', items: [{
+              assetId: 'AST-EMPLOYEE-MANAGER', assetCode: 'AST-EMPLOYEE-MANAGER', name: '管理员本人笔记本',
+              owner: '测试管理员', ownerSubject: '', category: 'IT设备', location: '杭州仓库', result: 'FOUND'
+            }]
+          }],
+          consumables: [], repairs: [], contracts: []
+        },
+        versions: {}
+      })
+    }))
+
+    await page.goto('/assets/stocktake')
+
+    const employeePage = page.locator('.stocktake-employee-page')
+    await expect(employeePage).toContainText('管理员员工盘点')
+    await expect(employeePage.getByRole('button', { name: '提交盘点结果', exact: true })).toBeVisible()
+  })
+
   test('管理端铃铛展示待审批消息并可定位到对应审批单', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '管理端侧栏提醒在桌面项目执行')
     const state = await openApp(page, '/')
