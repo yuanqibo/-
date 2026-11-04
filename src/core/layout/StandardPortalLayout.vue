@@ -77,7 +77,7 @@ const resolvedSection = computed<Exclude<LayoutSection, 'auto'>>(() => {
 })
 
 const primaryMenuIds = ['home', 'assets', 'requests', 'settings']
-const employeePrimaryMenuIds = ['home', 'requests', 'signatures']
+const employeePrimaryMenuIds = ['home', 'requests', 'signatures', 'stocktake']
 const employeePortalPaths = new Set(['/', '/signatures', '/requests', '/assets/stocktake'])
 const primaryMenus = computed(() => (isEmployeeTerminal.value ? employeePrimaryMenuIds : primaryMenuIds)
   .map((id) => menuItems.value.find((item) => item.id === id))

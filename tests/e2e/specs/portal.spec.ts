@@ -741,10 +741,15 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.getByRole('button', { name: '资产', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '系统', exact: true })).toHaveCount(0)
     await expect(page.locator('.sidebar-notification-tool')).toHaveCount(0)
-    await expect(page.locator('.nav-item')).toHaveCount(3)
+    await expect(page.locator('.nav-item')).toHaveCount(4)
+    await expect(page.getByRole('button', { name: '盘点', exact: true })).toBeVisible()
     await expect(page.getByText('我的设备概览', { exact: true })).toBeVisible()
     await expect(page.getByText('资产总数', { exact: true })).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => localStorage.getItem('assetPortalTerminalMode'))).toBe('employee')
+
+    await page.getByRole('button', { name: '盘点', exact: true }).click()
+    await expect(page).toHaveURL('/assets/stocktake')
+    await expect(page.locator('.stocktake-employee-page')).toBeVisible()
 
     await page.goto('/assets')
     await expect(page).toHaveURL('/')

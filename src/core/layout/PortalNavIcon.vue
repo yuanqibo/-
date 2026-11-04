@@ -30,6 +30,13 @@ defineProps<{ kind: string }>()
     <path d="m30.3 10.3 5.9 5.9" fill="none" stroke="#fff" stroke-width="2.6" />
     <path d="M8.5 40h31" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" />
   </svg>
+  <svg v-else-if="kind === 'stocktake'" class="nav-stocktake-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+    <path d="M14 9h20a3 3 0 0 1 3 3v27a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3Z" fill="currentColor" />
+    <path d="M19 7h10v7H19z" fill="currentColor" stroke="#ffffff" stroke-width="2.2" />
+    <path d="M18 21h12M18 27h12M18 33h7" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" />
+    <circle cx="34" cy="34" r="6" fill="#ffffff" />
+    <path d="m31.5 34 1.8 1.8 3.4-3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
   <svg v-else class="nav-system-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
     <g transform="translate(0 -2) translate(24 26) scale(.8) translate(-24 -26)">
       <path d="M21.1 6h5.8l1.1 5.1c1.2.4 2.3.9 3.3 1.6l4.4-2.8 4.1 4.1-2.8 4.4c.7 1 1.2 2.2 1.6 3.3l5.1 1.1v5.8l-5.1 1.1c-.4 1.2-.9 2.3-1.6 3.3l2.8 4.4-4.1 4.1-4.4-2.8c-1 .7-2.2 1.2-3.3 1.6L26.9 46h-5.8l-1.1-5.1c-1.2-.4-2.3-.9-3.3-1.6l-4.4 2.8-4.1-4.1 2.8-4.4c-.7-1-1.2-2.2-1.6-3.3L4.3 29.2v-5.8l5.1-1.1c.4-1.2.9-2.3 1.6-3.3L8.2 14.6l4.1-4.1 4.4 2.8c1-.7 2.2-1.2 3.3-1.6L21.1 6Z" fill="currentColor" />
