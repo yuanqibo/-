@@ -153,7 +153,10 @@ const setup = (table: HTMLTableElement, state: ResizeState): void => {
     const id = columnId(header, index)
     const hasSelectionControl = Boolean(header.querySelector('input[type="checkbox"]'))
     const isAssetSelectionColumn = state.mode === 'asset-disposal' && hasSelectionControl
-    const measured = header.getBoundingClientRect().width || Number.parseFloat(columns[index]?.style.width || '') || 120
+    const configured = Number.parseFloat(header.style.width || '')
+    const measured = Number.isFinite(configured) && configured > 0
+      ? configured
+      : (header.getBoundingClientRect().width || Number.parseFloat(columns[index]?.style.width || '') || 120)
     state.defaults[id] ||= isAssetSelectionColumn ? ASSET_SELECTION_COLUMN_WIDTH : clamp(state, header, measured)
     const width = isAssetSelectionColumn ? ASSET_SELECTION_COLUMN_WIDTH : (state.widths[id] || state.defaults[id])
     if (columns[index]) columns[index].style.width = `${width}px`

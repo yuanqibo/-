@@ -116,4 +116,16 @@ describe('resizableColumns asset mode', () => {
 
     callHook('beforeUnmount', table, 'assets:inbound')
   })
+
+  it('prefers the configured header width over a stretched measurement', () => {
+    const table = document.createElement('table')
+    table.innerHTML = '<thead><tr><th style="width: 136px">操作</th><th>备注</th></tr></thead><tbody><tr><td>查看</td><td>-</td></tr></tbody>'
+    document.body.append(table)
+    vi.spyOn(table.tHead!.rows[0].cells[0], 'getBoundingClientRect').mockReturnValue({ width: 208 } as DOMRect)
+
+    callHook('mounted', table, 'assets:stocktake:test')
+
+    expect(table.querySelector<HTMLTableColElement>('col')?.style.width).toBe('136px')
+    callHook('beforeUnmount', table, 'assets:stocktake:test')
+  })
 })

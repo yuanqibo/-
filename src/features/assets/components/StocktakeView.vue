@@ -80,7 +80,7 @@ const stocktakeColumns: StocktakeColumn[] = [
   { key: 'plannedAt', label: '计划盘点时间', width: 184, required: true, defaultVisible: true },
   { key: 'creator', label: '创建人', width: 108, required: true, defaultVisible: true },
   { key: 'createdAt', label: '创建时间', width: 174, required: true, defaultVisible: true },
-  { key: 'actions', label: '操作', width: 156, required: true, defaultVisible: true }
+  { key: 'actions', label: '操作', width: 136, required: true, defaultVisible: true }
 ]
 const stocktakeDetailColumns: StocktakeDetailColumn[] = [
   { key: 'reviewStatus', label: '审核状态', width: 94, required: true, defaultVisible: true },
