@@ -669,7 +669,7 @@ test.describe('登录后门户质量回归', () => {
           requests: [],
           stocktakes: [{
             id: 'STK-LEGACY-OWNER', name: '本月资产盘点', type: 'NORMAL', progress: '盘点中',
-            manager: '测试管理员', managerSubject: 'E2E001', items: [{
+            manager: '测试管理员', managerSubject: 'E2E001', createdAt: '2026-11-04T07:44:00Z', items: [{
               assetId: 'AST-LEGACY-OWNER', assetCode: 'AST-LEGACY-OWNER', name: '历史领用笔记本',
               owner: '测试管理员', ownerSubject: '', category: 'IT设备', location: '杭州仓库', result: 'PENDING'
             }]
@@ -687,6 +687,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(employeePage.locator('.stocktake-employee-header .eyebrow')).toHaveCount(0)
     await expect(employeePage.getByRole('button', { name: '盘点中 1', exact: true })).toBeVisible()
     await expect(employeePage).toContainText('本月资产盘点')
+    await expect(employeePage).toContainText('创建时间：2026-11-04 15:44')
     await expect(employeePage).not.toContainText('历史领用笔记本')
     await employeePage.getByRole('button', { name: '展开详情', exact: true }).click()
     await expect(employeePage).toContainText('历史领用笔记本')

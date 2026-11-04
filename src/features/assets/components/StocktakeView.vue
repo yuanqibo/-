@@ -60,6 +60,16 @@ type StocktakeDetailAdvancedSearch = {
   purchaseStart: string; purchaseEnd: string; condition: string; publicReceive: string
 }
 
+const stocktakeDateTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23'
+})
+
 const stocktakeColumns: StocktakeColumn[] = [
   { key: 'order', label: '盘点单号', width: 190 },
   { key: 'status', label: '盘点状态', width: 110, required: true, defaultVisible: true },
@@ -194,7 +204,7 @@ const stocktakeProgresses = computed(() => Array.from(new Set([
 ].filter(Boolean))))
 const filteredRows = computed(() => rows.value.filter((item) => {
   const filter = stocktakeAdvanced
-  const createdAt = stocktakeCreatedAt(item).slice(0, 10)
+  const createdAt = formatStocktakeDate(stocktakeCreatedAt(item))
   return stocktakeTextMatches(item.id, filter.order)
     && (!filter.progress || stocktakeProgress(item) === filter.progress)
     && stocktakeTextMatches(item.name, filter.name)
@@ -783,9 +793,20 @@ function stocktakeCreator(item: BusinessRecord): string {
 function stocktakeCreatedAt(item: BusinessRecord): string {
   return String(item.createdAt || item.createdTime || item.date || '')
 }
+function formatStocktakeDate(value: unknown): string {
+  const formatted = formatStocktakeDateTime(value)
+  return formatted === '-' ? '' : formatted.slice(0, 10)
+}
 function formatStocktakeDateTime(value: unknown): string {
-  const text = String(value || '')
-  return text ? text.replace('T', ' ').slice(0, 16) : '-'
+  const text = String(value || '').trim()
+  if (!text) return '-'
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
+  if (!/[T ]\d{2}:\d{2}/.test(text)) return text
+  const normalized = text.includes('T') ? text : text.replace(' ', 'T')
+  const date = new Date(normalized)
+  if (Number.isNaN(date.getTime())) return text.replace('T', ' ').slice(0, 16)
+  const parts = Object.fromEntries(stocktakeDateTimeFormatter.formatToParts(date).map(({ type, value: part }) => [type, part]))
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`
 }
 function stocktakePlanAt(item: BusinessRecord): string {
   const start = String(item.plannedStart || item.date || '')
@@ -1551,7 +1572,7 @@ onMounted(() => void load())
                 <td>{{ item.location || '-' }}</td>
                 <td><span class="tag" :class="resultClass(item.result)">{{ labelResult(item.result) }}</span><div v-if="item.note" class="panel-subtitle">{{ item.note }}</div></td>
                 <td><span class="tag" :class="item.reviewStatus === 'APPROVED' ? 'success' : item.reviewStatus === 'REJECTED' ? 'danger' : 'warning'">{{ reviewLabel(item.reviewStatus) }}</span></td>
-                <td>{{ item.countedAt ? String(item.countedAt).replace('T', ' ').slice(0, 16) : '-' }}</td>
+                <td>{{ formatStocktakeDateTime(item.countedAt) }}</td>
                 <td>
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" @click="openCount(item)">{{ item.result === 'PENDING' || item.reviewStatus === 'REJECTED' ? '盘点' : '重盘' }}</button>
                   <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result !== 'LOSS'" class="btn" type="button" @click="openCountAs(item, 'LOSS')">标记盘亏</button>
@@ -1593,13 +1614,13 @@ onMounted(() => void load())
         </div>
         <div v-if="detailTab === 'employees' && !isEmployeeWorkspace" class="table-wrap stocktake-items">
           <table><thead><tr><th>使用人</th><th>部门</th><th>已盘 / 应盘</th><th>未盘</th><th>存疑</th><th>盘盈 / 盘亏</th><th>提交时间</th><th>操作</th></tr></thead><tbody>
-            <tr v-for="person in employeeProgressRows" :key="person.subject"><td data-label="使用人"><strong>{{ person.name }}</strong></td><td data-label="部门">{{ person.department }}</td><td data-label="已盘 / 应盘">{{ person.counted }} / {{ person.total }}</td><td data-label="未盘">{{ person.pending }}</td><td data-label="存疑">{{ person.suspect }}</td><td data-label="盘盈 / 盘亏">{{ person.gain }} / {{ person.loss }}</td><td data-label="提交时间">{{ person.submittedAt ? person.submittedAt.replace('T', ' ').slice(0, 16) : '未提交' }}</td><td data-label="操作"><button class="btn" type="button" @click="showEmployeeAssets(person.subject)">查看资产</button></td></tr>
+            <tr v-for="person in employeeProgressRows" :key="person.subject"><td data-label="使用人"><strong>{{ person.name }}</strong></td><td data-label="部门">{{ person.department }}</td><td data-label="已盘 / 应盘">{{ person.counted }} / {{ person.total }}</td><td data-label="未盘">{{ person.pending }}</td><td data-label="存疑">{{ person.suspect }}</td><td data-label="盘盈 / 盘亏">{{ person.gain }} / {{ person.loss }}</td><td data-label="提交时间">{{ person.submittedAt ? formatStocktakeDateTime(person.submittedAt) : '未提交' }}</td><td data-label="操作"><button class="btn" type="button" @click="showEmployeeAssets(person.subject)">查看资产</button></td></tr>
             <tr v-if="!employeeProgressRows.length" class="empty-row"><td colspan="8">暂无使用人盘点记录。</td></tr>
           </tbody></table>
         </div>
         <div v-if="detailTab === 'exceptions' && !isEmployeeWorkspace" class="table-wrap stocktake-items">
           <table><thead><tr><th>资产</th><th>使用人</th><th>异常说明</th><th>上报时间</th><th>处理状态</th><th>操作</th></tr></thead><tbody>
-            <tr v-for="item in exceptionItems" :key="item.assetId"><td data-label="资产"><strong>{{ item.name }}</strong><div class="panel-subtitle mono">{{ item.assetCode || item.assetId }}</div></td><td data-label="使用人">{{ item.owner || '未分配' }}</td><td data-label="异常说明">{{ item.note || '-' }}</td><td data-label="上报时间">{{ item.countedAt ? String(item.countedAt).replace('T', ' ').slice(0, 16) : '-' }}</td><td data-label="处理状态"><span class="tag" :class="item.exceptionResolved ? 'success' : 'warning'">{{ item.exceptionResolved ? '已处理' : '待处理' }}</span><div v-if="item.exceptionNote" class="panel-subtitle">{{ item.exceptionNote }}</div></td><td data-label="操作"><button v-if="can('asset:stocktake:update') && !item.exceptionResolved && isEditable(detail.progress)" class="btn" type="button" @click="resolveException(item)">异常处理</button><button class="btn" type="button" @click="openCount(item)">查看资产</button></td></tr>
+            <tr v-for="item in exceptionItems" :key="item.assetId"><td data-label="资产"><strong>{{ item.name }}</strong><div class="panel-subtitle mono">{{ item.assetCode || item.assetId }}</div></td><td data-label="使用人">{{ item.owner || '未分配' }}</td><td data-label="异常说明">{{ item.note || '-' }}</td><td data-label="上报时间">{{ formatStocktakeDateTime(item.countedAt) }}</td><td data-label="处理状态"><span class="tag" :class="item.exceptionResolved ? 'success' : 'warning'">{{ item.exceptionResolved ? '已处理' : '待处理' }}</span><div v-if="item.exceptionNote" class="panel-subtitle">{{ item.exceptionNote }}</div></td><td data-label="操作"><button v-if="can('asset:stocktake:update') && !item.exceptionResolved && isEditable(detail.progress)" class="btn" type="button" @click="resolveException(item)">异常处理</button><button class="btn" type="button" @click="openCount(item)">查看资产</button></td></tr>
             <tr v-if="!exceptionItems.length" class="empty-row"><td colspan="6">没有待处理的异常。</td></tr>
           </tbody></table>
         </div>
