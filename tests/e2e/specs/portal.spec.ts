@@ -2357,6 +2357,10 @@ test.describe('登录后门户质量回归', () => {
     const exceptionRow = detailDrawer.locator('.stocktake-items tbody tr').first()
     const actionButtons = exceptionRow.locator('td[data-label="操作"] .btn')
     await expect(actionButtons).toHaveCount(2)
+    const exceptionRowHeight = await exceptionRow.evaluate((element) => Math.round(element.getBoundingClientRect().height))
+    const exceptionHeaderHeight = await detailDrawer.locator('.stocktake-items thead th').first().evaluate((element) => Math.round(element.getBoundingClientRect().height))
+    expect(exceptionHeaderHeight).toBeLessThanOrEqual(40)
+    expect(exceptionRowHeight).toBeLessThanOrEqual(50)
     const buttonMetrics = await actionButtons.evaluateAll((buttons) => buttons.map((button) => {
       const rect = button.getBoundingClientRect()
       return { left: rect.left, right: rect.right, height: Math.round(rect.height), fontSize: getComputedStyle(button).fontSize }

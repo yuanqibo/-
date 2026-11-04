@@ -9921,6 +9921,22 @@ button.self-service-category-chip.more:hover {
   font-size: 12px;
 }
 
+.stocktake-detail-drawer .stocktake-items th,
+.stocktake-detail-drawer .stocktake-items td {
+  height: auto;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.stocktake-detail-drawer .stocktake-items th {
+  height: 30px;
+  padding: 4px 10px;
+}
+
+.stocktake-detail-drawer .stocktake-items td strong { line-height: 18px; }
+.stocktake-detail-drawer .stocktake-items td .panel-subtitle { margin-top: 0; font-size: 11px; line-height: 14px; }
+
 .stocktake-items {
   max-height: calc(100vh - 280px);
   overflow: auto;
