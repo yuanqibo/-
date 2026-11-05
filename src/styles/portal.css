@@ -10120,6 +10120,7 @@ button.self-service-category-chip.more:hover {
 .stocktake-employee-task-header p { margin: 4px 0 0; color: #718096; font-size: 11px; }
 .stocktake-employee-task-summary { min-width: 0; flex: 1 1 280px; overflow: hidden; color: #4b5563; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .stocktake-employee-task-actions { flex: 0 0 auto; color: #64748b; font-size: 11px; }
+.stocktake-employee-task-actions .btn { min-height: 28px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
 
 .stocktake-employee-expand {
   min-height: 32px;

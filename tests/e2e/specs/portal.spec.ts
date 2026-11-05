@@ -721,7 +721,11 @@ test.describe('登录后门户质量回归', () => {
 
     const employeePage = page.locator('.stocktake-employee-page')
     await expect(employeePage).toContainText('管理员员工盘点')
-    await expect(employeePage.getByRole('button', { name: '提交盘点结果', exact: true })).toBeVisible()
+    const submit = employeePage.getByRole('button', { name: '提交盘点结果', exact: true })
+    await expect(submit).toBeVisible()
+    const submitBox = await submit.boundingBox()
+    expect(submitBox?.height).toBeLessThanOrEqual(30)
+    expect(submitBox?.width).toBeLessThanOrEqual(110)
   })
 
   test('管理端铃铛展示待审批消息并可定位到对应审批单', async ({ page, isMobile }) => {
