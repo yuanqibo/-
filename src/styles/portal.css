@@ -10120,7 +10120,7 @@ button.self-service-category-chip.more:hover {
 .stocktake-employee-task-header p { margin: 4px 0 0; color: #718096; font-size: 11px; }
 .stocktake-employee-task-summary { min-width: 0; flex: 1 1 280px; overflow: hidden; color: #4b5563; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .stocktake-employee-task-actions { flex: 0 0 auto; color: #64748b; font-size: 11px; }
-.stocktake-employee-task-actions .btn { min-height: 28px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
+.stocktake-employee-task-actions .btn { min-height: 24px; padding: 0 8px; border-radius: 5px; font-size: 11px; }
 
 .stocktake-employee-expand {
   min-height: 32px;
@@ -20116,6 +20116,7 @@ body:has(.mobile-self-service-page) {
   .stocktake-employee-task-heading,
   .stocktake-employee-task-summary,
   .stocktake-employee-task-actions { width: 100%; justify-content: space-between; }
+  .stocktake-employee-task-actions .btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
   .stocktake-employee-asset-grid { grid-template-columns: 1fr; }
   .stocktake-employee-count-form { padding: 18px 16px 22px; }
   .stocktake-employee-count-grid,

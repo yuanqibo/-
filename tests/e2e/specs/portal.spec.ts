@@ -724,8 +724,8 @@ test.describe('登录后门户质量回归', () => {
     const submit = employeePage.getByRole('button', { name: '提交盘点结果', exact: true })
     await expect(submit).toBeVisible()
     const submitBox = await submit.boundingBox()
-    expect(submitBox?.height).toBeLessThanOrEqual(30)
-    expect(submitBox?.width).toBeLessThanOrEqual(110)
+    expect(submitBox?.height).toBeLessThanOrEqual(25)
+    expect(submitBox?.width).toBeLessThanOrEqual(90)
   })
 
   test('管理端铃铛展示待审批消息并可定位到对应审批单', async ({ page, isMobile }) => {
