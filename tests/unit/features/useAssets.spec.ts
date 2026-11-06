@@ -120,6 +120,76 @@ describe('useAssets', () => {
     expect(errors).toHaveLength(1)
   })
 
+  it('shows a receive and its ledger row immediately while the write is pending', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+    const errors: unknown[] = []
+
+    await assets.command('receive', ['AST-1'], {
+      receiver: '张三',
+      receiverSubject: 'sub-1',
+      company: '示例公司',
+      department: '研发部',
+      location: '杭州公司',
+      date: '2026-11-06',
+      note: '新领用'
+    }, {
+      optimistic: true,
+      onError: (error) => errors.push(error)
+    })
+
+    expect(assets.assets.value[0]).toMatchObject({
+      status: '领用',
+      owner: '张三',
+      ownerSubject: 'sub-1',
+      department: '研发部',
+      location: '杭州公司',
+      receiveDate: '2026-11-06'
+    })
+    expect(assets.operations.value[0]).toMatchObject({
+      type: 'RECEIVE',
+      assetId: 'AST-1',
+      status: '已完成',
+      party: '张三',
+      department: '研发部',
+      location: '杭州公司'
+    })
+
+    request.reject(new Error('AMS unavailable'))
+    await flushPromises()
+    expect(assets.assets.value[0]).toMatchObject({ status: '闲置', owner: '未分配' })
+    expect(assets.operations.value).toHaveLength(0)
+    expect(errors).toHaveLength(1)
+  })
+
+  it('matches the server pending-signature status and operation id format for a receive', async () => {
+    api.fetchPortalStore.mockResolvedValue({
+      assetPortalSelfServiceSettingsV9: { signSettings: { assetReceive: { employeeSign: true } } }
+    })
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('receive', ['AST-1'], {
+      receiver: '张三',
+      receiverSubject: 'sub-1',
+      company: '示例公司',
+      department: '研发部',
+      location: '杭州公司',
+      date: '2026-11-06'
+    }, { optimistic: true })
+
+    expect(assets.assets.value[0]).toMatchObject({ status: '领用待签字', legacyStatusDisplay: '领用待签字' })
+    expect(assets.operations.value[0]).toMatchObject({ type: 'RECEIVE', status: '待签字', party: '张三' })
+    expect(assets.operations.value[0].id).toMatch(/^LY\d{8}[0-9A-F]{10}$/)
+
+    request.resolve([])
+    await flushPromises()
+  })
+
   it('preserves existing history when a background refresh fails', async () => {
     const assets = useAssets()
     api.fetchAssetOperations.mockResolvedValueOnce([operation('OP-1')])

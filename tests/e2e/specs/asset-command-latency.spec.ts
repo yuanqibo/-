@@ -1,5 +1,92 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { installApiMocks } from '../fixtures/api'
+
+const choosePortalSelectOption = async (page: Page, select: Locator, option: string): Promise<void> => {
+  await select.first().click()
+  const optionLocator = page.getByRole('option', { name: option, exact: true })
+  if (await optionLocator.count()) {
+    await optionLocator.last().click()
+    return
+  }
+  const treeOption = page.locator('.el-tree-node__content').filter({ hasText: option })
+  const clickVisibleTreeNode = async (locator: Locator): Promise<boolean> => {
+    const index = await locator.evaluateAll((elements) => elements.findIndex((element) => {
+      const rect = element.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== 'hidden'
+    }))
+    if (index < 0) return false
+    await locator.nth(index).evaluate((element) => (element as HTMLElement).click())
+    return true
+  }
+  if (await clickVisibleTreeNode(treeOption)) return
+  const parentText = page.getByText(/园区|公司/, { exact: false }).first()
+  if (await parentText.count()) {
+    await parentText.evaluate((element) => (element as HTMLElement).click())
+    await expect.poll(() => treeOption.count()).toBeGreaterThan(0)
+    await treeOption.last().evaluate((element) => (element as HTMLElement).click())
+    return
+  }
+  await page.getByText(option, { exact: true }).last().click()
+}
+
+test('领用不等待写接口返回，提交后立即显示领用记录', async ({ page, isMobile }) => {
+  test.skip(Boolean(isMobile), '管理端领用在桌面项目执行')
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+  })
+  const available = {
+    id: 'AST-RECEIVE-LATENCY', name: '领用延迟回归电脑', status: '空闲', category: 'IT设备', type: '设备',
+    owner: '未分配', ownerSubject: '', department: '', company: '示例公司',
+    location: '杭州仓库', custodian: '管理员', brand: '测试品牌', model: 'T14', sn: 'RECEIVE-LATENCY-SN',
+    price: 5000, purchaseDate: '2026-07-01', lifecycle: []
+  }
+  await installApiMocks(page, { assets: [available] })
+  await page.goto('/assets/receive-return')
+  await expect(page.locator('.standard-portal-shell')).toBeVisible()
+
+  let releaseCommand!: () => void
+  const delayedCommand = new Promise<void>((resolve) => { releaseCommand = resolve })
+  let submittedBody: Record<string, unknown> | null = null
+  await page.route((url) => url.pathname === '/api/assets/commands/receive', async (route) => {
+    submittedBody = route.request().postDataJSON() as Record<string, unknown>
+    await delayedCommand
+    await route.fulfill({ json: {
+      items: [{ ...available, status: '领用', owner: '张三', ownerSubject: 'sub-1', department: '研发部' }]
+    } })
+  })
+
+  try {
+    await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '新增领用单' })
+    await dialog.getByRole('button', { name: '选择资产', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: '选择领用资产' })
+    await picker.locator('tbody tr').filter({ hasText: available.id }).locator('.el-checkbox').click()
+    await picker.getByRole('button', { name: '下一步', exact: true }).click()
+
+    const personField = dialog.locator('.el-form-item').filter({ hasText: '领用人' })
+    await personField.locator('input').fill('张三')
+    await page.locator('.el-autocomplete-suggestion li').filter({ hasText: '张三' }).first().click()
+    await choosePortalSelectOption(page, dialog.locator('.asset-catalog-tree-select'), '杭州仓库')
+    await dialog.getByLabel(`选择${available.id}`).check()
+    await dialog.getByRole('button', { name: '保存并提交', exact: true }).click()
+
+    // The AMS write is deliberately held open. The dialog closes and the new
+    // ledger row is visible before the remote request returns.
+    await expect(dialog).toBeHidden()
+    const submittedRow = page.locator('.receive-return-table tbody tr').filter({ hasText: available.id })
+    await expect(submittedRow).toContainText('已完成')
+    await expect(submittedRow).toContainText('张三')
+    await expect(submittedRow.locator('td').nth(2)).toContainText(/^LY\d{8}[0-9A-F]{10}$/)
+    await expect(page.locator('.el-message').filter({ hasText: '领用操作已完成' })).toBeVisible()
+    await expect.poll(() => submittedBody).not.toBeNull()
+    expect(submittedBody).toMatchObject({
+      assetIds: [available.id],
+      fields: { receiver: '张三', receiverSubject: 'sub-1', department: '研发部' }
+    })
+  } finally {
+    releaseCommand()
+  }
+})
 
 test('退库不等待履历响应，也不重新读取整套资产目录', async ({ page, isMobile }) => {
   test.skip(Boolean(isMobile), '管理端退库在桌面项目执行')

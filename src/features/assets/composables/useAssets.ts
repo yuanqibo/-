@@ -100,6 +100,10 @@ type AssetCommandOptions = {
 
 const commandVersions = new Map<string, number>()
 let nextCommandVersion = 0
+// A poll that lands while a write is still pending would paint the previous
+// server state back over the optimistic row, so hold auto-refresh until the
+// authoritative response has been merged.
+let pendingOptimisticCommands = 0
 
 const syncInitialized = (): void => {
   state.initialized = state.assetsLoaded && state.operationsLoaded && state.businessLoaded && state.storeLoaded
@@ -281,11 +285,70 @@ const copy = async (sourceAssetId: string, draft: AssetDraft): Promise<AssetReco
   return item
 }
 
-const optimisticReturnItems = (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): AssetRecord[] => {
-  if (action !== 'return' && action !== 'borrow-return') return []
+/**
+ * Mirrors AssetWorkflowPolicy on the server so the pending row already shows
+ * the status the write will settle on instead of flipping five seconds later.
+ */
+const commandRequiresSignature = (action: AssetCommand, fields: Record<string, unknown>): boolean => {
+  const key = action === 'receive'
+    ? 'assetReceive'
+    : action === 'handover' && fields.handoverType !== '公共交接'
+      ? 'assetHandover'
+      : ''
+  if (!key) return false
+  const settings = state.store.assetPortalSelfServiceSettingsV9
+  if (!settings || typeof settings !== 'object') return false
+  const signSettings = (settings as Record<string, unknown>).signSettings
+  if (!signSettings || typeof signSettings !== 'object' || Array.isArray(signSettings)) return false
+  const policy = (signSettings as Record<string, unknown>)[key]
+  return Boolean(policy && typeof policy === 'object' && (policy as Record<string, unknown>).employeeSign === true)
+}
+
+const optimisticCommandItems = (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): AssetRecord[] => {
+  if (!['receive', 'return', 'borrow-return', 'handover'].includes(action)) return []
   const selected = new Set(assetIds)
   const location = String(fields.location || '').trim()
   const date = String(fields.date || '').trim()
+  if (action === 'receive') {
+    const publicReceive = fields.publicReceive === true
+    const status = commandRequiresSignature(action, fields) ? '领用待签字' : '领用'
+    return state.assets
+      .filter((item) => selected.has(item.id))
+      .map((item) => ({
+        ...item,
+        status,
+        legacyStatusDisplay: status,
+        owner: publicReceive ? '公共领用' : String(fields.receiver || item.owner || ''),
+        ownerSubject: publicReceive ? 'asset:public-area' : String(fields.receiverSubject || item.ownerSubject || ''),
+        company: String(fields.company || item.company || ''),
+        department: String(fields.department || item.department || ''),
+        location: location || item.location,
+        receiveDate: date,
+        receiveType: publicReceive ? '公共领用' : '个人领用',
+        publicReceive,
+        legacyUseType: publicReceive ? 2 : 1,
+        email: String(fields.email || item.email || ''),
+        note: String(fields.note || item.note || '')
+      }))
+  }
+  if (action === 'handover') {
+    const publicHandover = fields.handoverType === '公共交接'
+    const status = publicHandover || !commandRequiresSignature(action, fields) ? '领用' : '交接待签字'
+    return state.assets
+      .filter((item) => selected.has(item.id))
+      .map((item) => ({
+        ...item,
+        status,
+        legacyStatusDisplay: status,
+        owner: publicHandover ? '公共区域' : String(fields.receiver || item.owner || ''),
+        ownerSubject: publicHandover ? 'asset:public-area' : String(fields.receiverSubject || item.ownerSubject || ''),
+        company: String(fields.company || item.company || ''),
+        department: String(fields.department || item.department || ''),
+        location: location || item.location,
+        handoverDate: date,
+        handoverType: String(fields.handoverType || '员工交接')
+      }))
+  }
   return state.assets
     .filter((item) => selected.has(item.id))
     .map((item) => ({
@@ -305,6 +368,83 @@ const optimisticReturnItems = (action: AssetCommand, assetIds: string[], fields:
     }))
 }
 
+const optimisticOperationType = (action: AssetCommand): AssetOperationRecord['type'] | null => {
+  switch (action) {
+    case 'receive': return 'RECEIVE'
+    case 'return': return 'RETURN'
+    case 'borrow-return': return 'BORROW_RETURN'
+    case 'handover': return 'HANDOVER'
+    default: return null
+  }
+}
+
+const operationPrefix: Record<string, string> = { RECEIVE: 'LY', RETURN: 'TK', BORROW_RETURN: 'GH', HANDOVER: 'JJ' }
+
+/** Same shape as the server's 10-char operation suffix, kept only until the write settles. */
+const localOperationSuffix = (): string => {
+  const bytes = new Uint8Array(5)
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') crypto.getRandomValues(bytes)
+  else for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256)
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase()
+}
+
+const optimisticOperationRecords = (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): AssetOperationRecord[] => {
+  const type = optimisticOperationType(action)
+  if (!type) return []
+  const selected = new Set(assetIds)
+  const date = String(fields.date || new Date().toISOString().slice(0, 10))
+  const compactDate = date.replace(/\D/g, '').slice(0, 8)
+  const prefix = operationPrefix[type] || 'CZ'
+  const now = new Date().toISOString()
+  const publicReceive = action === 'receive' && fields.publicReceive === true
+  const publicHandover = action === 'handover' && fields.handoverType === '公共交接'
+  const needsSignature = commandRequiresSignature(action, fields)
+  const operationStatus = needsSignature ? '待签字' : '已完成'
+  const keepsPreviousParty = action === 'return' || action === 'borrow-return'
+  const nextParty = publicReceive ? '公共领用' : publicHandover ? '公共区域' : String(fields.receiver || '')
+  const nextPartySubject = publicReceive || publicHandover ? 'asset:public-area' : String(fields.receiverSubject || '')
+  const nextStatus = needsSignature ? (action === 'receive' ? '领用待签字' : '交接待签字') : '领用'
+  return state.assets
+    .filter((item) => selected.has(item.id))
+    .map((item) => ({
+      id: `${prefix}${compactDate}${localOperationSuffix()}`,
+      type,
+      assetId: item.id,
+      assetName: item.name,
+      assetCategory: item.category,
+      assetBrand: item.brand,
+      assetModel: item.model,
+      assetSn: item.sn,
+      assetPrice: item.price,
+      assetCode: item.assetCode || item.legacyAssetCode || '',
+      status: operationStatus,
+      initialStatus: operationStatus,
+      date,
+      createdAt: now,
+      operator: String(fields.operator || item.custodian || ''),
+      party: keepsPreviousParty ? String(item.owner || '') : nextParty || String(item.owner || ''),
+      partySubject: keepsPreviousParty ? String(item.ownerSubject || '') : nextPartySubject || String(item.ownerSubject || ''),
+      company: keepsPreviousParty ? String(item.company || '') : String(fields.company || item.company || ''),
+      department: keepsPreviousParty ? String(item.department || '') : String(fields.department || item.department || ''),
+      location: String(fields.location || item.location || ''),
+      note: String(fields.note || ''),
+      expectedReturnDate: keepsPreviousParty ? '' : String(item.expectedReturnDate || ''),
+      assetStatusBefore: String(item.status || ''),
+      assetStatusAfter: keepsPreviousParty ? '空闲' : nextStatus,
+      previousParty: String(item.owner || ''),
+      previousPartySubject: String(item.ownerSubject || ''),
+      previousCompany: String(item.company || ''),
+      previousDepartment: String(item.department || ''),
+      previousLocation: String(item.location || '')
+    })) as AssetOperationRecord[]
+}
+
+const removeOperations = (records: AssetOperationRecord[]): void => {
+  if (!records.length) return
+  const ids = new Set(records.map((record) => record.id))
+  state.operations = state.operations.filter((record) => !ids.has(record.id))
+}
+
 const command = async (
   action: AssetCommand,
   assetIds: string[],
@@ -316,27 +456,37 @@ const command = async (
   const previous = options.optimistic
     ? state.assets.filter((item) => assetIds.includes(item.id)).map((item) => ({ ...item }))
     : []
-  const optimistic = options.optimistic ? optimisticReturnItems(action, assetIds, fields) : []
+  const optimisticOperations = options.optimistic ? optimisticOperationRecords(action, assetIds, fields) : []
+  const optimistic = options.optimistic ? optimisticCommandItems(action, assetIds, fields) : []
+  if (optimisticOperations.length) state.operations = [...optimisticOperations, ...state.operations]
   if (optimistic.length) replaceAssets(optimistic)
+  if (options.optimistic) pendingOptimisticCommands += 1
 
   const request = (async (): Promise<void> => {
-    const items = await runAssetCommandRequest(action, assetIds, fields)
-    // A newer command for the same asset owns the visible state. This keeps a
-    // slow AMS response from reverting a later user action.
-    const current = assetIds.every((id) => commandVersions.get(id) === commandVersion)
-    if (!current) return
-    if (action === 'delete' || action === 'cancel-inbound') {
-      const removed = new Set(assetIds)
-      state.assets = state.assets.filter((item) => !removed.has(item.id))
-    } else {
-      replaceAssets(items)
-    }
+    try {
+      const items = await runAssetCommandRequest(action, assetIds, fields)
+      // A newer command for the same asset owns the visible state. This keeps a
+      // slow AMS response from reverting a later user action.
+      const current = assetIds.every((id) => commandVersions.get(id) === commandVersion)
+      if (!current) {
+        removeOperations(optimisticOperations)
+        return
+      }
+      if (action === 'delete' || action === 'cancel-inbound') {
+        const removed = new Set(assetIds)
+        state.assets = state.assets.filter((item) => !removed.has(item.id))
+      } else {
+        replaceAssets(items)
+      }
 
-    // The command response contains every affected asset. Do not block the
-    // operation completion on reloading the full catalog; that request also
-    // performs directory enrichment for every asset. Refresh history in the
-    // background so the current list is immediately usable.
-    void reloadOperations()
+      // The command response contains every affected asset. Do not block the
+      // operation completion on reloading the full catalog; that request also
+      // performs directory enrichment for every asset. Refresh history in the
+      // background so the current list is immediately usable.
+      void reloadOperations()
+    } finally {
+      if (options.optimistic) pendingOptimisticCommands = Math.max(0, pendingOptimisticCommands - 1)
+    }
   })()
 
   if (!options.optimistic) return request
@@ -347,6 +497,7 @@ const command = async (
   void request.catch((error: unknown) => {
     const current = assetIds.every((id) => commandVersions.get(id) === commandVersion)
     if (current && previous.length) replaceAssets(previous)
+    removeOperations(optimisticOperations)
     options.onError?.(error)
   })
 }
@@ -417,7 +568,7 @@ const settleStocktake = async (stocktakeId: string): Promise<void> => {
 }
 
 const refreshAssetData = async (): Promise<void> => {
-  if (autoRefreshInFlight || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+  if (autoRefreshInFlight || pendingOptimisticCommands > 0 || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
   autoRefreshInFlight = true
   try {
     // A background refresh must always bypass the short read cache. This is

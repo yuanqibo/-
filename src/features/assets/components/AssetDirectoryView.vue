@@ -1191,15 +1191,16 @@ const submitAction = async (): Promise<void> => {
       handoverType: actionForm.handoverType === 'personal' ? '员工交接' : '公共交接',
       company: actionForm.company, department: actionForm.department, receiverEmail: actionForm.personEmail, email: actionForm.personEmail
     })
-    const optimisticReturn = actionForm.action === 'return' || actionForm.action === 'borrow-return'
-    await command(actionForm.action, assetIds, fields, optimisticReturn ? {
+    const actionName = actionLabel(actionForm.action)
+    const optimisticFlow = ['receive', 'return', 'borrow-return', 'handover'].includes(actionForm.action)
+    await command(actionForm.action, assetIds, fields, optimisticFlow ? {
       optimistic: true,
-      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '资产退库失败，已恢复原状态')
+      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : `${actionName}失败，已恢复原状态`)
     } : undefined)
     actionOpen.value = false
     selected.value = []
     await returnToAssetList()
-    ElMessage.success(`${actionLabel(actionForm.action)}操作已完成`)
+    ElMessage.success(`${actionName}操作已完成`)
   } catch (error) { ElMessage.error(error instanceof Error ? error.message : '资产操作失败') }
   finally { submitting.value = false }
 }
