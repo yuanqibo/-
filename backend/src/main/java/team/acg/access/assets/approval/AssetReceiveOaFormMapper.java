@@ -62,7 +62,8 @@ public class AssetReceiveOaFormMapper implements OaApprovalFormMapper {
             row.add(field("lyzcmc", name, false));
             row.add(field("syr", oaUserId, true));
             row.add(field("sybm", oaDepartmentId, true));
-            row.add(field("zcmc", name, false));
+            // OA 602 明细表的“资产编号”列绑定 zcmc；zcbh 保留兼容。
+            row.add(field("zcmc", assetCode, false));
             row.add(field("zcbh", assetCode, false));
             row.add(field("ggxh", specification(asset), false));
             row.add(field("cfdd", location, false));

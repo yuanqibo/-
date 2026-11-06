@@ -128,7 +128,7 @@ class OaApprovalEndToEndTest {
         JsonNode rows = table.path("workflowRequestTableRecords");
         assertThat(rows).hasSize(2);
         assertThat(fields(rows.get(0)).get("zcbh").path("fieldValue").asText()).isEqualTo("IT-0001");
-        assertThat(fields(rows.get(0)).get("zcmc").path("fieldValue").asText()).isEqualTo("MacBook Pro 14");
+        assertThat(fields(rows.get(0)).get("zcmc").path("fieldValue").asText()).isEqualTo("IT-0001");
         assertThat(fields(rows.get(0)).get("sl").path("fieldValue").asText()).isEqualTo("1");
         assertThat(fields(rows.get(1)).get("zcbh").path("fieldValue").asText()).isEqualTo("IT-0002");
 

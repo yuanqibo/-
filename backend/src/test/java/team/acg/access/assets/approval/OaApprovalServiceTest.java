@@ -89,7 +89,7 @@ class OaApprovalServiceTest {
         JsonNode rows = detailRoot.get(0).path("workflowRequestTableRecords");
         assertThat(rows).hasSize(2);
         Map<String, JsonNode> firstRow = fields(rows.get(0));
-        assertThat(firstRow.get("zcmc").path("fieldValue").asText()).isEqualTo("MacBook Pro 14");
+        assertThat(firstRow.get("zcmc").path("fieldValue").asText()).isEqualTo("LEGACY-001");
         assertThat(firstRow.get("zcbh").path("fieldValue").asText()).isEqualTo("LEGACY-001");
         assertThat(firstRow.get("ggxh").path("fieldValue").asText()).isEqualTo("Apple M4 Pro");
         assertThat(firstRow.get("cfdd").path("fieldValue").asText()).isEqualTo("上海办公室");
@@ -97,7 +97,7 @@ class OaApprovalServiceTest {
             .contains("分类：笔记本").contains("序列号：SN-1");
         assertThat(firstRow.get("syr").path("typeIsNumber").asBoolean()).isTrue();
         assertThat(firstRow.get("sl").path("fieldValue").asText()).isEqualTo("1");
-        assertThat(fields(rows.get(1)).get("zcmc").path("fieldValue").asText()).isEqualTo("显示器");
+        assertThat(fields(rows.get(1)).get("zcmc").path("fieldValue").asText()).isEqualTo("IT-002");
     }
 
     @Test

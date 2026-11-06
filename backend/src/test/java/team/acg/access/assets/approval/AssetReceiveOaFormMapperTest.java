@@ -61,8 +61,18 @@ class AssetReceiveOaFormMapperTest {
         assertThat(form.detailRows()).hasSize(2);
         assertThat(form.detailRows().get(0))
             .anySatisfy(field -> {
+                assertThat(field.fieldName()).isEqualTo("zcmc");
+                assertThat(field.fieldValue()).isEqualTo("010400002");
+            });
+        assertThat(form.detailRows().get(0))
+            .anySatisfy(field -> {
                 assertThat(field.fieldName()).isEqualTo("zcbh");
                 assertThat(field.fieldValue()).isEqualTo("010400002");
+            });
+        assertThat(form.detailRows().get(1))
+            .anySatisfy(field -> {
+                assertThat(field.fieldName()).isEqualTo("zcmc");
+                assertThat(field.fieldValue()).isEqualTo("010500117");
             });
         assertThat(form.detailRows().get(1))
             .anySatisfy(field -> {
