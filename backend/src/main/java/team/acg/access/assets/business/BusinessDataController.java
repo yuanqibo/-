@@ -9,12 +9,15 @@ import com.idanchuang.ecp.sdk.spring.annotation.RequireAnyPermission;
 import com.idanchuang.ecp.sdk.spring.annotation.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
 import team.acg.access.assets.approval.ApprovalIntegrationService;
+import team.acg.access.assets.approval.OaApprovalService;
+import team.acg.access.assets.approval.OaApprovalSubmissionService;
 import team.acg.access.assets.approval.ApprovalRequestRepository;
 import team.acg.access.assets.approval.ApprovalRequestStateService;
 import team.acg.access.assets.approval.ApprovedAssetRequestExecutor;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.asset.AssetService;
 import team.acg.access.assets.ecp.EcpRequestOperatorService;
+import team.acg.access.assets.ecp.EcpDirectoryUserService;
 import team.acg.access.assets.store.PortalReferenceCatalog;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
@@ -59,10 +62,13 @@ public class BusinessDataController {
     private final SelfServiceRequestPolicy selfServiceRequestPolicy;
     private final AssetService assetService;
     private final ApprovalIntegrationService approvalIntegration;
+    private final OaApprovalService oaApproval;
+    private final OaApprovalSubmissionService oaSubmissions;
     private final ApprovalRequestStateService approvalState;
     private final ApprovedAssetRequestExecutor requestExecutor;
     private final PortalReferenceCatalog referenceCatalog;
     private final ObjectProvider<EcpRequestOperatorService> requestOperators;
+    private final ObjectProvider<EcpDirectoryUserService> directoryUsers;
     private final StocktakeService stocktakeService;
 
     public BusinessDataController(BusinessDataRepository repository, ApprovalRequestRepository approvalRequests,
@@ -71,10 +77,13 @@ public class BusinessDataController {
                                   SelfServiceRequestPolicy selfServiceRequestPolicy,
                                   AssetService assetService,
                                   ApprovalIntegrationService approvalIntegration,
+                                  OaApprovalService oaApproval,
+                                  OaApprovalSubmissionService oaSubmissions,
                                   ApprovalRequestStateService approvalState,
                                   ApprovedAssetRequestExecutor requestExecutor,
                                   PortalReferenceCatalog referenceCatalog,
                                   ObjectProvider<EcpRequestOperatorService> requestOperators,
+                                  ObjectProvider<EcpDirectoryUserService> directoryUsers,
                                   StocktakeService stocktakeService) {
         this.repository = repository;
         this.approvalRequests = approvalRequests;
@@ -83,10 +92,13 @@ public class BusinessDataController {
         this.selfServiceRequestPolicy = selfServiceRequestPolicy;
         this.assetService = assetService;
         this.approvalIntegration = approvalIntegration;
+        this.oaApproval = oaApproval;
+        this.oaSubmissions = oaSubmissions;
         this.approvalState = approvalState;
         this.requestExecutor = requestExecutor;
         this.referenceCatalog = referenceCatalog;
         this.requestOperators = requestOperators;
+        this.directoryUsers = directoryUsers;
         this.stocktakeService = stocktakeService;
     }
 
@@ -160,7 +172,9 @@ public class BusinessDataController {
         boolean selfServiceRequest = identity
             .map(value -> employeeSelfServiceType && selfServicePolicyApplies)
             .orElse(false);
+        boolean oaApprovalRequest = oaApproval.enabled() && oaApproval.supports(command.type().trim());
         boolean immediateSelfService = selfServiceRequest
+            && !oaApprovalRequest
             && !selfServiceRequestPolicy.requiresApproval(command.type());
         String applicant = identityService.trustedName(request, command.applicant());
         ObjectNode item = mapper.createObjectNode();
@@ -213,6 +227,10 @@ public class BusinessDataController {
                 });
         }
         item.put("bizNo", item.path("id").asText());
+        if (oaApprovalRequest) {
+            String applicantEmployeeCode = identity.map(this::resolveEmployeeCode).orElse("");
+            if (!applicantEmployeeCode.isBlank()) item.put("applicantEmployeeCode", applicantEmployeeCode);
+        }
         if (immediateSelfService) {
             RequestIdentityService.Identity initiator = identity.orElseThrow();
             putApplicantEmail(item, initiator.email());
@@ -222,10 +240,19 @@ public class BusinessDataController {
             item.put("system", "系统自动审批");
             item.put("currentNode", "已归档");
             item.put("approvalStatus", "APPROVED");
+            item.put("approvalProvider", "LOCAL");
+            item.put("executionStatus", "SUCCEEDED");
             item.put("approvalDate", java.time.LocalDate.now().toString());
             item.put("approvalExecutedAt", java.time.Instant.now().toString());
+        } else if (oaApprovalRequest) {
+            item.put("system", "OA审批");
+            item.put("approvalProvider", "OA");
+            item.put("submitStatus", "SUBMITTING");
+            item.put("executionStatus", "PENDING");
+            item.put("currentNode", "提交 OA 审批");
         } else if (approvalIntegration.enabled()) {
             item.put("system", "ECP审批");
+            item.put("approvalProvider", "ECP");
             RequestIdentityService.Identity initiator = identity.orElseThrow(() ->
                 new IllegalStateException("ECP identity is required to start an approval"));
             ApprovalIntegrationService.StartResult started = approvalIntegration.start(item, initiator);
@@ -236,6 +263,8 @@ public class BusinessDataController {
             item.put("currentNodeKey", started.currentNodeKey());
             item.put("currentNode", started.currentNodeName().isBlank() ? item.path("status").asText("审批中") : started.currentNodeName());
             item.put("approvalCreatedAt", started.createdAt());
+        } else {
+            item.put("approvalProvider", "LOCAL");
         }
         identity.ifPresent(value -> putApplicantEmail(item, value.email()));
 
@@ -243,12 +272,46 @@ public class BusinessDataController {
             throw new IllegalStateException("Business request storage has reached its item limit");
         }
         validateSnapshot("requests", mapper.createArrayNode().add(item));
-        ApprovalRequestRepository.RequestRecord created = approvalRequests.create(item);
+        ApprovalRequestRepository.RequestRecord created;
+        if (oaApprovalRequest) {
+            RequestIdentityService.Identity initiator = identity.orElseThrow(() ->
+                new IllegalStateException("ECP identity is required to start an OA approval"));
+            oaSubmissions.begin(item);
+            OaApprovalService.StartResult started;
+            try {
+                started = oaApproval.start(item, initiator);
+            } catch (RuntimeException error) {
+                try {
+                    oaSubmissions.markSubmitFailed(item.path("id").asText(), error);
+                } catch (RuntimeException persistenceError) {
+                    error.addSuppressed(persistenceError);
+                }
+                throw error;
+            }
+            try {
+                created = oaSubmissions.markSubmitted(item, started);
+            } catch (RuntimeException error) {
+                created = oaSubmissions.markSubmittedRecovered(item, started, error);
+            }
+        } else {
+            created = approvalRequests.create(item);
+        }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("item", item, "version", created.version()));
     }
 
     private void putApplicantEmail(ObjectNode item, String email) {
         if (email != null && !email.isBlank()) item.put("applicantEmail", email.trim());
+    }
+
+    private String resolveEmployeeCode(RequestIdentityService.Identity identity) {
+        if (identity == null || identity.directorySubject().isBlank()) return "";
+        EcpDirectoryUserService service = directoryUsers.getIfAvailable();
+        if (service == null) return "";
+        try {
+            return service.requireBySubject(identity.directorySubject()).employeeCode();
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     @PostMapping("/requests/{id}/decision")
@@ -265,6 +328,9 @@ public class BusinessDataController {
             currentIdentity == null ? "" : currentIdentity.subject());
         ObjectNode target = approvalRequests.find(id)
             .orElseThrow(() -> new IllegalArgumentException("Business item not found: " + id));
+        if ("OA".equals(target.path("approvalProvider").asText(""))) {
+            throw new IllegalArgumentException("OA approval requests can only be decided in OA");
+        }
         if (approvalIntegration.enabled() && !target.path("approvalNo").asText("").isBlank()) {
             if (currentIdentity == null) throw new IllegalStateException("ECP identity is required to decide an approval");
             if (!Set.of("审批中", "待审批", "待执行").contains(target.path("status").asText())) {

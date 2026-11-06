@@ -101,6 +101,30 @@ const pagedEmployeeRequests = computed(() => {
 })
 const statusType = (status: string): 'success' | 'warning' | 'danger' | 'info' => approvedStatuses.has(status) ? 'success' : pendingStatuses.has(status) ? 'warning' : rejectedStatuses.has(status) ? 'danger' : 'info'
 const isDecisionSyncing = (item: ApprovalRecord): boolean => Boolean(item.decisionSubmitted) && pendingStatuses.has(item.status)
+const isOaApproval = (item: ApprovalRecord): boolean => item.approvalProvider === 'OA'
+const formatOaTime = (value: unknown): string => {
+  const raw = String(value || '').trim()
+  if (!raw) return '-'
+  // 后端 Instant 带微秒/纳秒小数，JS Date 只认毫秒，先截断到 3 位
+  const date = new Date(raw.replace(/(\.\d{3})\d+/, '$1'))
+  return Number.isNaN(date.getTime()) ? raw : date.toLocaleString('zh-CN', { hour12: false })
+}
+const oaProcessNumber = (item: ApprovalRecord): string => {
+  if (!isOaApproval(item)) return '-'
+  const number = String(item.oaProcessNumber || '').trim()
+  if (number) return number
+  const fallback = String(item.externalApprovalId || item.approvalNo || '').trim()
+  return fallback ? `${fallback}（单号）` : '-'
+}
+const oaRowStatus = (item: ApprovalRecord): string => {
+  if (item.submitStatus === 'FAILED') return '提交失败'
+  if (item.manualReviewRequired && item.submitStatus === 'SUBMITTED') return '需人工核对'
+  if (item.executionStatus === 'DEAD') return '执行失败'
+  if (item.executionStatus === 'FAILED') return '重试中'
+  if (item.executionStatus === 'SUCCEEDED') return '已执行'
+  if (item.approvalStatus === 'APPROVED' || item.status === '待执行') return '待执行'
+  return 'OA 处理中'
+}
 type ApprovalAssetRow = Partial<AssetRecord> & { id: string; name: string }
 const requestFieldConfig: Record<string, { dateLabel: string; dateKey: string; locationLabel: string; locationKey: string }> = {
   资产领用: { dateLabel: '领用日期', dateKey: 'receiveDate', locationLabel: '领用后位置', locationKey: 'receiveLocation' },
@@ -144,15 +168,63 @@ const approvalSummaryFields = (item: ApprovalRecord): Array<[string, unknown]> =
     ['说明', item.reason || '-']
   ]
 }
-const approvalProcessFields = (item: ApprovalRecord): Array<[string, unknown]> => [
-  ['审批编号', item.approvalNo || '-'],
-  ['审批系统', item.system || '-'],
-  ['当前节点', item.currentNode || '-'],
-  ['处理人', item.decisionOperator || '-'],
-  ['处理时间', item.approvalDate || item.decisionAt || item.approvalSyncedAt || '-'],
-  ['处理意见', item.decisionReason || '-']
-]
-const openDecision = (item: ApprovalRecord, decision: ApprovalDecision): void => { detail.value = item; decisionForm.decision = decision; decisionForm.reason = ''; decisionOpen.value = true }
+const oaExecutionStatus = (item: ApprovalRecord): string => {
+  const status = String(item.executionStatus || '')
+  if (status === 'PENDING') return '待执行'
+  if (status === 'SUCCEEDED') return '已执行'
+  if (status === 'FAILED') return '执行失败，等待重试'
+  if (status === 'DEAD') return '执行失败，需人工处理'
+  if (status === 'SKIPPED') return '无需执行'
+  return status || '-'
+}
+const oaSubmitStatus = (item: ApprovalRecord): string => {
+  const status = String(item.submitStatus || '')
+  if (status === 'SUBMITTING') return '提交中'
+  if (status === 'SUBMITTED') return item.manualReviewRequired ? '已提交（需人工核对）' : '已提交'
+  if (status === 'FAILED') return '提交失败，需人工核对'
+  if (status === 'UNKNOWN') return '状态未知'
+  return status || '-'
+}
+const oaApprovalStatus = (item: ApprovalRecord): string => {
+  if (item.oaStatus === 0) return '待审批'
+  if (item.oaStatus === 1) return '已通过'
+  if (item.oaStatus === 2) return '已驳回'
+  if (item.oaStatus === 3) return '状态未知'
+  return item.approvalStatus || '-'
+}
+const approvalProcessFields = (item: ApprovalRecord): Array<[string, unknown]> => {
+  if (isOaApproval(item)) {
+    return [
+      ['审批平台', 'OA'],
+      ['OA 流程编号', oaProcessNumber(item)],
+      ['OA 单号', String(item.externalApprovalId || item.approvalNo || '').trim() || '-'],
+      ['OA 状态', oaApprovalStatus(item)],
+      ['当前节点', item.currentNode || '-'],
+      ['当前审批人', (item.oaCurrentOperators || []).join('、') || '-'],
+      ['提交状态', oaSubmitStatus(item)],
+      ['OA 发起时间', formatOaTime(item.oaCreatedAt)],
+      ['OA 更新时间', formatOaTime(item.oaUpdatedAt)],
+      ['最后同步', formatOaTime(item.oaSyncedAt)],
+      ['资产执行', oaExecutionStatus(item)],
+      ['同步异常', item.approvalSyncError || item.executionError || '-']
+    ]
+  }
+  return [
+    ['审批编号', item.approvalNo || '-'],
+    ['审批系统', item.system || '-'],
+    ['当前节点', item.currentNode || '-'],
+    ['处理人', item.decisionOperator || '-'],
+    ['处理时间', item.approvalDate || item.decisionAt || item.approvalSyncedAt || '-'],
+    ['处理意见', item.decisionReason || '-']
+  ]
+}
+const openDecision = (item: ApprovalRecord, decision: ApprovalDecision): void => {
+  if (isOaApproval(item)) return
+  detail.value = item
+  decisionForm.decision = decision
+  decisionForm.reason = ''
+  decisionOpen.value = true
+}
 const submitDecision = async (): Promise<void> => {
   if (!detail.value) return
   submitting.value = true
@@ -259,10 +331,10 @@ watch(canReview, () => {
         </div>
         <div v-loading="state.loading" class="table-wrap approval-table-wrap">
           <table v-resizable-columns="'approvals:manager'" class="approval-manager-table">
-            <thead><tr><th data-column-key="requestId">申请单号</th><th data-column-key="type">申请类型</th><th data-column-key="applicant">申请人</th><th data-column-key="company">所属公司</th><th data-column-key="department">所在部门</th><th data-column-key="date">申请时间</th><th data-column-key="reason">说明</th><th data-column-key="status">状态</th><th data-column-key="currentNode">当前节点</th><th data-column-key="actions">操作</th></tr></thead>
+            <thead><tr><th data-column-key="requestId">申请单号</th><th data-column-key="type">申请类型</th><th data-column-key="applicant">申请人</th><th data-column-key="company">所属公司</th><th data-column-key="department">所在部门</th><th data-column-key="date">申请时间</th><th data-column-key="reason">说明</th><th data-column-key="status">状态</th><th data-column-key="currentNode">当前节点</th><th data-column-key="oaProcessNumber">OA 流程编号</th><th data-column-key="actions">操作</th></tr></thead>
             <tbody>
-              <tr v-for="item in filtered" :key="item.id"><td class="approval-request-number-cell"><button class="approval-request-number-link" type="button" :title="item.id" @click="detail = item">{{ item.id }}</button></td><td>{{ displayRequestType(item) }}</td><td>{{ item.applicant }}</td><td :title="approvalCompany(item)">{{ approvalCompany(item) }}</td><td>{{ item.department || '-' }}</td><td>{{ item.date || '-' }}</td><td :title="item.reason || '-'">{{ item.reason || '-' }}</td><td><span class="tag" :class="statusType(item.status) === 'success' ? 'green' : statusType(item.status) === 'danger' ? 'red' : 'amber'">{{ item.status }}</span></td><td>{{ item.currentNode || '-' }}</td><td class="approval-actions-cell"><div class="approval-row-actions"><span v-if="isDecisionSyncing(item)" class="tag">同步中</span><template v-else-if="pendingStatuses.has(item.status)"><button class="link" type="button" @click="openDecision(item, 'approve')">同意</button><span class="action-separator">|</span><button class="link" type="button" @click="openDecision(item, 'reject')">驳回</button></template><span v-else>-</span></div></td></tr>
-              <tr v-if="!filtered.length" class="empty-row"><td colspan="10">暂无审批单据。</td></tr>
+              <tr v-for="item in filtered" :key="item.id"><td class="approval-request-number-cell"><button class="approval-request-number-link" type="button" :title="item.id" @click="detail = item">{{ item.id }}</button></td><td>{{ displayRequestType(item) }}</td><td>{{ item.applicant }}</td><td :title="approvalCompany(item)">{{ approvalCompany(item) }}</td><td>{{ item.department || '-' }}</td><td>{{ item.date || '-' }}</td><td :title="item.reason || '-'">{{ item.reason || '-' }}</td><td><span class="tag" :class="statusType(item.status) === 'success' ? 'green' : statusType(item.status) === 'danger' ? 'red' : 'amber'">{{ item.status }}</span></td><td>{{ item.currentNode || '-' }}</td><td class="approval-oa-number-cell">{{ oaProcessNumber(item) }}</td><td class="approval-actions-cell"><div class="approval-row-actions"><span v-if="isOaApproval(item) && pendingStatuses.has(item.status)" class="tag">{{ oaRowStatus(item) }}</span><span v-else-if="isDecisionSyncing(item)" class="tag">同步中</span><template v-else-if="pendingStatuses.has(item.status)"><button class="link" type="button" @click="openDecision(item, 'approve')">同意</button><span class="action-separator">|</span><button class="link" type="button" @click="openDecision(item, 'reject')">驳回</button></template><span v-else>-</span></div></td></tr>
+              <tr v-if="!filtered.length" class="empty-row"><td colspan="11">暂无审批单据。</td></tr>
             </tbody>
           </table>
         </div>
@@ -364,7 +436,7 @@ watch(canReview, () => {
           <div class="approval-detail-fields approval-process-fields"><div v-for="field in approvalProcessFields(detail)" :key="String(field[0])" class="approval-detail-field"><span>{{ field[0] }}</span><strong>{{ textValue(field[1]) }}</strong></div></div>
         </section>
       </template>
-      <template #footer><div class="approval-detail-footer"><el-button @click="detail = null">关闭</el-button><template v-if="detail && pendingStatuses.has(detail.status) && !isDecisionSyncing(detail)"><el-button type="primary" @click="openDecision(detail, 'approve')">同意</el-button><el-button type="danger" plain @click="openDecision(detail, 'reject')">驳回</el-button></template></div></template>
+      <template #footer><div class="approval-detail-footer"><span v-if="detail && isOaApproval(detail)">该申请在 OA 审批，资产系统每 60 秒主动同步状态</span><el-button @click="detail = null">关闭</el-button><template v-if="detail && !isOaApproval(detail) && pendingStatuses.has(detail.status) && !isDecisionSyncing(detail)"><el-button type="primary" @click="openDecision(detail, 'approve')">同意</el-button><el-button type="danger" plain @click="openDecision(detail, 'reject')">驳回</el-button></template></div></template>
     </el-drawer>
     <el-dialog v-model="decisionOpen" :title="decisionForm.decision === 'approve' ? '通过审批' : '拒绝审批'" width="min(520px, 94vw)" append-to-body><el-form label-position="top"><el-form-item label="处理意见"><el-input v-model="decisionForm.reason" type="textarea" :rows="4" maxlength="500" show-word-limit /></el-form-item></el-form><template #footer><el-button @click="decisionOpen = false">取消</el-button><el-button :type="decisionForm.decision === 'approve' ? 'primary' : 'danger'" :loading="submitting" @click="submitDecision">确认</el-button></template></el-dialog>
     <AssetRequestDialog v-model="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" @submitted="onRequestSubmitted" />

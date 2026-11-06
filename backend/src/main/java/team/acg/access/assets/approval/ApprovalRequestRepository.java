@@ -36,6 +36,8 @@ public class ApprovalRequestRepository {
               applicant_directory_subject VARCHAR(191) NOT NULL,
               approval_no VARCHAR(191) NOT NULL,
               biz_no VARCHAR(191) NOT NULL,
+              approval_provider VARCHAR(16) NOT NULL DEFAULT 'ECP',
+              execution_status VARCHAR(32) NOT NULL DEFAULT '',
               document LONGTEXT NOT NULL,
               version BIGINT NOT NULL,
               created_at TIMESTAMP(3) NOT NULL,
@@ -46,16 +48,20 @@ public class ApprovalRequestRepository {
               INDEX idx_approval_request_biz_no (biz_no)
             )
             """);
+        ensureColumn("approval_provider", "VARCHAR(16) NOT NULL DEFAULT 'ECP'");
+        ensureColumn("execution_status", "VARCHAR(32) NOT NULL DEFAULT ''");
     }
 
     public RequestRecord create(ObjectNode request) {
         Instant now = Instant.now();
         jdbc.update("INSERT INTO approval_request_record "
                 + "(request_id, request_type, request_status, applicant_subject, applicant_directory_subject, "
-                + "approval_no, biz_no, document, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                + "approval_no, biz_no, approval_provider, execution_status, document, version, created_at, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             request.path("id").asText(), request.path("type").asText(), request.path("status").asText(),
             request.path("applicantSubject").asText(""), request.path("applicantDirectorySubject").asText(""),
-            request.path("approvalNo").asText(""), request.path("bizNo").asText(""), request.toString(), 1L,
+            request.path("approvalNo").asText(""), request.path("bizNo").asText(""), provider(request),
+            executionStatus(request), request.toString(), 1L,
             Timestamp.from(now), Timestamp.from(now));
         return new RequestRecord(request.deepCopy(), 1L, now, now);
     }
@@ -87,7 +93,7 @@ public class ApprovalRequestRepository {
     public Optional<RequestRecord> findByApprovalForUpdate(String approvalNo, String bizNo) {
         List<Object> arguments = new ArrayList<>();
         StringBuilder sql = new StringBuilder(
-            "SELECT document, version, created_at, updated_at FROM approval_request_record WHERE ");
+            "SELECT document, version, created_at, updated_at FROM approval_request_record WHERE (");
         if (!approvalNo.isBlank()) {
             sql.append("approval_no = ?");
             arguments.add(approvalNo);
@@ -98,7 +104,7 @@ public class ApprovalRequestRepository {
             arguments.add(bizNo);
             arguments.add(bizNo);
         }
-        sql.append(" ORDER BY created_at DESC LIMIT 1 FOR UPDATE");
+        sql.append(") AND approval_provider <> 'OA' ORDER BY created_at DESC LIMIT 1 FOR UPDATE");
         return queryOne(sql.toString(), arguments.toArray());
     }
 
@@ -129,12 +135,13 @@ public class ApprovalRequestRepository {
     public RequestRecord update(RequestRecord current, ObjectNode request) {
         Instant now = Instant.now();
         int changed = jdbc.update("UPDATE approval_request_record SET request_type = ?, request_status = ?, "
-                + "applicant_subject = ?, applicant_directory_subject = ?, approval_no = ?, biz_no = ?, document = ?, "
-                + "version = version + 1, updated_at = ? WHERE request_id = ? AND version = ?",
+                + "applicant_subject = ?, applicant_directory_subject = ?, approval_no = ?, biz_no = ?, "
+                + "approval_provider = ?, execution_status = ?, document = ?, version = version + 1, updated_at = ? "
+                + "WHERE request_id = ? AND version = ?",
             request.path("type").asText(), request.path("status").asText(), request.path("applicantSubject").asText(""),
             request.path("applicantDirectorySubject").asText(""), request.path("approvalNo").asText(""),
-            request.path("bizNo").asText(""), request.toString(), Timestamp.from(now), request.path("id").asText(),
-            current.version());
+            request.path("bizNo").asText(""), provider(request), executionStatus(request), request.toString(),
+            Timestamp.from(now), request.path("id").asText(), current.version());
         if (changed != 1) throw new IllegalStateException("Approval request changed while it was locked");
         return new RequestRecord(request.deepCopy(), current.version() + 1, current.createdAt(), now);
     }
@@ -146,8 +153,24 @@ public class ApprovalRequestRepository {
         List<Object> arguments = new ArrayList<>(statuses);
         arguments.add(limit);
         return jdbc.query("SELECT approval_no FROM approval_request_record WHERE approval_no <> '' "
-                + "AND request_status IN (" + placeholders + ") ORDER BY updated_at ASC LIMIT ?",
+                + "AND approval_provider <> 'OA' AND request_status IN (" + placeholders + ") "
+                + "ORDER BY updated_at ASC LIMIT ?",
             (rs, row) -> rs.getString(1), arguments.toArray());
+    }
+
+    public List<RequestRecord> findOaPending(int limit) {
+        if (limit <= 0) return List.of();
+        List<String> statuses = OPEN_STATUSES.stream().sorted().toList();
+        String placeholders = String.join(",", java.util.Collections.nCopies(statuses.size(), "?"));
+        List<Object> arguments = new ArrayList<>(statuses);
+        arguments.add(limit);
+        return jdbc.query("SELECT document, version, created_at, updated_at FROM approval_request_record "
+                + "WHERE approval_provider = 'OA' AND approval_no <> '' "
+                + "AND request_status IN (" + placeholders + ") "
+                + "AND execution_status NOT IN ('SUCCEEDED', 'DEAD', 'NOT_REQUIRED') "
+                + "ORDER BY updated_at ASC LIMIT ?",
+            (rs, row) -> new RequestRecord(read(rs.getString(1)), rs.getLong(2),
+                rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), arguments.toArray());
     }
 
     public long revision() {
@@ -183,6 +206,24 @@ public class ApprovalRequestRepository {
         } catch (Exception error) {
             throw new IllegalStateException("Approval request document is invalid", error);
         }
+    }
+
+    private void ensureColumn(String column, String definition) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
+            + "WHERE LOWER(table_name) = LOWER(?) AND LOWER(column_name) = LOWER(?)",
+            Integer.class, "approval_request_record", column);
+        if (count == null || count == 0) {
+            jdbc.execute("ALTER TABLE approval_request_record ADD COLUMN " + column + " " + definition);
+        }
+    }
+
+    private static String provider(ObjectNode request) {
+        String value = request.path("approvalProvider").asText("").trim();
+        return value.isEmpty() ? "ECP" : value;
+    }
+
+    private static String executionStatus(ObjectNode request) {
+        return request.path("executionStatus").asText("").trim();
     }
 
     public record RequestRecord(ObjectNode document, long version, Instant createdAt, Instant updatedAt) {}

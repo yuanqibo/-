@@ -7,6 +7,7 @@ import { useAssets } from '../features/assets/composables/useAssets'
 import { useApprovals } from '../features/approvals/composables/useApprovals'
 import AssetRequestDialog from '../features/approvals/components/AssetRequestDialog.vue'
 import EmployeeSignatureView from '../features/signatures/components/EmployeeSignatureView.vue'
+import type { ApprovalRecord } from '../features/approvals/types/approval'
 import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetRecord } from '../features/assets/types/assets'
 import { extractScannedAssetCode, matchesAssetScan } from '../features/assets/composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
@@ -22,6 +23,7 @@ type MobileHistoryState = {
   scannedAssetCode: string
   assetStatusFilter: AssetStatusFilter
   detailId: string
+  requestDetailId: string
   requestOpen: boolean
   requestAssetPickerOpen: boolean
   requestType: string
@@ -41,6 +43,7 @@ const scannedAssetCode = ref('')
 const assetStatusFilter = ref<AssetStatusFilter>('all')
 const scanBusy = ref(false)
 const detail = ref<AssetRecord | null>(null)
+const requestDetail = ref<ApprovalRecord | null>(null)
 const requestOpen = ref(false)
 const requestAssetPickerOpen = ref(false)
 const requestType = ref('资产领用')
@@ -49,9 +52,13 @@ const historyReady = ref(false)
 const restoringHistory = ref(false)
 const normalize = (value: unknown): string => String(value || '').trim().toLowerCase()
 const matchesCurrentSubject = (value: unknown): boolean => {
-  const subject = normalize(user.value?.externalSubject)
   const candidate = normalize(value)
-  return Boolean(subject && candidate && [subject, subject.replace(/^ecp:/, '')].includes(candidate))
+  if (!candidate) return false
+  const subjects = [user.value?.externalSubject, user.value?.directorySubject]
+    .map(normalize)
+    .filter(Boolean)
+    .flatMap((subject) => [subject, subject.replace(/^ecp:/, '')])
+  return subjects.includes(candidate)
 }
 const matchesAsset = (asset: AssetRecord, value: string): boolean => {
   return matchesAssetScan(asset, value)
@@ -80,6 +87,50 @@ const myRequests = computed(() => approvalRows.value.filter((item) => {
 }))
 const pendingStatuses = new Set(['审批中', '待审批', '待执行'])
 const pendingRequests = computed(() => myRequests.value.filter((item) => pendingStatuses.has(String(item.status || ''))))
+const oaStatusText = (item: ApprovalRecord): string => {
+  if (item.oaStatus === 0) return '待审批'
+  if (item.oaStatus === 1) return '已通过'
+  if (item.oaStatus === 2) return '已驳回'
+  if (item.oaStatus === 3) return '状态未知'
+  if (item.approvalStatus === 'APPROVED') return '已通过'
+  if (item.approvalStatus === 'REJECTED') return '已驳回'
+  return item.approvalProvider === 'OA' ? '待同步' : '-'
+}
+const oaSubmitText = (item: ApprovalRecord): string => {
+  if (item.submitStatus === 'SUBMITTING') return '提交中'
+  if (item.submitStatus === 'SUBMITTED') return item.manualReviewRequired ? '已提交，需人工核对' : '已提交'
+  if (item.submitStatus === 'FAILED') return '提交失败，需人工核对'
+  if (item.submitStatus === 'UNKNOWN') return '提交状态未知'
+  return '-'
+}
+const oaExecutionText = (item: ApprovalRecord): string => {
+  if (item.executionStatus === 'SUCCEEDED') return '已完成'
+  if (item.executionStatus === 'FAILED') return '执行失败，等待重试'
+  if (item.executionStatus === 'DEAD') return '执行失败，需人工处理'
+  if (item.executionStatus === 'NOT_REQUIRED') return '无需执行'
+  if (item.executionStatus === 'SKIPPED') return '无需执行'
+  return '待执行'
+}
+const oaProcessNumberText = (item: ApprovalRecord): string => {
+  if (item.approvalProvider !== 'OA') return '-'
+  const number = String(item.oaProcessNumber || '').trim()
+  if (number) return number
+  const fallback = String(item.externalApprovalId || item.approvalNo || '').trim()
+  return fallback ? `${fallback}（单号）` : '-'
+}
+const formatOaTime = (value: unknown): string => {
+  const raw = String(value || '').trim()
+  if (!raw) return '-'
+  // 后端 Instant 带微秒/纳秒小数，JS Date 只认毫秒，先截断到 3 位
+  const date = new Date(raw.replace(/(\.\d{3})\d+/, '$1'))
+  return Number.isNaN(date.getTime()) ? raw : date.toLocaleString('zh-CN', { hour12: false })
+}
+const requestAssetList = computed(() => {
+  if (!requestDetail.value) return []
+  const ids = Array.isArray(requestDetail.value.assetIds) ? requestDetail.value.assetIds : []
+  const byId = new Map(assets.value.map((asset) => [asset.id, asset]))
+  return ids.map((id) => byId.get(id)).filter((asset): asset is AssetRecord => Boolean(asset))
+})
 const signatureTypes = new Set(['RECEIVE', 'BORROW', 'HANDOVER'])
 const pendingSignatureCount = computed(() => operations.value.filter((item) => signatureTypes.has(item.type) && item.status === '待签字' && item.canSign).length)
 const statusText = (asset: AssetRecord): string => displayAssetStatus(asset).trim()
@@ -125,6 +176,7 @@ const mobileHistoryState = (): MobileHistoryState => ({
   scannedAssetCode: scannedAssetCode.value,
   assetStatusFilter: assetStatusFilter.value,
   detailId: detail.value?.id || '',
+  requestDetailId: requestDetail.value?.id || '',
   requestOpen: requestOpen.value,
   requestAssetPickerOpen: requestAssetPickerOpen.value,
   requestType: requestType.value,
@@ -154,6 +206,9 @@ const restoreMobileHistory = async (state: MobileHistoryState): Promise<void> =>
   scannedAssetCode.value = state.scannedAssetCode || ''
   assetStatusFilter.value = state.assetStatusFilter
   detail.value = state.detailId ? assets.value.find((asset) => asset.id === state.detailId) || null : null
+  requestDetail.value = state.requestDetailId
+    ? approvalRows.value.find((item) => item.id === state.requestDetailId) || null
+    : null
   requestOpen.value = state.requestOpen
   requestAssetPickerOpen.value = Boolean(state.requestAssetPickerOpen)
   requestType.value = state.requestType
@@ -174,12 +229,16 @@ const openTab = (tab: MobileTab): void => {
 const openDetail = (asset: AssetRecord): void => {
   navigateMobile(() => { detail.value = asset })
 }
+const openRequestDetail = (item: ApprovalRecord): void => {
+  navigateMobile(() => { requestDetail.value = item })
+}
 const closeCurrentLayer = (): void => {
   if (historyReady.value && typeof window !== 'undefined' && isMobileHistoryState(window.history.state)) {
     window.history.back()
     return
   }
   detail.value = null
+  requestDetail.value = null
   requestAssetPickerOpen.value = false
   requestOpen.value = false
 }
@@ -260,7 +319,7 @@ const statusClass = (status: string): string => {
 }
 const assetAccentClass = (status: string): string => statusClass(status).replace(/^is-/, 'mobile-asset-accent--')
 watch(ready, (value) => { if (value) void loadMobileData() }, { immediate: true })
-watch([activeTab, assetPageOpen, assetQuery, scannedAssetCode, assetStatusFilter, detail, requestOpen, requestAssetPickerOpen, requestType, requestAssetId], () => {
+watch([activeTab, assetPageOpen, assetQuery, scannedAssetCode, assetStatusFilter, detail, requestDetail, requestOpen, requestAssetPickerOpen, requestType, requestAssetId], () => {
   if (!restoringHistory.value) replaceMobileHistory()
 })
 onMounted(() => {
@@ -340,6 +399,15 @@ onBeforeUnmount(() => {
 
     <section v-else-if="activeTab === 'messages'" class="mobile-message-page">
       <article class="mobile-system-message"><span class="mobile-system-message__icon"><el-icon><Memo /></el-icon></span><div><strong>系统信息</strong><p>资产领用、借用、退还和交接申请可在工作台发起。</p></div></article>
+      <div class="mobile-message-section-head"><strong>我的申请</strong><span>{{ myRequests.length }} 条</span></div>
+      <div v-if="myRequests.length" class="mobile-request-list">
+        <button v-for="item in myRequests" :key="item.id" type="button" class="mobile-request-item" @click="openRequestDetail(item)">
+          <span class="mobile-request-item__head"><strong>{{ item.type || '资产申请' }}</strong><em class="mobile-status" :class="statusClass(item.status)">{{ item.status || '-' }}</em></span>
+          <span class="mobile-request-item__no">{{ item.id }}</span>
+          <span class="mobile-request-item__meta"><span>{{ item.date || '-' }}</span><span v-if="item.approvalProvider === 'OA'">OA · {{ oaStatusText(item) }}</span><span v-if="item.oaCurrentOperators?.length">审批人：{{ item.oaCurrentOperators.join('、') }}</span></span>
+        </button>
+      </div>
+      <div v-else class="mobile-empty"><el-icon><Tickets /></el-icon><span>暂无申请记录</span></div>
     </section>
 
     <section v-else class="mobile-profile-page"><section class="mobile-profile-card"><span class="mobile-profile-avatar"><el-icon><User /></el-icon></span><div><strong>{{ user?.name || '同事' }}</strong><small>{{ user?.department || user?.company || 'ECP 统一账号' }}</small></div></section><button v-if="canSwitchToManager" class="mobile-profile-link mobile-profile-switch" type="button" @click="emit('switch-to-manager')"><span><el-icon><Switch /></el-icon>切换至管理端</span></button></section>
@@ -352,6 +420,8 @@ onBeforeUnmount(() => {
     </nav>
 
     <div v-if="detail" class="mobile-sheet-backdrop" @click.self="closeCurrentLayer"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><div class="mobile-sheet-head"><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></div><div class="mobile-detail-code">{{ displayAssetCode(detail) }}<span class="mobile-status" :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl class="mobile-detail-grid"><div><dt>分类</dt><dd>{{ detail.category || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>管理员</dt><dd>{{ detail.custodian || '-' }}</dd></div></dl><div v-if="isMine(detail)" class="mobile-detail-actions"><button type="button" @click="openRequest(['借用', '借用中'].includes(detail.status) ? '资产归还' : '资产退还', detail)">申请退还</button><button type="button" @click="openRequest('资产交接', detail)">发起交接</button></div></section></div>
+
+    <div v-if="requestDetail" class="mobile-sheet-backdrop" @click.self="closeCurrentLayer"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="申请详情"><div class="mobile-sheet-head"><h2>申请详情</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></div><div class="mobile-detail-code">{{ requestDetail.id }}<span class="mobile-status" :class="statusClass(requestDetail.status)">{{ requestDetail.status || '-' }}</span></div><dl class="mobile-detail-grid"><div><dt>申请类型</dt><dd>{{ requestDetail.type || '-' }}</dd></div><div><dt>申请人</dt><dd>{{ requestDetail.applicant || '-' }}</dd></div><div><dt>申请日期</dt><dd>{{ requestDetail.date || '-' }}</dd></div><div><dt>审批平台</dt><dd>{{ requestDetail.approvalProvider === 'OA' ? 'OA' : requestDetail.system || '-' }}</dd></div><div><dt>OA 流程编号</dt><dd>{{ oaProcessNumberText(requestDetail) }}</dd></div><div><dt>OA 单号</dt><dd>{{ requestDetail.externalApprovalId || requestDetail.approvalNo || '-' }}</dd></div><div><dt>OA 状态</dt><dd>{{ oaStatusText(requestDetail) }}</dd></div><div><dt>当前节点</dt><dd>{{ requestDetail.currentNode || '-' }}</dd></div><div><dt>当前审批人</dt><dd>{{ (requestDetail.oaCurrentOperators || []).join('、') || '-' }}</dd></div><div><dt>提交状态</dt><dd>{{ requestDetail.approvalProvider === 'OA' ? oaSubmitText(requestDetail) : '-' }}</dd></div><div><dt>OA 发起时间</dt><dd>{{ formatOaTime(requestDetail.oaCreatedAt) }}</dd></div><div><dt>最后同步</dt><dd>{{ formatOaTime(requestDetail.oaSyncedAt) }}</dd></div><div><dt>资产执行</dt><dd>{{ requestDetail.approvalProvider === 'OA' ? oaExecutionText(requestDetail) : '-' }}</dd></div><div><dt>申请说明</dt><dd>{{ requestDetail.reason || '-' }}</dd></div></dl><section class="mobile-request-assets"><h3>申请明细 <span>{{ requestAssetList.length }} 项</span></h3><ul v-if="requestAssetList.length"><li v-for="asset in requestAssetList" :key="asset.id"><strong>{{ asset.name || '资产' }}</strong><span>{{ displayAssetCode(asset) }}</span><small>{{ [asset.brand, asset.model].filter(Boolean).join(' ') || '-' }} · {{ asset.location || '-' }}</small></li></ul><p v-else class="mobile-request-assets__empty">{{ requestDetail.asset || '暂无关联资产明细' }}</p></section><div v-if="requestDetail.approvalProvider === 'OA' && (requestDetail.approvalSyncError || requestDetail.executionError)" class="mobile-request-warning"><strong>同步/执行异常</strong><p>{{ requestDetail.approvalSyncError || requestDetail.executionError }}</p></div></section></div>
 
     <AssetRequestDialog :model-value="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" mobile :asset-picker-open="requestAssetPickerOpen" @update:model-value="setRequestOpen" @update:asset-picker-open="setRequestAssetPickerOpen" @submitted="loadMobileData" />
     <div v-if="state.loading" class="mobile-loading" aria-live="polite">正在加载</div>
@@ -468,7 +538,11 @@ body:has(.mobile-app) .asset-request-dialog .el-dialog__footer { padding: 10px 1
 .mobile-workspace-action--teal { --action-accent: var(--m-teal); }
 .mobile-workspace-action--sky { --action-accent: var(--m-brand-strong); }
 .mobile-workspace-action--coral { --action-accent: var(--m-coral); }
-.mobile-message-page { margin: 0 -16px; padding: 12px 16px; background: var(--m-surface); }
+.mobile-message-page { margin: 0 -16px; padding: 12px 16px calc(18px + env(safe-area-inset-bottom)); display: grid; gap: 12px; align-content: start; background: var(--m-surface); }
+.mobile-message-section-head { padding-top: 14px; border-top: 1px solid var(--m-line-soft); display: flex; align-items: center; justify-content: space-between; gap: 10px; }.mobile-message-section-head strong { color: var(--m-ink); font-size: 15px; }.mobile-message-section-head span { color: var(--m-ink-3); font-size: 12px; }
+.mobile-request-list { display: grid; gap: 9px; }.mobile-request-item { width: 100%; border: 1px solid var(--m-line); border-radius: 10px; padding: 12px; display: grid; gap: 7px; color: var(--m-ink); background: #fff; text-align: left; }.mobile-request-item__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }.mobile-request-item__head strong { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }.mobile-request-item__head em { font-style: normal; }.mobile-request-item__no { color: var(--m-ink-3); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }.mobile-request-item__meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--m-ink-3); font-size: 12px; line-height: 1.45; }
+.mobile-request-assets { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--m-line-soft); }.mobile-request-assets h3 { margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--m-ink); font-size: 14px; }.mobile-request-assets h3 span { color: var(--m-ink-3); font-size: 12px; font-weight: 400; }.mobile-request-assets ul { margin: 0; padding: 0; display: grid; gap: 8px; list-style: none; }.mobile-request-assets li { padding: 10px; border: 1px solid var(--m-line-soft); border-radius: 9px; display: grid; gap: 4px; background: #f8fafc; }.mobile-request-assets li strong { color: var(--m-ink); font-size: 13px; }.mobile-request-assets li span { color: var(--m-ink-2); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }.mobile-request-assets li small { color: var(--m-ink-3); font-size: 11px; line-height: 1.45; }.mobile-request-assets__empty { margin: 0; color: var(--m-ink-3); font-size: 12px; line-height: 1.5; }
+.mobile-request-warning { margin-top: 14px; padding: 11px; border: 1px solid #f0d5cf; border-radius: 9px; color: var(--m-coral); background: var(--m-coral-tint); }.mobile-request-warning strong { font-size: 12px; }.mobile-request-warning p { margin: 4px 0 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
 .mobile-system-message { min-height: 58px; padding: 4px 0; display: flex; align-items: center; gap: 12px; color: var(--m-ink); }
 .mobile-system-message__icon { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 10px; display: grid; place-items: center; color: var(--m-amber); background: var(--m-amber-tint); font-size: 21px; }
 .mobile-system-message div { min-width: 0; display: grid; gap: 4px; }.mobile-system-message strong { font-size: 14px; }.mobile-system-message p { margin: 0; color: var(--m-ink-3); font-size: 12px; line-height: 1.45; }

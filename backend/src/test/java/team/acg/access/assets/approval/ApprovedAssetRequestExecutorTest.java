@@ -43,6 +43,24 @@ class ApprovedAssetRequestExecutorTest {
     }
 
     @Test
+    void usesTheRequestOperatorAsCustodianForOaReceives() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产领用", "A-1");
+        request.put("approvalProvider", "OA");
+        request.put("operator", "资产管理员甲");
+        request.put("receiveLocation", "一楼");
+        request.put("receiveDate", "2026-07-21");
+
+        executor.execute(request, ApprovedAssetRequestExecutor.Operator.oa());
+
+        ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
+        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture());
+        assertThat(fields.getValue().path("custodian").asText()).isEqualTo("资产管理员甲");
+    }
+
+    @Test
     void executesBorrowWithTheConfiguredDatesAndAuthenticatedApplicant() {
         AssetService assets = mock(AssetService.class);
         AssetPartyResolver parties = mock(AssetPartyResolver.class);

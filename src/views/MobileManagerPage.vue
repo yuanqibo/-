@@ -100,6 +100,24 @@ const historyReady = ref(false)
 const restoringHistory = ref(false)
 
 const pendingStatuses = new Set(['审批中', '待审批', '待执行'])
+const isOaApproval = (item: ApprovalRecord): boolean => item.approvalProvider === 'OA'
+const oaProcessNumber = (item: ApprovalRecord): string => {
+  const number = String(item.oaProcessNumber || '').trim()
+  if (number) return number
+  const fallback = String(item.externalApprovalId || item.approvalNo || '').trim()
+  return fallback ? `${fallback}（单号）` : '-'
+}
+const oaMobileStatus = (item: ApprovalRecord): string => {
+  if (item.submitStatus === 'FAILED') return 'OA 提交失败，需人工核对'
+  if (item.executionStatus === 'DEAD') return 'OA 已通过，资产执行失败，需人工处理'
+  if (item.executionStatus === 'FAILED') return 'OA 已通过，资产执行重试中'
+  if (item.oaStatus === 1) return 'OA 已通过'
+  if (item.oaStatus === 2) return 'OA 已驳回'
+  if (item.oaStatus === 3) return 'OA 状态未知'
+  if (item.oaStatus === 0) return 'OA 待审批'
+  if (item.approvalStatus === 'APPROVED' || item.status === '待执行') return 'OA 已通过，待执行'
+  return item.submitStatus === 'SUBMITTED' ? '已提交 OA，待同步' : 'OA 提交中'
+}
 const permissions = computed(() => new Set(props.user.permissionCodes || []))
 const can = (permission: string): boolean => permissions.value.has(permission)
 const canAny = (...codes: string[]): boolean => codes.some(can)
@@ -771,7 +789,7 @@ const cancelMobileDisposal = async (item: Pick<DisposalRecord, 'id'>): Promise<v
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '取消处置失败') }
 }
 const openDecision = (item: ApprovalRecord, nextDecision: ApprovalDecision): void => {
-  if (!canReview.value) return
+  if (!canReview.value || isOaApproval(item)) return
   navigateManager(() => {
     decisionItem.value = item
     decision.value = nextDecision
@@ -784,7 +802,7 @@ const closeDecision = (): void => {
   decisionReason.value = ''
 }
 const submitDecision = async (): Promise<void> => {
-  if (!decisionItem.value || !canReview.value || deciding.value) return
+  if (!decisionItem.value || !canReview.value || isOaApproval(decisionItem.value) || deciding.value) return
   deciding.value = true
   try {
     await decide(decisionItem.value.id, decision.value, decisionReason.value.trim(), props.user.name || '')
@@ -967,7 +985,7 @@ onBeforeUnmount(() => {
       </section>
       <section v-else class="manager-mobile-content">
         <p v-if="!canReview" class="manager-mobile-notice">当前 ECP 账号没有审批权限，仅可查看当前范围内的申请。</p>
-        <div v-if="pendingApprovals.length" class="manager-mobile-approval-list"><article v-for="item in pendingApprovals" :key="item.id"><div class="manager-mobile-approval-main"><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.applicant || '未填写申请人' }} · {{ item.date || '-' }}</small><small>{{ item.id }} · {{ item.asset || '未关联资产' }}</small></div><span class="manager-mobile-status is-pending">{{ item.status || '待审批' }}</span><div v-if="canReview" class="mobile-approval-actions"><button type="button" class="mobile-approval-actions__reject" @click="openDecision(item, 'reject')"><el-icon><Close /></el-icon>驳回</button><button type="button" class="mobile-approval-actions__approve" @click="openDecision(item, 'approve')"><el-icon><Check /></el-icon>同意</button></div></article></div>
+        <div v-if="pendingApprovals.length" class="manager-mobile-approval-list"><article v-for="item in pendingApprovals" :key="item.id"><div class="manager-mobile-approval-main"><strong>{{ item.type || '资产申请' }}</strong><small>{{ item.applicant || '未填写申请人' }} · {{ item.date || '-' }}</small><small>{{ item.id }} · {{ item.asset || '未关联资产' }}</small><small v-if="isOaApproval(item)">{{ oaMobileStatus(item) }} · OA 流程编号 {{ oaProcessNumber(item) }}</small><small v-if="isOaApproval(item)">当前审批人：{{ (item.oaCurrentOperators || []).join('、') || '-' }}</small></div><span class="manager-mobile-status is-pending">{{ item.status || '待审批' }}</span><div v-if="canReview && !isOaApproval(item)" class="mobile-approval-actions"><button type="button" class="mobile-approval-actions__reject" @click="openDecision(item, 'reject')"><el-icon><Close /></el-icon>驳回</button><button type="button" class="mobile-approval-actions__approve" @click="openDecision(item, 'approve')"><el-icon><Check /></el-icon>同意</button></div></article></div>
         <div v-else class="manager-mobile-empty"><el-icon><Tickets /></el-icon><span>暂无待审批申请</span></div>
       </section>
     </section>
