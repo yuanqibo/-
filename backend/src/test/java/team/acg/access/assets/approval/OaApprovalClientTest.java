@@ -33,6 +33,7 @@ class OaApprovalClientTest {
     private final AtomicReference<String> query = new AtomicReference<>("");
     private final AtomicBoolean failUserLookup = new AtomicBoolean(false);
     private final AtomicBoolean failProcessNumbers = new AtomicBoolean(false);
+    private final AtomicBoolean invalidRequestId = new AtomicBoolean(false);
 
     @BeforeEach
     void setUp() throws IOException {
@@ -94,6 +95,19 @@ class OaApprovalClientTest {
         JsonNode sent = read(body.get());
         assertThat(sent.path("detailData").isObject()).isTrue();
         assertThat(sent.path("detailData").isTextual()).isFalse();
+    }
+
+    @Test
+    void rejectsSentinelRequestIdReturnedWithSuccessTrue() {
+        invalidRequestId.set(true);
+        ObjectNode payload = mapper.createObjectNode();
+        payload.put("workflowId", 1028);
+        payload.putObject("detailData").putArray("root");
+
+        assertThatThrownBy(() -> client.createProcessWithDetailTable(payload))
+            .isInstanceOf(OaApprovalClient.OaApprovalException.class)
+            .hasMessageContaining("invalid requestId: -4")
+            .hasMessageContaining("workflowId=1028");
     }
 
     @Test
@@ -189,7 +203,9 @@ class OaApprovalClientTest {
             respond(exchange, 200, "{\"code\":0,\"msg\":\"ok\",\"data\":{\"id\":\"1437\","
                 + "\"workcode\":\"AG02101\",\"departmentid\":\"39\",\"name\":\"王振普\"},\"success\":true}");
         } else if ("/createProcessWithDetailTable".equals(currentPath)) {
-            respond(exchange, 200, "{\"code\":0,\"msg\":\"ok\",\"data\":\"5235999\",\"success\":true}");
+            respond(exchange, 200, invalidRequestId.get()
+                ? "{\"code\":0,\"msg\":\"创建oa审批流程成功 , 对应审批实例id已返回\",\"data\":\"-4\",\"success\":true}"
+                : "{\"code\":0,\"msg\":\"ok\",\"data\":\"5235999\",\"success\":true}");
         } else if ("/getOaMessageApprovalRecordByRequestId".equals(currentPath)) {
             respond(exchange, 200, "{\"code\":0,\"data\":{\"id\":4295443,\"requestId\":\"5235954\","
                 + "\"oaStatus\":1,\"createId\":1437,\"workFlowId\":\"602\",\"createTime\":1792993869,"

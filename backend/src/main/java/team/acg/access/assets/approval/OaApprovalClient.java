@@ -50,12 +50,19 @@ public class OaApprovalClient {
         if (payload == null || !payload.path("detailData").isObject()) {
             throw new IllegalArgumentException("OA approval detailData must be a JSON object");
         }
+        long workflowId = payload.path("workflowId").asLong(0);
+        if (workflowId <= 0) throw new IllegalArgumentException("OA approval workflowId is required");
         JsonNode response = post(CREATE_WITH_DETAIL_PATH, payload.toString(),
             "application/json; charset=UTF-8");
         String requestId = required(response.path("data").asText(""),
             "OA approval creation returned no requestId");
-        long workflowId = payload.path("workflowId").asLong(0);
-        if (workflowId <= 0) throw new IllegalArgumentException("OA approval workflowId is required");
+        // The gateway can answer success=true with a sentinel such as -4 when OA
+        // rejects the form (for example an over-long detail field). Treat only a
+        // positive numeric id as a created process so the local order rolls back.
+        if (!requestId.matches("[1-9]\\d*")) {
+            throw new OaApprovalException("OA approval creation returned an invalid requestId: " + requestId
+                + " (workflowId=" + workflowId + ", msg=" + abbreviate(response.path("msg").asText("")) + ")");
+        }
         return requestId;
     }
 
