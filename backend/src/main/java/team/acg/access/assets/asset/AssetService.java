@@ -614,6 +614,7 @@ public class AssetService {
                 asset.put("location", location);
                 copyText(fields, asset, "custodian");
                 asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);
+                clearLegacyOwnerState(asset);
                 asset.put("receiveType", publicReceive ? "公共领用" : "个人领用");
                 asset.put("publicReceive", publicReceive);
                 asset.put("legacyUseType", publicReceive ? 2 : 1);
@@ -629,6 +630,7 @@ public class AssetService {
                 copyText(fields, asset, "note");
                 asset.put("location", location);
                 asset.put("owner", "未分配"); asset.put("ownerSubject", ""); asset.put("status", "空闲");
+                clearLegacyOwnerState(asset);
                 asset.put("receiveDate", ""); asset.put("returnDate", date(requiredField(fields, "date")));
                 lifecycle(asset, fields, "资产退库", requiredField(fields, "operator") + " 办理 " + name + " 退库");
             }
@@ -644,6 +646,7 @@ public class AssetService {
                 asset.put("location", location);
                 copyText(fields, asset, "custodian");
                 asset.put("owner", borrower); asset.put("ownerSubject", borrowerSubject);
+                clearLegacyOwnerState(asset);
                 asset.put("status", requiresSignature ? "借用待签字" : "借用");
                 asset.put("borrowDate", date(requiredField(fields, "date")));
                 String expected = fields.path("expectedReturnDates").path(asset.path("id").asText()).asText(fields.path("expectedReturnDate").asText());
@@ -658,6 +661,7 @@ public class AssetService {
                 copyText(fields, asset, "note");
                 asset.put("location", location);
                 asset.put("owner", "未分配"); asset.put("ownerSubject", ""); asset.put("status", "空闲");
+                clearLegacyOwnerState(asset);
                 asset.put("borrowDate", ""); asset.put("expectedReturnDate", ""); asset.put("returnDate", date(requiredField(fields, "date")));
                 lifecycle(asset, fields, "借用归还", requiredField(fields, "operator") + " 办理 " + name + " 归还");
             }
@@ -670,6 +674,7 @@ public class AssetService {
                 copyText(fields, asset, "company", "companyUnionId", "department", "departmentUnionId", "note");
                 asset.put("location", location);
                 asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);
+                clearLegacyOwnerState(asset);
                 asset.put("handoverDate", date(requiredField(fields, "date"))); asset.put("handoverType", fields.path("handoverType").asText("员工交接"));
                 if (AssetPartyResolver.PUBLIC_AREA_SUBJECT.equals(receiverSubject)
                     || !workflowPolicy.requiresEmployeeSignature(
@@ -836,6 +841,16 @@ public class AssetService {
         return fields.path("publicReceive").asBoolean(false)
             || "公共领用".equals(fields.path("receiveType").asText())
             || AssetPartyResolver.PUBLIC_AREA_SUBJECT.equals(fields.path("receiverSubject").asText());
+    }
+
+    /**
+     * AMS offboarding flags describe the owner that was synchronized from the
+     * legacy system. Once a local command assigns the asset to someone else
+     * they are stale, and would otherwise label the new owner as offboarded.
+     */
+    private void clearLegacyOwnerState(ObjectNode asset) {
+        asset.remove("legacyOwnerJobStatus");
+        asset.remove("ownerIsOffboarded");
     }
 
     private boolean isImportAction(String action) {
