@@ -436,6 +436,12 @@ public class AssetService {
         } else {
             selected.values().forEach(asset -> applyCommand(action, asset, commandFields));
         }
+        selected.forEach((assetId, asset) -> {
+            JsonNode previous = before.get(assetId);
+            if (previous == null || !previous.path("status").asText().equals(asset.path("status").asText())) {
+                clearLegacyStatusState(asset);
+            }
+        });
         List<JsonNode> updated = assets.stream()
             .filter(asset -> !"cancel-inbound".equals(action) || !selected.containsKey(asset.path("id").asText()))
             .map(asset -> (JsonNode) selected.getOrDefault(asset.path("id").asText(), (ObjectNode) asset))
@@ -851,6 +857,20 @@ public class AssetService {
     private void clearLegacyOwnerState(ObjectNode asset) {
         asset.remove("legacyOwnerJobStatus");
         asset.remove("ownerIsOffboarded");
+        clearLegacyStatusState(asset);
+    }
+
+    /**
+     * Once a local command changes the lifecycle state the AMS status snapshot
+     * is stale. Dropping it keeps the catalog from showing the legacy label
+     * (for example "领用中") after a local return or handover.
+     */
+    private void clearLegacyStatusState(ObjectNode asset) {
+        asset.remove("legacyStatusDisplay");
+        asset.remove("legacyStatusKind");
+        asset.remove("legacyAssetStatus");
+        asset.remove("legacyQuoteStatus");
+        asset.remove("legacyStatusVerified");
     }
 
     private boolean isImportAction(String action) {

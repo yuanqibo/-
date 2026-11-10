@@ -65,12 +65,10 @@ export const displayAssetCode = (asset: Pick<AssetRecord, 'id' | 'assetCode' | '
 /** The source label takes precedence when a synced asset is in an external workflow. */
 export const displayAssetStatus = (asset: Pick<AssetRecord, 'status' | 'legacyStatusDisplay'> | null | undefined): string => {
   const status = String(asset?.status || '').trim()
-  // OA disposal is managed locally; AMS has no disposal API and may keep
-  // reporting the previous source status until its own record catches up.
-  if (status === '处置中' || status === '已处置') return status
-  const sourceStatus = String(asset?.legacyStatusDisplay || '').trim()
-  if (sourceStatus) return sourceStatus
-  return status === '借用中' ? '借用' : status || '-'
+  // The local catalog is the source of truth after the AMS integration is
+  // disabled; the legacy label is only a fallback for rows without a status.
+  if (status) return status === '借用中' ? '借用' : status
+  return String(asset?.legacyStatusDisplay || '').trim() || '-'
 }
 
 /** The legacy AMS asset payload uses jobStatus=2 for an offboarded owner. */

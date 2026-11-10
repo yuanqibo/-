@@ -32,6 +32,7 @@ class AssetServiceOwnerStateTest {
         ObjectNode asset = (ObjectNode) mapper.readTree("""
             {"id":"A-1","name":"笔记本","category":"电脑","status":"领用",
              "owner":"沈宇","ownerSubject":"u-old","legacyOwnerJobStatus":2,"ownerIsOffboarded":true,
+             "legacyStatusDisplay":"领用中","legacyAssetStatus":24,"legacyStatusVerified":true,
              "location":"总部","department":"达人服务商部"}
             """);
         when(repository.findAll()).thenReturn(List.of(asset));
@@ -52,5 +53,7 @@ class AssetServiceOwnerStateTest {
         assertThat(updated.path("ownerSubject").asText()).isEqualTo("u-new");
         assertThat(updated.has("legacyOwnerJobStatus")).isFalse();
         assertThat(updated.has("ownerIsOffboarded")).isFalse();
+        assertThat(updated.has("legacyStatusDisplay")).isFalse();
+        assertThat(updated.has("legacyAssetStatus")).isFalse();
     }
 }
