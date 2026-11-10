@@ -493,8 +493,7 @@ public class AssetService {
     }
 
     private boolean isLocalDisposalWorkflow(String action) {
-        return legacySyncEnabled && legacySyncReadOnly && legacyOperationGateway != null
-            && LOCAL_DISPOSAL_ACTIONS.contains(action);
+        return legacySyncEnabled && legacySyncReadOnly && LOCAL_DISPOSAL_ACTIONS.contains(action);
     }
 
     @Transactional

@@ -155,6 +155,37 @@ class AssetServiceLegacyProxyTest {
     }
 
     @Test
+    void allowsLocalDisposalWhenTheAmsOperationProxyIsNotLoaded() throws Exception {
+        AssetRepository repository = mock(AssetRepository.class);
+        AssetOperationRepository operations = mock(AssetOperationRepository.class);
+        PortalReferenceCatalog references = mock(PortalReferenceCatalog.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<LegacyAssetOperationGateway> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(null);
+        when(references.categories()).thenReturn(Set.of("电脑"));
+        when(references.locations()).thenReturn(Set.of("总部"));
+
+        ObjectNode before = mapper.createObjectNode().put("id", "legacy-asset-8")
+            .put("name", "待处置电脑").put("category", "电脑").put("location", "总部")
+            .put("owner", "未分配").put("ownerSubject", "").put("status", "空闲");
+        before.putArray("lifecycle");
+        when(repository.findAll()).thenReturn(List.of(before));
+        when(repository.findAllRecords()).thenReturn(Map.of(
+            "legacy-asset-8", new AssetRepository.AssetRecord(before, 1L)));
+
+        AssetService service = new AssetService(repository, mapper, references, mock(AssetCodeGenerator.class),
+            mock(AssetWorkflowPolicy.class), operations, mock(SelfServiceAssetScopeService.class), provider);
+        setBoolean(service, "legacySyncEnabled", true);
+        setBoolean(service, "legacySyncReadOnly", true);
+
+        List<JsonNode> started = service.execute("disposal-start", List.of("legacy-asset-8"),
+            mapper.createObjectNode().put("date", "2026-09-18")
+                .put("disposalId", "CZ202609180001").put("operator", "管理员"));
+        assertThat(started).singleElement().extracting(asset -> asset.path("status").asText())
+            .isEqualTo("处置中");
+    }
+
+    @Test
     void cancellationDoesNotValidateOwnerSubjectsOnUnrelatedLegacyAssets() throws Exception {
         AssetRepository repository = mock(AssetRepository.class);
         AssetOperationRepository operations = mock(AssetOperationRepository.class);
