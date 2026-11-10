@@ -44,8 +44,8 @@ public class AssetService {
         "处置中", "已处置", "已报废");
     private static final Set<String> UNASSIGNED = Set.of("空闲", "闲置", "上架", "待验收");
     private static final Set<String> ASSIGNABLE = Set.of("空闲");
-    private static final Set<String> UNSUPPORTED_LEGACY_DISPOSAL_ACTIONS = Set.of(
-        "disposal-start", "disposal-complete");
+    private static final Set<String> LOCAL_DISPOSAL_ACTIONS = Set.of(
+        "disposal-start", "disposal-complete", "disposal-cancel");
     private static final Set<String> PENDING_SIGNATURE_STATUSES = Set.of("领用待签字", "借用待签字", "交接待签字");
     private static final Set<String> CURRENT_USAGE_FIELDS = Set.of(
         "ownerSubject", "company", "companyUnionId", "department", "departmentUnionId",
@@ -389,10 +389,6 @@ public class AssetService {
     public List<JsonNode> execute(String action, List<String> assetIds, JsonNode fields) {
         if (action == null || action.isBlank()) throw new IllegalArgumentException("Asset action is required");
         boolean delegated = legacyOperationGateway != null && legacyOperationGateway.supports(action);
-        if (requiresLegacyDisposalIntegration(action)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "Legacy AMS does not expose a disposal API; this disposal cannot be completed from the portal");
-        }
         boolean localDisposalWorkflow = isLocalDisposalWorkflow(action);
         if (!delegated && !localDisposalWorkflow) assertWritable();
         int maximum = isImportAction(action) ? MAX_ASSETS : 500;
@@ -498,12 +494,7 @@ public class AssetService {
 
     private boolean isLocalDisposalWorkflow(String action) {
         return legacySyncEnabled && legacySyncReadOnly && legacyOperationGateway != null
-            && "disposal-cancel".equals(action);
-    }
-
-    private boolean requiresLegacyDisposalIntegration(String action) {
-        return legacySyncEnabled && legacySyncReadOnly && legacyOperationGateway != null
-            && UNSUPPORTED_LEGACY_DISPOSAL_ACTIONS.contains(action);
+            && LOCAL_DISPOSAL_ACTIONS.contains(action);
     }
 
     @Transactional

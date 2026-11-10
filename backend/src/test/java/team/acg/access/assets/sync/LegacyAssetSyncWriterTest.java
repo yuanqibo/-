@@ -205,6 +205,21 @@ class LegacyAssetSyncWriterTest {
     }
 
     @Test
+    void preservesLocalDisposalStatusWhileAmsStillReportsTheAssetAsAvailable() {
+        JsonNode current = mapper.createObjectNode().put("id", "legacy-asset-13")
+            .put("status", "处置中").put("disposalId", "CZ202611100001")
+            .set("lifecycle", mapper.createArrayNode());
+        when(assets.find("legacy-asset-13")).thenReturn(current);
+
+        writer.upsert(mapper.createObjectNode().put("assetId", 13).put("assetStatus", 1), syncedAt);
+
+        var captured = org.mockito.ArgumentCaptor.forClass(JsonNode.class);
+        verify(assets).upsertFromSync(captured.capture(), eq(syncedAt));
+        assertThat(captured.getValue().path("status").asText()).isEqualTo("处置中");
+        assertThat(captured.getValue().path("disposalId").asText()).isEqualTo("CZ202611100001");
+    }
+
+    @Test
     void clearsLocalEcpSubjectWhenAmsReportsADifferentOwner() {
         JsonNode current = mapper.createObjectNode().put("id", "legacy-asset-12")
             .put("owner", "李雷").put("ownerSubject", "ecp-user-12").put("status", "领用")

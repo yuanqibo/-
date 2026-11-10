@@ -82,7 +82,7 @@ class AssetServiceLegacyProxyTest {
     }
 
     @Test
-    void blocksDisposalStartWhenLegacyAmsOwnsTheCatalogButDoesNotExposeDisposalOperations() throws Exception {
+    void allowsLocalDisposalStartWhenLegacyAmsOwnsTheCatalogButDoesNotExposeDisposalOperations() throws Exception {
         AssetRepository repository = mock(AssetRepository.class);
         AssetOperationRepository operations = mock(AssetOperationRepository.class);
         PortalReferenceCatalog references = mock(PortalReferenceCatalog.class);
@@ -107,14 +107,51 @@ class AssetServiceLegacyProxyTest {
         setBoolean(service, "legacySyncEnabled", true);
         setBoolean(service, "legacySyncReadOnly", true);
 
-        assertThatThrownBy(() -> service.execute("disposal-start", List.of("legacy-asset-8"),
-                mapper.createObjectNode().put("date", "2026-09-18")
-                    .put("disposalId", "CZ202609180001").put("operator", "管理员")))
-            .hasMessageContaining("does not expose a disposal API");
-        verify(repository, never()).replaceAll(any(), any(), any());
+        List<JsonNode> started = service.execute("disposal-start", List.of("legacy-asset-8"),
+            mapper.createObjectNode().put("date", "2026-09-18")
+                .put("disposalId", "CZ202609180001").put("operator", "管理员"));
+        assertThat(started).singleElement().extracting(asset -> asset.path("status").asText())
+            .isEqualTo("处置中");
+        assertThat(started.get(0).path("disposalId").asText()).isEqualTo("CZ202609180001");
+        verify(repository).replaceAll(any(), any(), any());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.execute("receive",
                 List.of("legacy-asset-8"), mapper.createObjectNode()))
             .hasMessageContaining("Asset catalog is read-only while legacy AMS is the source of truth");
+    }
+
+    @Test
+    void allowsLocalDisposalCompletionWhenLegacyAmsOwnsTheCatalogButDoesNotExposeDisposalOperations() throws Exception {
+        AssetRepository repository = mock(AssetRepository.class);
+        AssetOperationRepository operations = mock(AssetOperationRepository.class);
+        PortalReferenceCatalog references = mock(PortalReferenceCatalog.class);
+        LegacyAssetOperationGateway gateway = mock(LegacyAssetOperationGateway.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<LegacyAssetOperationGateway> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(gateway);
+        when(gateway.supports(any())).thenReturn(false);
+        when(references.categories()).thenReturn(Set.of("电脑"));
+        when(references.locations()).thenReturn(Set.of("总部"));
+
+        ObjectNode before = mapper.createObjectNode().put("id", "legacy-asset-8")
+            .put("name", "待处置电脑").put("category", "电脑").put("location", "总部")
+            .put("owner", "未分配").put("ownerSubject", "").put("status", "处置中")
+            .put("disposalPreviousStatus", "空闲").put("disposalId", "CZ202609180001");
+        before.putArray("lifecycle");
+        when(repository.findAll()).thenReturn(List.of(before));
+        when(repository.findAllRecords()).thenReturn(Map.of(
+            "legacy-asset-8", new AssetRepository.AssetRecord(before, 1L)));
+
+        AssetService service = new AssetService(repository, mapper, references, mock(AssetCodeGenerator.class),
+            mock(AssetWorkflowPolicy.class), operations, mock(SelfServiceAssetScopeService.class), provider);
+        setBoolean(service, "legacySyncEnabled", true);
+        setBoolean(service, "legacySyncReadOnly", true);
+
+        List<JsonNode> completed = service.execute("disposal-complete", List.of("legacy-asset-8"),
+            mapper.createObjectNode().put("date", "2026-09-19")
+                .put("disposalId", "CZ202609180001").put("operator", "OA审批"));
+        assertThat(completed).singleElement().extracting(asset -> asset.path("status").asText())
+            .isEqualTo("已处置");
+        verify(repository).replaceAll(any(), any(), any());
     }
 
     @Test

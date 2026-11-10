@@ -9,6 +9,7 @@ import team.acg.access.assets.asset.AssetRepository;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Set;
 
 @Service
 public class LegacyAssetSyncWriter {
@@ -26,6 +27,7 @@ public class LegacyAssetSyncWriter {
         ObjectNode mapped = map(source, syncedAt);
         JsonNode previous = assets.find(mapped.path("id").asText());
         preserveLocalPartyIdentity(mapped, previous);
+        preserveLocalDisposalStatus(mapped, previous);
         ObjectNode next = previous != null && previous.isObject() ? (ObjectNode) previous.deepCopy() : mapper.createObjectNode();
         mapped.fields().forEachRemaining(field -> next.set(field.getKey(), field.getValue()));
         if (!next.has("lifecycle")) next.set("lifecycle", mapper.createArrayNode());
@@ -59,6 +61,19 @@ public class LegacyAssetSyncWriter {
             return;
         }
         if (owner.isBlank() || "未分配".equals(owner)) mapped.put("ownerSubject", "");
+    }
+
+    /**
+     * OA disposal is a local workflow because AMS has no disposal write API.
+     * Keep its state when a scheduled AMS snapshot still reports the asset as
+     * available or otherwise unchanged; the disposal record remains auditable.
+     */
+    private void preserveLocalDisposalStatus(ObjectNode mapped, JsonNode previous) {
+        if (previous == null || !previous.isObject()) return;
+        String disposalId = previous.path("disposalId").asText("").trim();
+        String status = previous.path("status").asText("").trim();
+        if (disposalId.isEmpty() || !Set.of("处置中", "已处置").contains(status)) return;
+        mapped.put("status", status);
     }
 
     void markDeleted(long sourceAssetId, String assetCode, Instant syncedAt) {
