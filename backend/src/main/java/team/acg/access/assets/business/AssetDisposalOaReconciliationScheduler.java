@@ -53,6 +53,13 @@ public class AssetDisposalOaReconciliationScheduler {
         } catch (Exception error) {
             log.warn("OA disposal operator lookup failed: {}", error.getMessage());
         }
+        Map<String, String> processNumbers = Map.of();
+        try {
+            Map<String, String> resolved = client.processNumbers(requestIds);
+            if (resolved != null) processNumbers = resolved;
+        } catch (Exception error) {
+            log.warn("OA disposal process number lookup failed: {}", error.getMessage());
+        }
 
         boolean changed = false;
         for (JsonNode node : items) {
@@ -70,6 +77,8 @@ public class AssetDisposalOaReconciliationScheduler {
                 if (status.recordId() > 0) item.put("oaRecordId", status.recordId());
                 ArrayNode operatorArray = item.putArray("oaCurrentOperators");
                 operators.getOrDefault(requestId, List.of()).forEach(operatorArray::add);
+                String processNumber = text(processNumbers.getOrDefault(requestId, ""));
+                if (!processNumber.isEmpty()) item.put("oaProcessNumber", processNumber);
                 item.remove("oaSyncError");
 
                 switch (status.oaStatus()) {

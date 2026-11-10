@@ -135,6 +135,7 @@ class AssetDisposalOaEndToEndTest {
         assertThat(detail.get("dj").path("fieldValue").asText()).isEqualTo("1999.50");
         assertThat(detail.get("zjfy").path("fieldValue").asText()).isEqualTo("0");
         assertThat(detail.get("sl").path("fieldValue").asText()).isEqualTo("1");
+        assertThat(detail.get("bz").path("fieldValue").asText()).contains("申请时状态：空闲");
 
         JsonNode submitted = findDisposal(created.path("item").path("id").asText());
         assertThat(submitted.path("approvalProvider").asText()).isEqualTo("OA");
@@ -150,6 +151,7 @@ class AssetDisposalOaEndToEndTest {
         assertThat(approved.path("approvalStatus").asText()).isEqualTo("APPROVED");
         assertThat(approved.path("status").asText()).isEqualTo("已处置");
         assertThat(approved.path("assets").get(0).path("status").asText()).isEqualTo("已处置");
+        assertThat(approved.path("oaProcessNumber").asText()).isEqualTo("access-xz-test");
         assertThat(asset("D-OA-1").path("status").asText()).isEqualTo("已处置");
     }
 
@@ -244,6 +246,8 @@ class AssetDisposalOaEndToEndTest {
                 + "\"success\":true}";
         } else if (OaApprovalClient.CURRENT_OPERATORS_PATH.equals(path)) {
             response = "{\"code\":0,\"data\":[{\"requestId\":6001028,\"userName\":\"王振普\"}],\"success\":true}";
+        } else if (OaApprovalClient.PROCESS_NUMBERS_PATH.equals(path)) {
+            response = "{\"code\":0,\"data\":[{\"requestId\":6001028,\"requestMark\":\"access-xz-test\"}],\"success\":true}";
         } else {
             respond(exchange, 404, "{\"code\":404,\"msg\":\"not found\",\"success\":false}");
             return;

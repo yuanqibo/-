@@ -130,7 +130,9 @@ public class AssetDisposalOaFormMapper implements OaApprovalFormMapper {
         List<String> parts = new ArrayList<>();
         addPart(parts, "分类", asset.path("category").asText(""));
         addPart(parts, "序列号", asset.path("sn").asText(""));
-        addPart(parts, "申请时状态", asset.path("status").asText(""));
+        String applicationStatus = text(asset.path("disposalPreviousStatus").asText(""));
+        if (applicationStatus.isEmpty()) applicationStatus = asset.path("status").asText("");
+        addPart(parts, "申请时状态", applicationStatus);
         addPart(parts, "资产标签", asset.path("assetTag").asText(""));
         return String.join("；", parts);
     }
