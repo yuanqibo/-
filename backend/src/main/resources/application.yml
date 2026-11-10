@@ -73,6 +73,9 @@ asset-portal:
       - request-type: 资产领用
         workflow-id: ${OA_APPROVAL_WORKFLOW_ID:602}
         detail-table: ${OA_APPROVAL_DETAIL_TABLE:formtable_main_38_dt1}
+      - request-type: 资产处置
+        workflow-id: ${OA_APPROVAL_DISPOSAL_WORKFLOW_ID:1028}
+        detail-table: ${OA_APPROVAL_DISPOSAL_DETAIL_TABLE:formtable_main_40_dt1}
       # Add one list item per request type after its OA form is published.
       # A mapper alone is not enough; the type is routed to OA only when a
       # workflow and detail table are explicitly configured here.

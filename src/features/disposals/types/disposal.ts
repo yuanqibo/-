@@ -12,6 +12,12 @@ export type DisposalAssetLine = AssetRecord & {
 export type DisposalRecord = {
   id: string
   status: DisposalStatus
+  approvalProvider?: 'OA' | 'LOCAL'
+  approvalNo?: string
+  approvalStatus?: string
+  oaStatus?: number
+  oaProcessNumber?: string
+  currentNode?: string
   disposalType: string
   company: string
   operator: string

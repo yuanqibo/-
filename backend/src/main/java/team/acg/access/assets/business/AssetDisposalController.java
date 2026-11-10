@@ -6,12 +6,15 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.idanchuang.ecp.sdk.spring.annotation.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import team.acg.access.assets.asset.AssetService;
+import team.acg.access.assets.approval.OaApprovalService;
 import team.acg.access.assets.auth.RequestIdentityService;
+import team.acg.access.assets.ecp.EcpDirectoryUserService;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -31,13 +34,19 @@ public class AssetDisposalController {
     private final AssetService assetService;
     private final RequestIdentityService identityService;
     private final ObjectMapper mapper;
+    private final OaApprovalService oaApproval;
+    private final ObjectProvider<EcpDirectoryUserService> directoryUsers;
 
     public AssetDisposalController(BusinessDataRepository repository, AssetService assetService,
-                                   RequestIdentityService identityService, ObjectMapper mapper) {
+                                   RequestIdentityService identityService, ObjectMapper mapper,
+                                   OaApprovalService oaApproval,
+                                   ObjectProvider<EcpDirectoryUserService> directoryUsers) {
         this.repository = repository;
         this.assetService = assetService;
         this.identityService = identityService;
         this.mapper = mapper;
+        this.oaApproval = oaApproval;
+        this.directoryUsers = directoryUsers;
     }
 
     @GetMapping
@@ -64,8 +73,9 @@ public class AssetDisposalController {
             throw new IllegalArgumentException("Disposal order requires between 1 and 500 assets");
         }
 
-        List<JsonNode> visibleAssets = identityService.current(request)
-            .map(identity -> assetService.findAccessibleByIds(identity, assetIds))
+        var identity = identityService.current(request);
+        List<JsonNode> visibleAssets = identity
+            .map(value -> assetService.findAccessibleByIds(value, assetIds))
             .orElseGet(assetService::list);
         Map<String, JsonNode> byId = new LinkedHashMap<>();
         visibleAssets.forEach(asset -> {
@@ -80,6 +90,7 @@ public class AssetDisposalController {
 
         String id = "CZ" + LocalDateTime.now().format(ORDER_TIME);
         String operator = identityService.trustedName(request, command.operator());
+        String applicant = identity.map(RequestIdentityService.Identity::name).orElse(operator);
         ObjectNode fields = actorFields(request, operator);
         fields.put("date", LocalDate.now().toString());
         fields.put("disposalId", id);
@@ -91,14 +102,26 @@ public class AssetDisposalController {
         ObjectNode item = mapper.createObjectNode();
         item.put("id", id);
         item.put("status", "待处置");
+        item.put("type", "资产处置");
+        item.put("applicant", applicant);
         item.put("disposalType", disposalType);
         item.put("company", text(command.company()).isEmpty() ? companyOf(byId.values()) : text(command.company()));
         item.put("operator", operator);
+        item.put("reason", description);
+        item.put("date", LocalDate.now().toString());
         item.put("amount", nonNegative(command.amount(), "Disposal amount cannot be negative"));
         item.put("fee", nonNegative(command.fee(), "Disposal fee cannot be negative"));
         item.put("description", description);
         item.put("createdAt", java.time.Instant.now().toString());
         item.put("createdDate", LocalDate.now().toString());
+        identity.ifPresent(value -> {
+            item.put("applicantSubject", value.subject());
+            item.put("applicantDirectorySubject", value.directorySubject());
+            item.put("department", value.department());
+        });
+        item.put("applicantEmployeeCode", resolveEmployeeCode(identity.orElse(null)));
+        ArrayNode assetIdValues = item.putArray("assetIds");
+        assetIds.forEach(assetIdValues::add);
         if (!text(command.returnDate()).isEmpty()) item.put("returnDate", text(command.returnDate()));
 
         ArrayNode lines = mapper.createArrayNode();
@@ -113,6 +136,27 @@ public class AssetDisposalController {
         item.set("assets", lines);
         item.put("assetCount", lines.size());
 
+        if (oaApproval.enabled() && oaApproval.supports("资产处置")) {
+            RequestIdentityService.Identity initiator = identity.orElseThrow(() ->
+                new IllegalStateException("ECP identity is required to start an OA approval"));
+            OaApprovalService.StartResult started = oaApproval.start(item, initiator);
+            item.put("system", "OA审批");
+            item.put("approvalProvider", "OA");
+            item.put("approvalNo", started.requestId());
+            item.put("externalApprovalId", started.requestId());
+            item.put("oaUserId", started.oaUser().id());
+            item.put("oaDepartmentId", started.oaUser().departmentId());
+            item.put("oaRequestName", started.requestName());
+            item.put("approvalStatus", "PENDING");
+            item.put("oaStatus", 0);
+            item.put("submitStatus", "SUBMITTED");
+            item.put("currentNode", "OA审批中");
+            item.put("oaSubmittedAt", java.time.Instant.now().toString());
+        } else {
+            item.put("system", "本地审批");
+            item.put("approvalProvider", "LOCAL");
+        }
+
         BusinessDataRepository.Snapshot saved = prepend(item);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
             "item", item, "version", saved.version()));
@@ -123,6 +167,10 @@ public class AssetDisposalController {
     @Transactional
     public ResponseEntity<?> complete(@PathVariable String id, HttpServletRequest request) {
         ObjectNode item = requireItem(id);
+        if ("OA".equals(item.path("approvalProvider").asText())
+            && item.path("oaStatus").asInt(-1) == 0) {
+            throw new IllegalArgumentException("OA审批中，审批通过后才能完成处置");
+        }
         List<String> assetIds = lineIds(item, Set.of("待处置"));
         if (assetIds.isEmpty()) throw new IllegalArgumentException("Disposal order has no pending assets");
         ObjectNode fields = actorFields(request, "系统");
@@ -132,6 +180,10 @@ public class AssetDisposalController {
         updateLines(item, new HashSet<>(assetIds), "已处置");
         item.put("status", deriveStatus(item));
         item.put("completedAt", java.time.Instant.now().toString());
+        if ("OA".equals(item.path("approvalProvider").asText())) {
+            item.put("approvalStatus", "APPROVED");
+            item.put("currentNode", "已归档");
+        }
         return ok(updateStored(item));
     }
 
@@ -141,6 +193,9 @@ public class AssetDisposalController {
     public ResponseEntity<?> cancel(@PathVariable String id, @RequestBody(required = false) CancelDisposal command,
                                     HttpServletRequest request) {
         ObjectNode item = requireItem(id);
+        if ("OA".equals(item.path("approvalProvider").asText())) {
+            throw new IllegalArgumentException("OA审批处置单不能从资产系统取消，请按OA审批结果处理");
+        }
         Set<String> cancellable = new LinkedHashSet<>(lineIds(item, Set.of("待处置", "已处置")));
         List<String> requested = command == null || command.assetIds() == null || command.assetIds().isEmpty()
             ? new ArrayList<>(cancellable) : normalizedIds(command.assetIds());
@@ -246,6 +301,17 @@ public class AssetDisposalController {
     private String companyOf(Collection<JsonNode> assets) {
         return assets.stream().map(asset -> asset.path("ownerCompany").asText(asset.path("company").asText("")))
             .filter(value -> !value.isBlank()).findFirst().orElse("");
+    }
+
+    private String resolveEmployeeCode(RequestIdentityService.Identity identity) {
+        if (identity == null || identity.directorySubject().isBlank()) return "";
+        EcpDirectoryUserService service = directoryUsers.getIfAvailable();
+        if (service == null) return "";
+        try {
+            return service.requireBySubject(identity.directorySubject()).employeeCode();
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     private double nonNegative(Double value, String message) {

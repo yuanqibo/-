@@ -121,16 +121,18 @@ public class OaApprovalService {
     }
 
     private List<String> requestAssetIds(ObjectNode request) {
+        String requestType = text(request.path("type").asText(""));
+        int maxAssets = "资产处置".equals(requestType) ? 500 : 100;
         JsonNode values = request.path("assetIds");
-        if (!values.isArray() || values.isEmpty() || values.size() > 100) {
-            throw new IllegalArgumentException("资产领用申请必须包含 1 到 100 项资产");
+        if (!values.isArray() || values.isEmpty() || values.size() > maxAssets) {
+            throw new IllegalArgumentException(requestType + "申请必须包含 1 到 " + maxAssets + " 项资产");
         }
         List<String> ids = new ArrayList<>();
         LinkedHashSet<String> unique = new LinkedHashSet<>();
         values.forEach(value -> {
             String id = text(value.asText(""));
             if (id.isEmpty() || !unique.add(id)) {
-                throw new IllegalArgumentException("资产领用申请包含无效或重复的资产 ID");
+                throw new IllegalArgumentException(requestType + "申请包含无效或重复的资产 ID");
             }
             ids.add(id);
         });

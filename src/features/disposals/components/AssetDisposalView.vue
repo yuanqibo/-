@@ -32,6 +32,7 @@ type CancellableDisposal = {
 }
 const disposalColumns = reactive<DisposalColumn[]>([
   { key: 'status', label: '处置单状态', width: 112, defaultWidth: 112, minWidth: 72 },
+  { key: 'approval', label: '审批状态', width: 150, defaultWidth: 150, minWidth: 88 },
   { key: 'id', label: '处置单号', width: 190, defaultWidth: 190, minWidth: 96 },
   { key: 'type', label: '处置类型', width: 112, defaultWidth: 112, minWidth: 68 },
   { key: 'company', label: '所属/承租公司', width: 170, defaultWidth: 170, minWidth: 88 },
@@ -87,10 +88,16 @@ const cancellableLines = computed(() => detailCurrent.value?.assets.filter((line
 const statusClass = (status: string): string => ({
   待处置: 'pending', 已处置: 'done', 已取消: 'cancelled', 部分取消: 'partial'
 }[status] || 'neutral')
-const canComplete = (item: { readonly assets: readonly { readonly status: string }[] }): boolean =>
-  item.assets.some((line) => line.status === '待处置')
-const canCancel = (item: { readonly assets: readonly { readonly status: string }[] }): boolean =>
-  item.assets.some((line) => line.status !== '已取消')
+type ApprovalAwareDisposal = {
+  readonly approvalProvider?: string
+  readonly oaStatus?: number
+  readonly assets: readonly { readonly status: string }[]
+}
+const canComplete = (item: ApprovalAwareDisposal): boolean =>
+  (item.approvalProvider !== 'OA' || item.oaStatus === 1)
+  && item.assets.some((line) => line.status === '待处置')
+const canCancel = (item: ApprovalAwareDisposal): boolean =>
+  item.approvalProvider !== 'OA' && item.assets.some((line) => line.status !== '已取消')
 const money = (value?: number | null): string => `¥${Number(value || 0).toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`
 const timestamp = (value?: string): string => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'
 
@@ -219,6 +226,7 @@ onBeforeUnmount(stopColumnResize)
             <tbody>
               <tr v-for="item in filteredRows" :key="item.id">
                 <td><span class="disposal-status" :class="statusClass(item.status)">{{ item.status }}</span></td>
+                <td>{{ item.approvalProvider === 'OA' ? (item.currentNode || 'OA审批中') : '-' }}</td>
                 <td><button class="disposal-link" type="button" @click="openDetail(item)">{{ item.id }}</button></td>
                 <td>{{ item.disposalType }}</td><td>{{ item.company || '-' }}</td><td>{{ item.operator || '-' }}</td><td>{{ item.assetCount }}</td>
                 <td>{{ money(item.amount) }}</td><td>{{ money(item.fee) }}</td><td>{{ timestamp(item.createdAt) }}</td><td>{{ timestamp(item.completedAt) }}</td>
@@ -243,6 +251,8 @@ onBeforeUnmount(stopColumnResize)
         <div class="disposal-detail-form">
           <div class="disposal-readonly-field"><span>处置单号</span><strong>{{ detailCurrent.id }}</strong></div>
           <div class="disposal-readonly-field"><span>处置状态</span><strong>{{ detailCurrent.status }}</strong></div>
+          <div class="disposal-readonly-field"><span>审批状态</span><strong>{{ detailCurrent.approvalProvider === 'OA' ? (detailCurrent.currentNode || 'OA审批中') : '本地' }}</strong></div>
+          <div v-if="detailCurrent.approvalNo" class="disposal-readonly-field"><span>OA审批单号</span><strong>{{ detailCurrent.approvalNo }}</strong></div>
           <div class="disposal-readonly-field"><span>处置类型</span><strong>{{ detailCurrent.disposalType }}</strong></div>
           <div class="disposal-readonly-field"><span>经办人</span><strong>{{ detailCurrent.operator || '-' }}</strong></div>
           <div class="disposal-readonly-field"><span>所属/承租公司</span><strong>{{ detailCurrent.company || '-' }}</strong></div>
