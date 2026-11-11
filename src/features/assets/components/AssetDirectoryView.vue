@@ -2107,7 +2107,7 @@ onBeforeUnmount(clearCreateValidationTimer)
             <el-form-item class="field" label="订单号"><el-input v-model="createDraft.orderNo" placeholder="请输入" /></el-form-item>
             <el-form-item class="field asset-unit-field" label="计量单位"><el-input v-model="createDraft.unit" placeholder="请输入" @focus="placeCreateUnitCaret" /></el-form-item>
             <el-form-item class="field" label="购置方式" prop="purchaseMethod"><el-select v-model="createDraft.purchaseMethod" :class="{ 'has-value': Boolean(createDraft.purchaseMethod) }" placement="bottom-start" placeholder="请选择"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-            <el-form-item class="field" label="备注"><el-input v-model="createDraft.note" type="textarea" :rows="1" placeholder="请输入" /></el-form-item>
+            <el-form-item class="field wide" label="备注"><el-input v-model="createDraft.note" type="textarea" :rows="3" placeholder="请输入" /></el-form-item>
             <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="createDraft.rent" :min="0" :precision="2" :controls="false" align="left" placeholder="请输入" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
           </div>
         </section>
@@ -2133,7 +2133,7 @@ onBeforeUnmount(clearCreateValidationTimer)
             <el-form-item class="field" label="联系人"><el-input v-model="createDraft.supplierContact" placeholder="请输入" /></el-form-item>
             <el-form-item class="field" label="联系方式"><el-input v-model="createDraft.supplierPhone" placeholder="请输入" /></el-form-item>
             <el-form-item class="field" label="维保到期时间"><el-date-picker v-model="createDraft.warrantyDate" value-format="YYYY-MM-DD" placeholder="请选择" /></el-form-item>
-            <el-form-item class="field wide" label="维保说明"><el-input v-model="createDraft.warrantyNote" type="textarea" :rows="1" placeholder="请输入" /></el-form-item>
+            <el-form-item class="field wide" label="维保说明"><el-input v-model="createDraft.warrantyNote" type="textarea" :rows="2" placeholder="请输入" /></el-form-item>
           </div>
         </section>
       </el-form>
@@ -2179,7 +2179,7 @@ onBeforeUnmount(clearCreateValidationTimer)
               <el-form-item class="field" label="订单号"><el-input v-model="editForm.orderNo" placeholder="请输入" /></el-form-item>
               <el-form-item class="field asset-unit-field" label="计量单位"><el-input v-model="editForm.unit" placeholder="请输入" @focus="placeCreateUnitCaret" /></el-form-item>
               <el-form-item class="field" label="购置方式" required><el-select v-model="editForm.purchaseMethod" :class="{ 'has-value': Boolean(editForm.purchaseMethod) }" placement="bottom-start"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-              <el-form-item class="field" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="2" placeholder="请输入" /></el-form-item>
+              <el-form-item class="field wide" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="3" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="editForm.rent" :min="0" :precision="2" :controls="false" align="left" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
             </div>
           </section>

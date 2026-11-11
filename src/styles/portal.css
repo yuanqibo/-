@@ -16659,7 +16659,7 @@ body.is-resizing-column * {
 /* Keep asset entry and editing grids compact, with a consistent field width. */
 .asset-create-dialog,
 .asset-edit-dialog {
-  width: min(1120px, 94vw) !important;
+  width: min(1240px, 96vw) !important;
 }
 
 .asset-create-dialog .asset-create-form,
@@ -16679,15 +16679,15 @@ body.is-resizing-column * {
 
 .asset-create-dialog .asset-form-grid,
 .asset-edit-dialog .asset-form-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 36px;
-  row-gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 24px;
+  row-gap: 20px;
 }
 
 .asset-create-dialog .asset-form-grid .field,
 .asset-edit-dialog .asset-form-grid .field {
-  grid-template-columns: 108px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 10px;
   min-height: 40px;
   min-width: 0;
   align-items: center;
@@ -16695,19 +16695,25 @@ body.is-resizing-column * {
 
 .asset-create-dialog .asset-form-grid .field.wide,
 .asset-edit-dialog .asset-form-grid .field.wide {
-  grid-column: auto;
+  grid-column: span 2;
 }
 
 .asset-create-dialog .asset-form-grid .el-form-item__label,
 .asset-edit-dialog .asset-form-grid .el-form-item__label {
-  width: 108px;
-  min-width: 108px;
+  width: 130px;
+  min-width: 130px;
   min-height: 40px;
+  padding-top: 0;
   font-size: 14px;
-  justify-content: flex-end;
-  text-align: right;
+  justify-content: flex-start;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.asset-create-dialog .asset-form-grid .el-form-item__label::after,
+.asset-edit-dialog .asset-form-grid .el-form-item__label::after {
+  content: "：";
 }
 
 .asset-create-dialog .asset-form-grid .el-form-item__content,
@@ -16775,7 +16781,7 @@ body.is-resizing-column * {
 .asset-create-dialog .asset-create-form textarea,
 .asset-edit-dialog .asset-edit-form textarea {
   min-height: 40px;
-  height: 40px;
+  height: auto;
   line-height: 18px;
   padding-top: 8px;
   resize: vertical;
@@ -16904,11 +16910,11 @@ body.is-resizing-column * {
 }
 
 .asset-create-dialog .el-dialog__body {
-  padding: 18px;
+  padding: 22px 24px;
 }
 
 .asset-create-dialog .el-dialog__footer {
-  padding: 12px 18px 14px;
+  padding: 12px 24px 16px;
 }
 
 .asset-create-dialog .asset-create-form {
@@ -16924,8 +16930,8 @@ body.is-resizing-column * {
 }
 
 .asset-create-dialog .asset-form-grid {
-  column-gap: 36px;
-  row-gap: 16px;
+  column-gap: 24px;
+  row-gap: 20px;
 }
 
 .asset-create-dialog .asset-form-grid .field.wide {
@@ -16933,15 +16939,16 @@ body.is-resizing-column * {
 }
 
 .asset-create-dialog .asset-form-grid .field {
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 7px;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 10px;
   min-height: 40px;
 }
 
 .asset-create-dialog .asset-form-grid .el-form-item__label {
-  width: 104px;
-  min-width: 104px;
+  width: 130px;
+  min-width: 130px;
   min-height: 40px;
+  padding-top: 0;
   font-size: 14px;
 }
 
@@ -16966,7 +16973,7 @@ body.is-resizing-column * {
 }
 
 .asset-create-dialog .asset-create-form textarea {
-  height: 40px;
+  height: auto;
   line-height: 18px;
   padding-top: 8px;
 }
