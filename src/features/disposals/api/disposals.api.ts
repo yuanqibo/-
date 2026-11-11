@@ -36,3 +36,11 @@ export const syncDisposalOaStatus = async (id: string): Promise<DisposalRecord[]
   invalidateAssetDataCache()
   return items
 }
+
+export const confirmDisposalReturn = async (id: string, reason: string): Promise<DisposalRecord[]> => {
+  const items = (await apiRequest<DisposalListResponse>(`/api/asset-disposals/${encodeURIComponent(id)}/confirm-return`, {
+    method: 'POST', body: { reason }
+  })).items || []
+  invalidateAssetDataCache()
+  return items
+}

@@ -1,5 +1,5 @@
 import { readonly, reactive, toRefs } from 'vue'
-import { cancelDisposal, completeDisposal, createDisposal, fetchDisposals, syncDisposalOaStatus } from '../api/disposals.api'
+import { cancelDisposal, completeDisposal, confirmDisposalReturn, createDisposal, fetchDisposals, syncDisposalOaStatus } from '../api/disposals.api'
 import type { DisposalDraft, DisposalRecord } from '../types/disposal'
 
 const state = reactive({
@@ -38,5 +38,8 @@ const syncOaStatus = async (id: string): Promise<DisposalRecord[]> => {
   state.items = items
   return items
 }
+const confirmReturn = async (id: string, reason: string): Promise<void> => {
+  state.items = await confirmDisposalReturn(id, reason)
+}
 
-export const useDisposals = () => ({ ...toRefs(readonly(state)), load, create, complete, cancel, syncOaStatus })
+export const useDisposals = () => ({ ...toRefs(readonly(state)), load, create, complete, cancel, syncOaStatus, confirmReturn })

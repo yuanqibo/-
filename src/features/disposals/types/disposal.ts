@@ -21,6 +21,10 @@ export type DisposalRecord = {
   oaSyncError?: string
   oaCurrentOperators?: string[]
   currentNode?: string
+  releasedAt?: string
+  releasedBy?: string
+  releaseReason?: string
+  releaseNote?: string
   disposalType: string
   company: string
   operator: string

@@ -135,7 +135,9 @@ public class AssetDisposalController {
             ObjectNode line = asset.deepCopy();
             line.put("assetId", assetId);
             line.put("status", "待处置");
-            line.put("previousStatus", asset.path("status").asText("空闲"));
+            String originalStatus = byId.get(assetId).path("status").asText("空闲");
+            line.put("previousStatus", originalStatus);
+            line.put("disposalPreviousStatus", originalStatus);
             lines.add(line);
         });
         item.set("assets", lines);
@@ -228,6 +230,48 @@ public class AssetDisposalController {
         assetService.execute("disposal-cancel", requested, fields);
         updateLines(item, new HashSet<>(requested), "已取消");
         item.put("status", deriveStatus(item));
+        item.put("updatedAt", java.time.Instant.now().toString());
+        return ok(updateStored(item));
+    }
+
+    /**
+     * Confirms that an OA disposal process has been returned or rejected in OA
+     * while the gateway still reports it as pending. The release is explicit
+     * because a return to the initiator is indistinguishable from a normal
+     * pending approval through the gateway; the real OA status is preserved.
+     */
+    @PostMapping("/{id}/confirm-return")
+    @RequirePermission(permissions = "asset:disposal:cancel")
+    @Transactional
+    public ResponseEntity<?> confirmReturn(@PathVariable String id,
+                                           @RequestBody(required = false) ReturnDisposal command,
+                                           HttpServletRequest request) {
+        ObjectNode item = requireItem(id);
+        if (!"OA".equals(item.path("approvalProvider").asText())) {
+            throw new IllegalArgumentException("Only OA disposal orders support return confirmation");
+        }
+        if (item.hasNonNull("releasedAt") || "RETURNED".equals(item.path("approvalStatus").asText())) {
+            throw new IllegalArgumentException("Disposal assets have already been released");
+        }
+        if (item.path("oaStatus").asInt(-1) != 0) {
+            throw new IllegalArgumentException("OA status is no longer pending; refresh the OA status instead");
+        }
+        List<String> assetIds = lineIds(item, Set.of("待处置"));
+        if (assetIds.isEmpty()) throw new IllegalArgumentException("Disposal order has no pending assets");
+        ObjectNode fields = actorFields(request, "系统");
+        fields.put("date", LocalDate.now().toString());
+        fields.put("disposalId", id);
+        fields.put("reason", command == null ? "" : text(command.reason()));
+        fields.put("note", "人工确认 OA 已退回/驳回，释放处置中资产");
+        assetService.execute("disposal-cancel", assetIds, fields);
+        updateLines(item, new HashSet<>(assetIds), "已取消");
+        item.put("status", deriveStatus(item));
+        item.put("approvalStatus", "RETURNED");
+        item.put("currentNode", "OA已退回，资产已释放");
+        item.put("releasedAt", java.time.Instant.now().toString());
+        item.put("releasedBy", fields.path("operator").asText("系统"));
+        item.put("releaseReason", fields.path("reason").asText(""));
+        item.put("releaseNote", "人工确认 OA 已退回；OA 网关状态未改写");
         item.put("updatedAt", java.time.Instant.now().toString());
         return ok(updateStored(item));
     }
@@ -346,4 +390,5 @@ public class AssetDisposalController {
     public record CreateDisposal(String disposalType, String company, String operator, Double amount, Double fee,
                                  String description, String returnDate, List<String> assetIds) {}
     public record CancelDisposal(List<String> assetIds, String reason) {}
+    public record ReturnDisposal(String reason) {}
 }

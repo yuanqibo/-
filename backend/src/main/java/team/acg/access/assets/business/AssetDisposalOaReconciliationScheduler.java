@@ -67,6 +67,7 @@ public class AssetDisposalOaReconciliationScheduler {
             ObjectNode item = (ObjectNode) node;
             if (!"OA".equals(text(item.path("approvalProvider").asText("")))) continue;
             if (item.path("oaStatus").asInt(-1) != 0) continue;
+            if (isReleased(item)) continue;
             String requestId = text(item.path("approvalNo").asText(""));
             if (requestId.isEmpty()) continue;
             changed |= reconcileItem(item, requestId, operators, processNumbers);
@@ -98,6 +99,7 @@ public class AssetDisposalOaReconciliationScheduler {
         if (target == null) throw new IllegalArgumentException("Disposal order not found: " + disposalId);
         if (!"OA".equals(text(target.path("approvalProvider").asText("")))
             || target.path("oaStatus").asInt(-1) != 0) return false;
+        if (isReleased(target)) return false;
 
         String requestId = text(target.path("approvalNo").asText(""));
         if (requestId.isEmpty()) return false;
@@ -165,10 +167,15 @@ public class AssetDisposalOaReconciliationScheduler {
             JsonNode item = node;
             if (!"OA".equals(text(item.path("approvalProvider").asText("")))) continue;
             if (item.path("oaStatus").asInt(-1) != 0) continue;
+            if (isReleased(item)) continue;
             String requestId = text(item.path("approvalNo").asText(""));
             if (!requestId.isEmpty()) ids.add(requestId);
         }
         return List.copyOf(ids);
+    }
+
+    private boolean isReleased(JsonNode item) {
+        return item.hasNonNull("releasedAt") || "RETURNED".equals(text(item.path("approvalStatus").asText("")));
     }
 
     private void complete(ObjectNode item, String requestId) {

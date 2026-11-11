@@ -188,6 +188,59 @@ class AssetDisposalOaEndToEndTest {
         assertThat(asset("D-OA-1").path("status").asText()).isEqualTo("空闲");
     }
 
+    @Test
+    void recordsTheOriginalAssetStatusOnTheDisposalLine() throws Exception {
+        ObjectNode created = createDisposal();
+
+        JsonNode line = findDisposal(created.path("item").path("id").asText()).path("assets").get(0);
+        assertThat(line.path("previousStatus").asText()).isEqualTo("空闲");
+        assertThat(line.path("disposalPreviousStatus").asText()).isEqualTo("空闲");
+    }
+
+    @Test
+    void doesNotReleaseWhileOaStillReportsPending() throws Exception {
+        ObjectNode created = createDisposal();
+
+        scheduler.reconcilePendingDisposals();
+
+        JsonNode pending = findDisposal(created.path("item").path("id").asText());
+        assertThat(pending.path("approvalStatus").asText()).isEqualTo("PENDING");
+        assertThat(pending.path("oaStatus").asInt()).isZero();
+        assertThat(asset("D-OA-1").path("status").asText()).isEqualTo("处置中");
+    }
+
+    @Test
+    void releasesTheAssetAfterExplicitOaReturnConfirmation() throws Exception {
+        ObjectNode created = createDisposal();
+        String disposalId = created.path("item").path("id").asText();
+
+        String response = mvc.perform(post("/api/asset-disposals/{id}/confirm-return", disposalId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"OA 已退回\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+
+        JsonNode released = findDisposal(disposalId);
+        assertThat(mapper.readTree(response).path("items").isArray()).isTrue();
+        assertThat(released.path("oaStatus").asInt()).isZero();
+        assertThat(released.path("approvalStatus").asText()).isEqualTo("RETURNED");
+        assertThat(released.path("status").asText()).isEqualTo("已取消");
+        assertThat(released.path("assets").get(0).path("status").asText()).isEqualTo("已取消");
+        assertThat(released.path("releasedAt").asText()).isNotBlank();
+        assertThat(asset("D-OA-1").path("status").asText()).isEqualTo("空闲");
+        assertThat(asset("D-OA-1").path("disposalId").asText()).isEmpty();
+
+        scheduler.reconcilePendingDisposals();
+        JsonNode afterReconcile = findDisposal(disposalId);
+        assertThat(afterReconcile.path("approvalStatus").asText()).isEqualTo("RETURNED");
+        assertThat(afterReconcile.path("oaStatus").asInt()).isZero();
+        assertThat(asset("D-OA-1").path("status").asText()).isEqualTo("空闲");
+
+        mvc.perform(post("/api/asset-disposals/{id}/confirm-return", disposalId)
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isBadRequest());
+    }
+
     private ObjectNode createDisposal() throws Exception {
         ObjectNode command = mapper.createObjectNode();
         command.put("disposalType", "报废");
