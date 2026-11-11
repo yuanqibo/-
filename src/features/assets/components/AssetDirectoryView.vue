@@ -2079,7 +2079,7 @@ onBeforeUnmount(clearCreateValidationTimer)
           <div class="asset-form-section-head"><h3>使用信息</h3></div>
           <div class="asset-form-grid">
             <el-form-item class="field" label="人员姓名">
-              <el-autocomplete v-model="createDraft.owner" clearable :fetch-suggestions="directorySearch" :trigger-on-focus="false" placeholder="搜索姓名、工号、邮箱或手机号" @input="clearCreatePersonIdentity" @select="selectCreatePerson">
+              <el-autocomplete v-model="createDraft.owner" clearable :fetch-suggestions="directorySearch" :trigger-on-focus="false" placeholder="人员搜索" @input="clearCreatePersonIdentity" @select="selectCreatePerson">
                 <template #default="{ item }"><div class="standard-person-option"><strong>{{ item.name }}</strong><span>{{ item.account }} · {{ item.department }}</span></div></template>
               </el-autocomplete>
             </el-form-item>

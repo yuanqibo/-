@@ -160,6 +160,7 @@ const rowDraft = (headers: string[], values: string[], rowNumber: number, mode: 
     receiveDate: normalizeDate(raw.receiveDate || ''),
     warrantyDate: normalizeDate(raw.warrantyDate || '') || '未设置',
     condition: raw.condition === '维修中' ? '维修' : raw.condition || '正常',
+    purchaseMethod: raw.purchaseMethod === '调拨入库' ? '调拨' : raw.purchaseMethod || '',
     owner: raw.owner || (raw.ownerSubject ? '待服务端解析' : '未分配'),
     status: ['故障', '维修', '维修中'].includes(raw.condition) ? '维修中' : raw.owner || raw.ownerSubject || raw.receiveDate ? '领用' : '空闲',
     type: raw.category
