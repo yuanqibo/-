@@ -13,6 +13,7 @@ import { useAssets } from '../../features/assets/composables/useAssets'
 import type { ApprovalRecord } from '../../features/approvals/types/approval'
 import PortalNavIcon from './PortalNavIcon.vue'
 import { subnavScrollState } from './subnav-scroll-state'
+import { assetGroupOwnsPath } from './asset-subnav'
 
 type LayoutSection = 'auto' | 'assets' | 'system' | 'none'
 
@@ -296,8 +297,11 @@ const syncActiveLayout = (): void => {
   void restoreSubnavScroll()
 }
 
+// A group must only open when the route belongs to its own path tree. ECP menus
+// can contain duplicated child paths, and scanning them made unrelated modules
+// such as stocktake expand the settings group.
 const hasActiveAssetChild = (item: PortalMenuItem): boolean =>
-  assetChildren(item.id).some((child) => route.path === child.path)
+  assetGroupOwnsPath(item.path, route.path)
 
 const toggleAssetGroup = (id: string): void => {
   const next = new Set(openAssetGroups.value)

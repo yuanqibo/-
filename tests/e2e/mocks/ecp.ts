@@ -46,11 +46,16 @@ const routes: Array<RouteRecordRaw & { path: string }> = [
   { path: '/system/forms', name: 'e2e-forms', component: () => import('../../../src/views/SystemFormsPage.vue') }
 ]
 
+const hasDuplicatedStocktakeMenu = (): boolean => {
+  try { return localStorage.getItem('e2e:duplicate-stocktake-menu') === '1' } catch { return false }
+}
+
 const assetSettingsChildren: TestMenu[] = [
   { id: 'assetLocationSettings', parentId: 'assetSettings', title: '位置管理', path: '/assets/settings/locations', pageKey: 'asset.portal.settings.locations', order: 31, permissionCodes: ['asset:location_settings:view'], featureCodes: ['PORTAL_ASSETS'] },
   { id: 'assetCategorySettings', parentId: 'assetSettings', title: '资产分类', path: '/assets/settings/categories', pageKey: 'asset.portal.settings.categories', order: 32, permissionCodes: ['asset:category_settings:view'], featureCodes: ['PORTAL_ASSETS'] },
   { id: 'assetCodeRules', parentId: 'assetSettings', title: '资产编码规则', path: '/assets/settings/code-rules', pageKey: 'asset.portal.settings.code-rules', order: 33, permissionCodes: ['asset:code_rules:view'], featureCodes: ['PORTAL_ASSETS'] },
-  { id: 'assetLabelTemplateSettings', parentId: 'assetSettings', title: '标签模板设置', path: '/assets/settings/label-templates', pageKey: 'asset.portal.settings.label-templates', order: 34, permissionCodes: ['asset:label_template_settings:view'], featureCodes: ['PORTAL_ASSETS'] }
+  { id: 'assetLabelTemplateSettings', parentId: 'assetSettings', title: '标签模板设置', path: '/assets/settings/label-templates', pageKey: 'asset.portal.settings.label-templates', order: 34, permissionCodes: ['asset:label_template_settings:view'], featureCodes: ['PORTAL_ASSETS'] },
+  ...(hasDuplicatedStocktakeMenu() ? [{ id: 'stocktakeUnderSettings', parentId: 'assetSettings', title: '资产盘点', path: '/assets/stocktake', pageKey: 'asset.portal.stocktake', order: 35, permissionCodes: ['asset:stocktake:view'], featureCodes: ['PORTAL_ASSETS'] }] : [])
 ]
 const menuTree: TestMenu[] = [
   { id: 'home', title: '首页', path: '/', pageKey: 'asset.portal.home', order: 10, permissionCodes: ['asset:item:view'], featureCodes: ['PORTAL_HOME'] },

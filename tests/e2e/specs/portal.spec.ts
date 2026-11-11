@@ -626,6 +626,21 @@ test.describe('登录后门户质量回归', () => {
     await expect(parent).toHaveAttribute('aria-expanded', 'false')
   })
 
+  test('资产盘点不会被资产设置中重复的菜单路径带开', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '侧栏展开状态在桌面项目执行')
+    await page.addInitScript(() => {
+      try { localStorage.setItem('e2e:duplicate-stocktake-menu', '1') } catch { /* ignore */ }
+    })
+    await openApp(page, '/assets/stocktake')
+    const duplicated = await page.evaluate(() => Boolean((window as any).__ASSET_PORTAL_ECP_CONTEXT__?.menuItems.some(
+      (item: { path: string; parentId: string }) => item.path === '/assets/stocktake' && item.parentId === 'assetSettings')))
+    expect(duplicated, '异常菜单应包含挂在资产设置下的盘点路径').toBe(true)
+    const parent = page.locator('.asset-subnav-parent').filter({ hasText: '资产设置' })
+    await expect(parent).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.locator('.asset-subnav-group')).not.toHaveClass(/open/)
+    await expect(page.locator('.asset-subnav-children')).toBeHidden()
+  })
+
   test('当前一级模块锁定且重复点击不会跳转', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '一级侧栏导航在桌面项目执行')
     const cases = [
