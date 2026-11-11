@@ -169,6 +169,25 @@ class AssetDisposalOaEndToEndTest {
         assertThat(asset("D-OA-1").path("status").asText()).isEqualTo("空闲");
     }
 
+    @Test
+    void syncsTheOaRejectionFromTheDisposalDetail() throws Exception {
+        ObjectNode created = createDisposal();
+        String disposalId = created.path("item").path("id").asText();
+        OA_STATUS.set(2);
+
+        String response = mvc.perform(post("/api/asset-disposals/{id}/sync", disposalId))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+
+        JsonNode rejected = findDisposal(disposalId);
+        assertThat(mapper.readTree(response).path("items").isArray()).isTrue();
+        assertThat(rejected.path("oaStatus").asInt()).isEqualTo(2);
+        assertThat(rejected.path("approvalStatus").asText()).isEqualTo("REJECTED");
+        assertThat(rejected.path("status").asText()).isEqualTo("已取消");
+        assertThat(rejected.path("assets").get(0).path("status").asText()).isEqualTo("已取消");
+        assertThat(asset("D-OA-1").path("status").asText()).isEqualTo("空闲");
+    }
+
     private ObjectNode createDisposal() throws Exception {
         ObjectNode command = mapper.createObjectNode();
         command.put("disposalType", "报废");

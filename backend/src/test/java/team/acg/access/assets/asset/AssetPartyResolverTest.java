@@ -254,6 +254,47 @@ class AssetPartyResolverTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void doesNotInheritTheLegacyMailboxForAnIdleAsset() {
+        ObjectProvider<EcpDirectoryUserService> provider = mock(ObjectProvider.class);
+        ObjectProvider<EcpSelectableDirectoryService> selectableProvider = mock(ObjectProvider.class);
+        EcpSecurityPolicy policy = mock(EcpSecurityPolicy.class);
+        AssetPartyResolver resolver = new AssetPartyResolver(provider, selectableProvider, policy);
+        ObjectNode asset = mapper.createObjectNode()
+            .put("id", "A-IDLE").put("status", "空闲").put("owner", "历史员工");
+        asset.set("legacySourcePayload", mapper.createObjectNode()
+            .put("employeeName", "历史员工").put("email", "old@example.com"));
+
+        List<JsonNode> enriched = resolver.enrichOwnerEmails(List.of(asset), "Bearer session-token");
+
+        assertThat(enriched.get(0).path("owner").asText()).isEqualTo("历史员工");
+        assertThat(enriched.get(0).path("email").asText()).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void usesTheDirectoryMailboxInsteadOfTheLegacyMailboxForTheCurrentOwner() {
+        ObjectProvider<EcpDirectoryUserService> provider = mock(ObjectProvider.class);
+        ObjectProvider<EcpSelectableDirectoryService> selectableProvider = mock(ObjectProvider.class);
+        EcpSelectableDirectoryService selectable = mock(EcpSelectableDirectoryService.class);
+        EcpSecurityPolicy policy = mock(EcpSecurityPolicy.class);
+        EcpUserProfile profile = mock(EcpUserProfile.class);
+        when(selectableProvider.getIfAvailable()).thenReturn(selectable);
+        when(selectable.snapshot("Bearer session-token")).thenReturn(
+            new EcpSelectableDirectoryService.DirectorySnapshot(List.of(), List.of(), List.of(profile)));
+        when(profile.unionId()).thenReturn("user-1");
+        when(profile.name()).thenReturn("李雷");
+        when(profile.email()).thenReturn("lilei@example.com");
+        AssetPartyResolver resolver = new AssetPartyResolver(provider, selectableProvider, policy);
+        ObjectNode asset = mapper.createObjectNode().put("id", "A-CURRENT").put("owner", "李雷");
+        asset.set("legacySourcePayload", mapper.createObjectNode().put("email", "old@example.com"));
+
+        List<JsonNode> enriched = resolver.enrichOwnerEmails(List.of(asset), "Bearer session-token");
+
+        assertThat(enriched.get(0).path("email").asText()).isEqualTo("lilei@example.com");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void fallsBackToTheApplicationDirectoryWhenSessionDirectoryIsUnavailable() {
         ObjectProvider<EcpDirectoryUserService> provider = mock(ObjectProvider.class);
         ObjectProvider<EcpSelectableDirectoryService> selectableProvider = mock(ObjectProvider.class);

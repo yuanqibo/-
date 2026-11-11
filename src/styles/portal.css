@@ -12607,6 +12607,12 @@ td .link {
   text-overflow: ellipsis;
 }
 
+.disposal-readonly-field > strong.disposal-sync-error {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
 .borrow-return-table th,
 .borrow-return-table td {
   height: 32px;

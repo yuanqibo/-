@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.idanchuang.ecp.sdk.spring.annotation.PermissionSpec;
+import com.idanchuang.ecp.sdk.spring.annotation.RequireAnyPermission;
 import com.idanchuang.ecp.sdk.spring.annotation.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.ObjectProvider;
@@ -36,17 +38,20 @@ public class AssetDisposalController {
     private final ObjectMapper mapper;
     private final OaApprovalService oaApproval;
     private final ObjectProvider<EcpDirectoryUserService> directoryUsers;
+    private final AssetDisposalOaReconciliationScheduler oaReconciliation;
 
     public AssetDisposalController(BusinessDataRepository repository, AssetService assetService,
                                    RequestIdentityService identityService, ObjectMapper mapper,
                                    OaApprovalService oaApproval,
-                                   ObjectProvider<EcpDirectoryUserService> directoryUsers) {
+                                   ObjectProvider<EcpDirectoryUserService> directoryUsers,
+                                   AssetDisposalOaReconciliationScheduler oaReconciliation) {
         this.repository = repository;
         this.assetService = assetService;
         this.identityService = identityService;
         this.mapper = mapper;
         this.oaApproval = oaApproval;
         this.directoryUsers = directoryUsers;
+        this.oaReconciliation = oaReconciliation;
     }
 
     @GetMapping
@@ -160,6 +165,20 @@ public class AssetDisposalController {
         BusinessDataRepository.Snapshot saved = prepend(item);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
             "item", item, "version", saved.version()));
+    }
+
+    @PostMapping("/{id}/sync")
+    @RequireAnyPermission({
+        @PermissionSpec("asset:disposal:create"),
+        @PermissionSpec("asset:disposal:complete"),
+        @PermissionSpec("asset:disposal:cancel")
+    })
+    @Transactional
+    public ResponseEntity<?> sync(@PathVariable String id) {
+        oaReconciliation.reconcileOne(id);
+        BusinessDataRepository.Snapshot saved = repository.find(SNAPSHOT_TYPE)
+            .orElseThrow(() -> new IllegalArgumentException("Disposal order not found: " + id));
+        return ok(saved);
     }
 
     @PatchMapping("/{id}/complete")

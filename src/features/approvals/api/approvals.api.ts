@@ -11,7 +11,7 @@ export type RequestOperator = {
 }
 
 export const fetchApprovals = async (): Promise<ApprovalRecord[]> =>
-  (await apiRequest<BusinessDataPayload>('/api/business-data')).values?.requests || []
+  (await apiRequest<BusinessDataPayload>('/api/business-data/requests')).values?.requests || []
 
 export const decideApproval = async (id: string, decision: ApprovalDecision, reason: string, operator: string): Promise<ApprovalRecord[]> =>
   (await apiRequest<{ items: ApprovalRecord[] }>(`/api/business-data/requests/${encodeURIComponent(id)}/decision`, {

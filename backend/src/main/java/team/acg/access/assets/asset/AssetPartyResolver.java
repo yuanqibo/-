@@ -25,6 +25,8 @@ import java.util.Set;
 public class AssetPartyResolver {
     public static final String PUBLIC_AREA_SUBJECT = "asset:public-area";
     static final String LEGACY_OWNER_SUBJECT_PREFIX = "asset:legacy-owner:";
+    private static final Set<String> NO_CURRENT_OWNER_STATUSES = Set.of(
+        "空闲", "闲置", "上架", "待验收", "处置中", "已处置", "已报废");
     private final ObjectProvider<EcpDirectoryUserService> directoryUsers;
     private final ObjectProvider<EcpSelectableDirectoryService> selectableDirectory;
     private final EcpSecurityPolicy securityPolicy;
@@ -267,10 +269,12 @@ public class AssetPartyResolver {
         if (party == null && profile == null) party = byApplicationName.get(identity.name());
 
         ObjectNode enriched = (ObjectNode) asset.deepCopy();
-        copyLegacyValue(enriched, "email", "email");
-        copyLegacyValue(enriched, "employeeCode", "employeeCode", "employeeNo");
-        copyLegacyValue(enriched, "department", "departmentName", "department");
-        copyLegacyValue(enriched, "departmentUnionId", "departmentUnionId", "departmentId");
+        if (legacyMatchesOwner(asset, identity.name())) {
+            copyLegacyValue(enriched, "email", "email");
+            copyLegacyValue(enriched, "employeeCode", "employeeCode", "employeeNo");
+            copyLegacyValue(enriched, "department", "departmentName", "department");
+            copyLegacyValue(enriched, "departmentUnionId", "departmentUnionId", "departmentId");
+        }
         if (profile != null) applyProfile(enriched, profile);
         else if (party != null) applyPartyFields(enriched, party);
         return enriched.equals(asset) ? asset : enriched;
@@ -294,30 +298,42 @@ public class AssetPartyResolver {
     }
 
     private OwnerIdentity ownerIdentity(JsonNode asset) {
+        if (NO_CURRENT_OWNER_STATUSES.contains(assetText(asset, "status"))) {
+            return new OwnerIdentity("", "", "", "");
+        }
+        String name = assetText(asset, "owner");
+        // A legacy employeeName describes the last historical user, not the
+        // current one. Never use it to populate the current owner's identity:
+        // idle assets have owner=未分配 and must not inherit an old mailbox.
+        if (name.isEmpty() || "未分配".equals(name)) return new OwnerIdentity("", "", "", "");
         JsonNode source = asset != null && asset.path("legacySourcePayload").isObject()
             ? asset.path("legacySourcePayload") : null;
-        String name = firstText(asset, source, "owner");
-        if (name.isEmpty() || "未分配".equals(name)) {
-            String legacyName = sourceText(source, "employeeName", "owner");
-            if (!legacyName.isEmpty()) name = legacyName;
+        boolean legacyNameMatches = legacyMatchesOwner(asset, name);
+        String email = assetText(asset, "email");
+        String employeeCode = assetText(asset, "employeeCode", "employeeNo");
+        if (legacyNameMatches) {
+            if (email.isEmpty()) email = sourceText(source, "email");
+            if (employeeCode.isEmpty()) employeeCode = sourceText(source, "employeeCode", "employeeNo");
         }
         return new OwnerIdentity(
             name,
-            firstText(asset, source, "ownerSubject"),
-            firstText(asset, source, "email"),
-            firstText(asset, source, "employeeCode", "employeeNo"));
+            assetText(asset, "ownerSubject"),
+            email,
+            employeeCode);
     }
 
-    private String firstText(JsonNode asset, JsonNode source, String... fields) {
+    private String assetText(JsonNode asset, String... fields) {
         for (String field : fields) {
             String value = text(asset == null ? "" : asset.path(field).asText(""));
             if (!value.isEmpty()) return value;
-            if (source != null) {
-                value = text(source.path(field).asText(""));
-                if (!value.isEmpty()) return value;
-            }
         }
         return "";
+    }
+
+    private boolean legacyMatchesOwner(JsonNode asset, String ownerName) {
+        JsonNode source = asset == null ? null : asset.path("legacySourcePayload");
+        if (source == null || !source.isObject()) return false;
+        return ownerName != null && !ownerName.isEmpty() && ownerName.equals(sourceText(source, "employeeName"));
     }
 
     private void copyLegacyValue(ObjectNode target, String targetField, String... sourceFields) {

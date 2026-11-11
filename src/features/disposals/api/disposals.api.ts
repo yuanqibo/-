@@ -28,3 +28,11 @@ export const cancelDisposal = async (id: string, assetIds: string[], reason: str
   invalidateAssetDataCache()
   return items
 }
+
+export const syncDisposalOaStatus = async (id: string): Promise<DisposalRecord[]> => {
+  const items = (await apiRequest<DisposalListResponse>(`/api/asset-disposals/${encodeURIComponent(id)}/sync`, {
+    method: 'POST'
+  })).items || []
+  invalidateAssetDataCache()
+  return items
+}

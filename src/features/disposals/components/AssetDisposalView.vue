@@ -14,7 +14,7 @@ const route = useRoute()
 const router = useRouter()
 const { user } = usePortalSession()
 const { load: loadAssets } = useAssets()
-const { items, loading, errorMessage, load, complete, cancel } = useDisposals()
+const { items, loading, errorMessage, load, complete, cancel, syncOaStatus } = useDisposals()
 const query = ref('')
 const createOpen = ref(false)
 const createPresetAssetIds = ref<string[]>([])
@@ -159,6 +159,25 @@ const cancelOrder = async (item: CancellableDisposal): Promise<void> => {
   await performCancellation(item, item.assets.filter((line) => line.status !== '已取消').map((line) => line.assetId))
 }
 
+const canSyncOa = (item: ApprovalAwareDisposal): boolean => item.approvalProvider === 'OA'
+  && item.oaStatus === 0
+  && (can('asset:disposal:create') || can('asset:disposal:complete') || can('asset:disposal:cancel'))
+
+const syncOaStatusFor = async (item: ApprovalAwareDisposal & { readonly id: string }): Promise<void> => {
+  submitting.value = true
+  try {
+    const updated = await syncOaStatus(item.id)
+    const current = updated.find((row) => row.id === item.id)
+    await loadAssets(true)
+    if (current?.oaSyncError) ElMessage.error(current.oaSyncError)
+    else if (current?.oaStatus === 2) ElMessage.success('OA 已驳回，处置单已取消，资产已恢复原状态')
+    else if (current?.oaStatus === 1) ElMessage.success('OA 已通过，处置单状态已更新')
+    else ElMessage.warning('OA 网关仍显示审批中，请确认 OA 流程是否已经结束')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '同步 OA 状态失败')
+  } finally { submitting.value = false }
+}
+
 const exportRows = (): void => {
   const header = ['处置单号', '状态', '处置类型', '所属/承租公司', '经办人', '资产数', '处置金额', '处置费用', '创建时间', '完成时间']
   const csvCell = (value: unknown): string => `"${String(value ?? '').replace(/"/g, '""')}"`
@@ -231,6 +250,7 @@ onBeforeUnmount(stopColumnResize)
                 <td>{{ item.disposalType }}</td><td>{{ item.company || '-' }}</td><td>{{ item.operator || '-' }}</td><td>{{ item.assetCount }}</td>
                 <td>{{ money(item.amount) }}</td><td>{{ money(item.fee) }}</td><td>{{ timestamp(item.createdAt) }}</td><td>{{ timestamp(item.completedAt) }}</td>
                 <td class="disposal-row-actions">
+                  <el-button v-if="canSyncOa(item)" link type="primary" :loading="submitting" @click="syncOaStatusFor(item)">同步OA</el-button>
                   <el-button v-if="canCancel(item) && can('asset:disposal:cancel')" link type="primary" @click="cancelOrder(item)">取消处置</el-button>
                   <el-button v-if="canComplete(item) && can('asset:disposal:complete')" link type="primary" @click="completeOrder(item)">完成处置</el-button>
                 </td>
@@ -253,6 +273,10 @@ onBeforeUnmount(stopColumnResize)
           <div class="disposal-readonly-field"><span>处置状态</span><strong>{{ detailCurrent.status }}</strong></div>
           <div class="disposal-readonly-field"><span>审批状态</span><strong>{{ detailCurrent.approvalProvider === 'OA' ? (detailCurrent.currentNode || 'OA审批中') : '本地' }}</strong></div>
           <div v-if="detailCurrent.approvalNo" class="disposal-readonly-field"><span>OA审批单号</span><strong>{{ detailCurrent.approvalNo }}</strong></div>
+          <div v-if="detailCurrent.oaProcessNumber" class="disposal-readonly-field"><span>OA流程编号</span><strong>{{ detailCurrent.oaProcessNumber }}</strong></div>
+          <div v-if="detailCurrent.oaSyncedAt" class="disposal-readonly-field"><span>OA最近同步</span><strong>{{ timestamp(detailCurrent.oaSyncedAt) }}</strong></div>
+          <div v-if="detailCurrent.oaCurrentOperators?.length" class="disposal-readonly-field"><span>OA当前审批人</span><strong>{{ detailCurrent.oaCurrentOperators.join('、') }}</strong></div>
+          <div v-if="detailCurrent.oaSyncError" class="disposal-readonly-field"><span>OA同步异常</span><strong class="disposal-sync-error">{{ detailCurrent.oaSyncError }}</strong></div>
           <div class="disposal-readonly-field"><span>处置类型</span><strong>{{ detailCurrent.disposalType }}</strong></div>
           <div class="disposal-readonly-field"><span>经办人</span><strong>{{ detailCurrent.operator || '-' }}</strong></div>
           <div class="disposal-readonly-field"><span>所属/承租公司</span><strong>{{ detailCurrent.company || '-' }}</strong></div>
@@ -267,7 +291,7 @@ onBeforeUnmount(stopColumnResize)
         <div class="disposal-detail-assets-heading"><div><h3>资产明细</h3><span>共 {{ detailCurrent.assets.length }} 项</span></div><el-input v-if="can('asset:disposal:cancel') && cancellableLines.length" v-model="cancelReason" class="cancel-reason" clearable placeholder="取消原因（选填）" /></div>
         <div class="disposal-picker-table detail-table"><table><thead><tr><th v-if="can('asset:disposal:cancel')" class="check-cell"></th><th>处置状态</th><th>资产编码</th><th>资产名称</th><th>分类</th><th>品牌 / 型号</th><th>序列号</th><th>供应商</th><th>位置</th></tr></thead><tbody><tr v-for="line in detailCurrent.assets" :key="line.assetId"><td v-if="can('asset:disposal:cancel')" class="check-cell"><input v-if="line.status !== '已取消'" v-model="cancelAssetIds" type="checkbox" :value="line.assetId" :aria-label="`选择取消${line.assetId}`"></td><td><span class="line-status" :class="statusClass(line.status)">{{ line.status }}</span></td><td><span class="asset-code-text">{{ line.assetId }}</span></td><td>{{ line.name }}</td><td>{{ line.category }}</td><td>{{ [line.brand, line.model].filter(Boolean).join(' / ') || '-' }}</td><td>{{ line.sn || '-' }}</td><td>{{ line.supplier || '-' }}</td><td>{{ line.location || '-' }}</td></tr></tbody></table></div>
       </template>
-      <template #footer><div class="disposal-drawer-footer"><el-button @click="detailId = ''">关闭</el-button><el-button v-if="detailCurrent && can('asset:disposal:cancel') && cancellableLines.length" type="danger" plain :icon="Close" :loading="submitting" @click="cancelSelected">{{ cancelAssetIds.length ? `取消所选（${cancelAssetIds.length}）` : '整单取消' }}</el-button><el-button v-if="detailCurrent && canComplete(detailCurrent) && can('asset:disposal:complete')" type="primary" :icon="CircleCheck" :loading="submitting" @click="completeOrder(detailCurrent)">完成处置</el-button></div></template>
+      <template #footer><div class="disposal-drawer-footer"><el-button @click="detailId = ''">关闭</el-button><el-button v-if="detailCurrent && canSyncOa(detailCurrent)" plain :loading="submitting" @click="syncOaStatusFor(detailCurrent)">同步OA状态</el-button><el-button v-if="detailCurrent && can('asset:disposal:cancel') && cancellableLines.length" type="danger" plain :icon="Close" :loading="submitting" @click="cancelSelected">{{ cancelAssetIds.length ? `取消所选（${cancelAssetIds.length}）` : '整单取消' }}</el-button><el-button v-if="detailCurrent && canComplete(detailCurrent) && can('asset:disposal:complete')" type="primary" :icon="CircleCheck" :loading="submitting" @click="completeOrder(detailCurrent)">完成处置</el-button></div></template>
     </el-drawer>
   </section>
 </template>

@@ -42,7 +42,8 @@ public class AssetController {
         long disposedCount = identity
             .map(value -> value.manager() ? service.disposedCount() : 0L)
             .orElseGet(service::disposedCount);
-        List<JsonNode> items = identity.map(service::listFor).orElseGet(service::list);
+        List<JsonNode> items = AssetResponseCompactor.compact(
+            identity.map(service::listFor).orElseGet(service::list));
         return Map.of(
             "items", partyResolver.enrichOwnerEmails(items, request.getHeader(HttpHeaders.AUTHORIZATION)),
             "disposedCount", disposedCount);
@@ -56,9 +57,9 @@ public class AssetController {
         if (identity.isEmpty()) {
             // Local test/bypass mode has no ECP identity; production requests are
             // always resolved above and therefore use the scoped branch.
-            return Map.of("items", service.listSelfServiceCandidates());
+            return Map.of("items", AssetResponseCompactor.compact(service.listSelfServiceCandidates()));
         }
-        return Map.of("items", service.listAvailableFor(identity.get(), type));
+        return Map.of("items", AssetResponseCompactor.compact(service.listAvailableFor(identity.get(), type)));
     }
 
     /** Configuration candidates are intentionally independent of the current employee's scope. */
@@ -68,7 +69,7 @@ public class AssetController {
         @PermissionSpec("asset:self_service:update")
     })
     public Map<String, Object> listSelfServiceCandidates() {
-        return Map.of("items", service.listSelfServiceCandidates());
+        return Map.of("items", AssetResponseCompactor.compact(service.listSelfServiceCandidates()));
     }
 
     @PostMapping
@@ -80,10 +81,12 @@ public class AssetController {
         String sourceAssetId = request == null ? "" : text(request.sourceAssetId());
         if (!sourceAssetId.isEmpty()) {
             identityService.requirePermission(servletRequest, "asset:item:copy");
-            return Map.of("item", service.copy(sourceAssetId, request.item(), actor(servletRequest)));
+            return Map.of("item", AssetResponseCompactor.compact(
+                service.copy(sourceAssetId, request.item(), actor(servletRequest))));
         }
         identityService.requirePermission(servletRequest, "asset:item:create");
-        return Map.of("item", service.create(partyResolver.normalizeDraft(request == null ? null : request.item()), actor(servletRequest)));
+        return Map.of("item", AssetResponseCompactor.compact(
+            service.create(partyResolver.normalizeDraft(request == null ? null : request.item()), actor(servletRequest))));
     }
 
     @PostMapping("/import")
@@ -91,7 +94,7 @@ public class AssetController {
     public Map<String, Object> importAssets(@RequestBody AssetImportRequest request, HttpServletRequest servletRequest) {
         List<JsonNode> drafts = request == null || request.items() == null
             ? null : request.items().stream().map(partyResolver::normalizeDraft).toList();
-        List<JsonNode> items = service.createMany(drafts, actor(servletRequest));
+        List<JsonNode> items = AssetResponseCompactor.compact(service.createMany(drafts, actor(servletRequest)));
         return Map.of("items", items, "count", items.size());
     }
 
@@ -102,7 +105,8 @@ public class AssetController {
         List<JsonNode> normalized = partyResolver.normalizeReplacementDrafts(
             drafts, servletRequest.getHeader(HttpHeaders.AUTHORIZATION));
         boolean resetHistory = request != null && Boolean.TRUE.equals(request.resetHistory());
-        List<JsonNode> items = replacementService.replaceCatalog(normalized, actor(servletRequest), resetHistory);
+        List<JsonNode> items = AssetResponseCompactor.compact(
+            replacementService.replaceCatalog(normalized, actor(servletRequest), resetHistory));
         return Map.of("items", items, "count", items.size(), "historyReset", resetHistory);
     }
 
@@ -120,7 +124,7 @@ public class AssetController {
             fields.put("operatorSubject", identity.directorySubject());
         });
         partyResolver.normalizeCommand(action, fields);
-        return Map.of("items", service.execute(action, command.assetIds(), fields));
+        return Map.of("items", AssetResponseCompactor.compact(service.execute(action, command.assetIds(), fields)));
     }
 
     private String text(String value) {

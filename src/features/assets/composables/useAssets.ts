@@ -86,7 +86,9 @@ let businessPending: Promise<void> | null = null
 let businessRequestVersion = 0
 let storePending: Promise<void> | null = null
 
-const AUTO_REFRESH_INTERVAL_MS = 10_000
+// The asset list is edited by explicit commands and refreshed after every
+// write, so the background poll only needs to pick up changes made elsewhere.
+const AUTO_REFRESH_INTERVAL_MS = 30_000
 let autoRefreshTimer: number | null = null
 let autoRefreshConsumers = 0
 let autoRefreshInFlight = false
@@ -617,10 +619,10 @@ const unregisterAutoRefresh = (): void => {
   if (autoRefreshConsumers === 0) stopAutoRefresh()
 }
 
-export const useAssets = () => {
+export const useAssets = (options: { autoRefresh?: boolean } = {}) => {
   // useAssets is also used by tests and plain utility code. Only register a
   // lifecycle-bound poll when called from a Vue component setup function.
-  if (getCurrentInstance()) {
+  if (getCurrentInstance() && options.autoRefresh !== false) {
     let registered = false
     const activate = (): void => {
       if (registered) return

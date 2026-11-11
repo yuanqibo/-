@@ -29,6 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.LinkedHashMap;
 import java.util.function.Function;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -137,18 +138,33 @@ public class BusinessDataController {
             }
         });
         if (visibleTypes.contains("requests")) {
-            ArrayNode requests = mapper.createArrayNode();
-            approvalRequests.findAll().forEach(item -> {
-                boolean scopedEmployee = identity.isPresent() && !identity.get().manager()
-                    && !"auditor".equals(identity.get().roleCode());
-                boolean sameSubject = identity.isPresent() && !identity.get().subject().isBlank()
-                    && identity.get().subject().equals(item.path("applicantSubject").asText());
-                if (!scopedEmployee || sameSubject) requests.add(item);
-            });
-            values.put("requests", requests);
+            values.put("requests", visibleRequests(identity));
             versions.put("requests", approvalRequests.revision());
         }
         return Map.of("values", values, "versions", versions);
+    }
+
+    /** Lightweight endpoint used by the header notification poll. */
+    @GetMapping("/requests")
+    @RequirePermission(permissions = "asset:request:view")
+    public Map<String, Object> listRequests(HttpServletRequest request) {
+        var identity = identityService.current(request);
+        identity.ifPresent(approvalState::captureApplicantEmail);
+        return Map.of(
+            "values", Map.of("requests", visibleRequests(identity)),
+            "versions", Map.of("requests", approvalRequests.revision()));
+    }
+
+    private ArrayNode visibleRequests(Optional<RequestIdentityService.Identity> identity) {
+        ArrayNode requests = mapper.createArrayNode();
+        approvalRequests.findAll().forEach(item -> {
+            boolean scopedEmployee = identity.isPresent() && !identity.get().manager()
+                && !"auditor".equals(identity.get().roleCode());
+            boolean sameSubject = identity.isPresent() && !identity.get().subject().isBlank()
+                && identity.get().subject().equals(item.path("applicantSubject").asText());
+            if (!scopedEmployee || sameSubject) requests.add(item);
+        });
+        return requests;
     }
 
     @PostMapping("/requests")

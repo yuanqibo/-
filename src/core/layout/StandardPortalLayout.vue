@@ -31,8 +31,11 @@ const router = useRouter()
 const { ready, loading, errorMessage, user, menuItems } = usePortalSession()
 const { isEmployeeTerminal, canSwitchTerminal, setTerminalMode } = useTerminalMode()
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
-const { business: stocktakeBusiness, loadBusiness: loadStocktakeBusiness } = useAssets()
+const { business: stocktakeBusiness, loadBusiness: loadStocktakeBusiness } = useAssets({ autoRefresh: false })
 const openAssetGroups = ref(new Set<string>())
+// Only groups opened because the route is inside them are auto-collapsed on
+// navigation. Groups the user opened manually stay open.
+const autoOpenedAssetGroups = new Set<string>()
 const assetSubnav = ref<HTMLElement>()
 const systemSubnav = ref<HTMLElement>()
 const layoutActive = ref(true)
@@ -221,7 +224,8 @@ const openApprovalRequest = (item: ApprovalRecord): void => {
 }
 
 const refreshApprovalNotifications = async (): Promise<void> => {
-  if (!layoutActive.value || !canReviewApprovals.value) return
+  if (!layoutActive.value || !canReviewApprovals.value
+    || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
   await loadApprovals()
   if (!approvalNotificationBaselineReady) {
     pendingApprovals.value.forEach((item) => knownPendingApprovalIds.add(item.id))
@@ -243,7 +247,8 @@ const startApprovalRefresh = (): void => {
 }
 
 const refreshStocktakeNotifications = async (): Promise<void> => {
-  if (!layoutActive.value || !canViewEmployeeStocktakes.value) return
+  if (!layoutActive.value || !canViewEmployeeStocktakes.value
+    || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
   await loadStocktakeBusiness(true)
   if (!stocktakeNotificationBaselineReady) {
     pendingEmployeeStocktakes.value.forEach((item) => knownPendingStocktakeIds.add(item.id))
@@ -262,6 +267,12 @@ const startStocktakeRefresh = (): void => {
   if (!canViewEmployeeStocktakes.value) return
   void refreshStocktakeNotifications()
   stocktakeRefreshTimer = setInterval(() => { void refreshStocktakeNotifications() }, notificationRefreshIntervalMs)
+}
+
+const refreshNotificationsWhenVisible = (): void => {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible') return
+  void refreshApprovalNotifications()
+  void refreshStocktakeNotifications()
 }
 
 const logout = (): void => { void window.__ASSET_PORTAL_ECP_CONTEXT__?.logout() }
@@ -290,14 +301,31 @@ const hasActiveAssetChild = (item: PortalMenuItem): boolean =>
 
 const toggleAssetGroup = (id: string): void => {
   const next = new Set(openAssetGroups.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
+  if (next.has(id)) {
+    next.delete(id)
+    autoOpenedAssetGroups.delete(id)
+  } else {
+    next.add(id)
+  }
   openAssetGroups.value = next
 }
 
+const sameGroupSet = (left: Set<string>, right: Set<string>): boolean =>
+  left.size === right.size && [...left].every((id) => right.has(id))
+
 watch([() => route.path, assetMenus], () => {
   const parent = assetMenus.value.find((item) => hasActiveAssetChild(item))
-  if (parent) openAssetGroups.value = new Set([...openAssetGroups.value, parent.id])
+  const next = new Set(openAssetGroups.value)
+  for (const id of [...autoOpenedAssetGroups]) {
+    if (parent?.id === id) continue
+    autoOpenedAssetGroups.delete(id)
+    next.delete(id)
+  }
+  if (parent && !next.has(parent.id)) {
+    next.add(parent.id)
+    autoOpenedAssetGroups.add(parent.id)
+  }
+  if (!sameGroupSet(next, openAssetGroups.value)) openAssetGroups.value = next
 }, { immediate: true })
 
 watch([() => route.path, openAssetGroups], () => { void restoreSubnavScroll() }, { flush: 'post' })
@@ -363,6 +391,7 @@ onMounted(() => {
   syncActiveLayout()
   startApprovalRefresh()
   startStocktakeRefresh()
+  document.addEventListener('visibilitychange', refreshNotificationsWhenVisible)
 })
 
 onActivated(() => {
@@ -387,6 +416,7 @@ onBeforeUnmount(() => { if (layoutActive.value) rememberSubnavScroll() })
 onUnmounted(() => {
   stopApprovalRefresh()
   stopStocktakeRefresh()
+  document.removeEventListener('visibilitychange', refreshNotificationsWhenVisible)
   if (menuPreloadHandle !== null) {
     cancelRoutePreload(menuPreloadHandle)
     menuPreloadHandle = null

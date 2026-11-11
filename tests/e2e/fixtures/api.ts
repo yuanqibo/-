@@ -198,6 +198,7 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
       return fulfill({ items: currentDisposals, version: 4 })
     }
     if (url.pathname === '/api/business-data' && method === 'GET') return fulfill({ values: { requests: businessRequests, stocktakes: [{ id: 'STK-001', name: '季度盘点', scope: '全部资产', owner: '管理员', progress: '盘点中', total: 45, checked: 20, diff: 1, date: '2026-07-20' }], consumables: [], repairs: [], contracts: [] }, versions: {} })
+    if (url.pathname === '/api/business-data/requests' && method === 'GET') return fulfill({ values: { requests: businessRequests }, versions: {} })
     if (url.pathname === '/api/business-data/requests' && method === 'POST') {
       const draft = body as { type?: string; applicant?: string; asset?: string; reason?: string; details?: Record<string, unknown> }
       const handover = draft.type === '资产交接'

@@ -17,6 +17,9 @@ export type DisposalRecord = {
   approvalStatus?: string
   oaStatus?: number
   oaProcessNumber?: string
+  oaSyncedAt?: string
+  oaSyncError?: string
+  oaCurrentOperators?: string[]
   currentNode?: string
   disposalType: string
   company: string

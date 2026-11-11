@@ -69,42 +69,92 @@ public class AssetDisposalOaReconciliationScheduler {
             if (item.path("oaStatus").asInt(-1) != 0) continue;
             String requestId = text(item.path("approvalNo").asText(""));
             if (requestId.isEmpty()) continue;
-            try {
-                OaApprovalClient.OaStatus status = client.getStatus(requestId);
-                item.put("oaStatus", status.oaStatus());
-                item.put("oaSyncedAt", Instant.now().toString());
-                if (!status.workflowId().isBlank()) item.put("oaWorkflowId", status.workflowId());
-                if (status.recordId() > 0) item.put("oaRecordId", status.recordId());
-                ArrayNode operatorArray = item.putArray("oaCurrentOperators");
-                operators.getOrDefault(requestId, List.of()).forEach(operatorArray::add);
-                String processNumber = text(processNumbers.getOrDefault(requestId, ""));
-                if (!processNumber.isEmpty()) item.put("oaProcessNumber", processNumber);
-                item.remove("oaSyncError");
-
-                switch (status.oaStatus()) {
-                    case 0 -> {
-                        item.put("approvalStatus", "PENDING");
-                        item.put("currentNode", "OA审批中");
-                    }
-                    case 1 -> complete(item, requestId);
-                    case 2 -> reject(item);
-                    case 3 -> {
-                        item.put("approvalStatus", "UNKNOWN");
-                        item.put("oaSyncError", "OA 审批状态为未知值 3，未执行处置");
-                    }
-                    default -> throw new IllegalStateException("Unsupported OA approval status: " + status.oaStatus());
-                }
-                changed = true;
-            } catch (Exception error) {
-                item.put("oaSyncError", errorMessage(error));
-                item.put("oaSyncFailedAt", Instant.now().toString());
-                changed = true;
-                log.warn("OA disposal reconciliation failed for {}: {}", requestId, error.getMessage());
-            }
+            changed |= reconcileItem(item, requestId, operators, processNumbers);
         }
         if (!changed) return;
         if (repository.update(SNAPSHOT_TYPE, items, snapshot.version()).isEmpty()) {
             log.warn("OA disposal reconciliation skipped because the disposal snapshot changed concurrently");
+        }
+    }
+
+    /**
+     * Refreshes one disposal order on demand. The scheduled reconciler remains
+     * the background safety net; this method only exposes the same result to
+     * the detail drawer so an operator does not have to wait for the next poll.
+     */
+    public boolean reconcileOne(String disposalId) {
+        BusinessDataRepository.Snapshot snapshot = repository.find(SNAPSHOT_TYPE).orElse(null);
+        if (snapshot == null || !snapshot.document().isArray()) {
+            throw new IllegalArgumentException("Disposal order not found: " + disposalId);
+        }
+        ArrayNode items = (ArrayNode) snapshot.document().deepCopy();
+        ObjectNode target = null;
+        for (JsonNode node : items) {
+            if (node.isObject() && disposalId.equals(node.path("id").asText())) {
+                target = (ObjectNode) node;
+                break;
+            }
+        }
+        if (target == null) throw new IllegalArgumentException("Disposal order not found: " + disposalId);
+        if (!"OA".equals(text(target.path("approvalProvider").asText("")))
+            || target.path("oaStatus").asInt(-1) != 0) return false;
+
+        String requestId = text(target.path("approvalNo").asText(""));
+        if (requestId.isEmpty()) return false;
+        Map<String, List<String>> operators = Map.of();
+        try {
+            operators = client.currentOperators(List.of(requestId));
+        } catch (Exception error) {
+            log.warn("OA disposal operator lookup failed: {}", error.getMessage());
+        }
+        Map<String, String> processNumbers = Map.of();
+        try {
+            Map<String, String> resolved = client.processNumbers(List.of(requestId));
+            if (resolved != null) processNumbers = resolved;
+        } catch (Exception error) {
+            log.warn("OA disposal process number lookup failed: {}", error.getMessage());
+        }
+
+        if (!reconcileItem(target, requestId, operators, processNumbers)) return false;
+        if (repository.update(SNAPSHOT_TYPE, items, snapshot.version()).isEmpty()) {
+            throw new IllegalStateException("处置单已被其他操作更新，请刷新后重试");
+        }
+        return true;
+    }
+
+    private boolean reconcileItem(ObjectNode item, String requestId,
+                                  Map<String, List<String>> operators, Map<String, String> processNumbers) {
+        try {
+            OaApprovalClient.OaStatus status = client.getStatus(requestId);
+            item.put("oaStatus", status.oaStatus());
+            item.put("oaSyncedAt", Instant.now().toString());
+            if (!status.workflowId().isBlank()) item.put("oaWorkflowId", status.workflowId());
+            if (status.recordId() > 0) item.put("oaRecordId", status.recordId());
+            ArrayNode operatorArray = item.putArray("oaCurrentOperators");
+            operators.getOrDefault(requestId, List.of()).forEach(operatorArray::add);
+            String processNumber = text(processNumbers.getOrDefault(requestId, ""));
+            if (!processNumber.isEmpty()) item.put("oaProcessNumber", processNumber);
+            item.remove("oaSyncError");
+
+            switch (status.oaStatus()) {
+                case 0 -> {
+                    item.put("approvalStatus", "PENDING");
+                    item.put("currentNode", "OA审批中");
+                }
+                case 1 -> complete(item, requestId);
+                case 2 -> reject(item);
+                case 3 -> {
+                    item.put("approvalStatus", "UNKNOWN");
+                    item.put("oaSyncError", "OA 审批状态为未知值 3，未执行处置");
+                }
+                default -> throw new IllegalStateException("Unsupported OA approval status: " + status.oaStatus());
+            }
+            return true;
+        } catch (Exception error) {
+            item.put("oaSyncError", errorMessage(error));
+            item.put("oaSyncFailedAt", Instant.now().toString());
+            log.warn("OA disposal reconciliation failed for {}: {}", requestId, error.getMessage());
+            return true;
         }
     }
 
