@@ -31,9 +31,10 @@ type MobileHistoryState = {
 }
 
 const { ready, user, errorMessage } = usePortalSession()
-const { state, assets, operations: assetOperations, loadAssets, loadOperations: loadAssetOperations } = useAssets()
+const { state, assets, store, operations: assetOperations, loadAssets, loadOperations: loadAssetOperations, loadStore: loadAssetStore } = useAssets()
 const operations = computed(() => assetOperations?.value || [])
 const loadOperations = loadAssetOperations || (() => Promise.resolve())
+const loadStore = loadAssetStore || (() => Promise.resolve())
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
 const emit = defineEmits<{ (event: 'switch-to-manager'): void }>()
 const activeTab = ref<MobileTab>('home')
@@ -48,6 +49,34 @@ const requestOpen = ref(false)
 const requestAssetPickerOpen = ref(false)
 const requestType = ref('资产领用')
 const requestAssetId = ref('')
+const selfServiceActions = [
+  { label: '资产领用', type: '资产领用', tone: 'blue', settingKey: 'receiveAsset', icon: TakeawayBox },
+  { label: '资产借用', type: '资产借用', tone: 'sky', settingKey: 'borrowAsset', icon: Switch },
+  { label: '资产退还', type: '资产退还', tone: 'coral', settingKey: 'returnAsset', icon: RefreshLeft },
+  { label: '借用归还', type: '资产归还', tone: 'teal', settingKey: 'giveBackAsset', icon: Download },
+  { label: '资产交接', type: '资产交接', tone: 'violet', settingKey: 'handoverAsset', icon: User }
+]
+const selfServiceSettingKeys = new Map(selfServiceActions.map((action) => [action.type, action.settingKey]))
+const selfServiceSettings = computed<Record<string, unknown>>(() => {
+  const settings = store?.value?.assetPortalSelfServiceSettingsV9
+  return settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {}
+})
+const selfServiceEnabled = (key: string): boolean => {
+  const setting = selfServiceSettings.value[key]
+  return Boolean(setting && typeof setting === 'object' && (setting as { enabled?: boolean }).enabled === true)
+}
+const selfServiceEnabledFor = (type: string): boolean => {
+  const key = selfServiceSettingKeys.get(type)
+  return Boolean(key && selfServiceEnabled(key))
+}
+const enabledSelfServiceActions = computed(() => selfServiceActions.filter((action) => selfServiceEnabled(action.settingKey)))
+const selfServiceSettingsReady = ref(false)
+const selfServiceNotice = computed(() => {
+  if (!selfServiceSettingsReady.value) return '正在加载资产自助配置…'
+  if (!enabledSelfServiceActions.value.length) return '资产自助申请暂未开放，如需办理请联系资产管理员。'
+  const labels = enabledSelfServiceActions.value.map((action) => action.label)
+  return `${labels.join('、')}申请可在工作台发起。`
+})
 const historyReady = ref(false)
 const restoringHistory = ref(false)
 const normalize = (value: unknown): string => String(value || '').trim().toLowerCase()
@@ -258,7 +287,11 @@ const setRequestAssetPickerOpen = (value: boolean): void => {
 }
 
 const loadMobileData = async (): Promise<void> => {
-  await Promise.all([loadAssets(true), loadApprovals(), loadOperations(true)])
+  try {
+    await Promise.all([loadAssets(true), loadApprovals(), loadOperations(true), loadStore()])
+  } finally {
+    selfServiceSettingsReady.value = true
+  }
 }
 const openScanner = async (): Promise<void> => {
   if (scanBusy.value) return
@@ -300,6 +333,10 @@ const showAssets = (filter: AssetStatusFilter = 'all'): void => {
   })
 }
 const openRequest = (type: string, asset?: AssetRecord): void => {
+  if (!selfServiceEnabledFor(type)) {
+    ElMessage.info('该资产自助功能暂未开放，请联系资产管理员')
+    return
+  }
   navigateMobile(() => {
     requestType.value = type
     requestAssetId.value = asset?.id || ''
@@ -307,6 +344,11 @@ const openRequest = (type: string, asset?: AssetRecord): void => {
     requestOpen.value = true
   })
 }
+const detailReturnRequestType = computed(() => detail.value && ['借用', '借用中'].includes(String(detail.value.status || ''))
+  ? '资产归还'
+  : '资产退还')
+const showDetailReturnAction = computed(() => Boolean(detail.value && isMine(detail.value) && selfServiceEnabledFor(detailReturnRequestType.value)))
+const showDetailHandoverAction = computed(() => Boolean(detail.value && isMine(detail.value) && selfServiceEnabled('handoverAsset')))
 const statusClass = (status: string): string => {
   if (['退还中', '退库审批中', '退库'].includes(status)) return 'is-returning'
   if (['交接中', '交接审批中', '交接待签字'].includes(status)) return 'is-handover'
@@ -373,13 +415,11 @@ onBeforeUnmount(() => {
     <section v-else-if="activeTab === 'workspace'" class="mobile-workspace-page">
       <section class="mobile-workspace-section" aria-labelledby="mobile-workspace-self-service">
         <h2 id="mobile-workspace-self-service">资产自助</h2>
-        <div class="mobile-workspace-grid">
-          <button type="button" class="mobile-workspace-action mobile-workspace-action--blue" @click="openRequest('资产领用')"><span><el-icon><TakeawayBox /></el-icon></span><strong>资产领用</strong></button>
-          <button type="button" class="mobile-workspace-action mobile-workspace-action--sky" @click="openRequest('资产借用')"><span><el-icon><Switch /></el-icon></span><strong>资产借用</strong></button>
-          <button type="button" class="mobile-workspace-action mobile-workspace-action--coral" @click="openRequest('资产退还')"><span><el-icon><RefreshLeft /></el-icon></span><strong>资产退还</strong></button>
-          <button type="button" class="mobile-workspace-action mobile-workspace-action--teal" @click="openRequest('资产归还')"><span><el-icon><Download /></el-icon></span><strong>借用归还</strong></button>
-          <button type="button" class="mobile-workspace-action mobile-workspace-action--violet" @click="openRequest('资产交接')"><span><el-icon><User /></el-icon></span><strong>资产交接</strong></button>
+        <div v-if="enabledSelfServiceActions.length" class="mobile-workspace-grid">
+          <button v-for="action in enabledSelfServiceActions" :key="action.type" type="button" class="mobile-workspace-action" :class="`mobile-workspace-action--${action.tone}`" @click="openRequest(action.type)"><span><el-icon><component :is="action.icon" /></el-icon></span><strong>{{ action.label }}</strong></button>
         </div>
+        <div v-else-if="selfServiceSettingsReady" class="mobile-empty"><el-icon><TakeawayBox /></el-icon><span>资产自助暂未开放</span></div>
+        <div v-else class="mobile-empty"><span>正在加载</span></div>
       </section>
       <section class="mobile-workspace-section" aria-labelledby="mobile-workspace-tasks">
         <h2 id="mobile-workspace-tasks">我的任务</h2>
@@ -398,7 +438,7 @@ onBeforeUnmount(() => {
     </section>
 
     <section v-else-if="activeTab === 'messages'" class="mobile-message-page">
-      <article class="mobile-system-message"><span class="mobile-system-message__icon"><el-icon><Memo /></el-icon></span><div><strong>系统信息</strong><p>资产领用、借用、退还和交接申请可在工作台发起。</p></div></article>
+      <article class="mobile-system-message"><span class="mobile-system-message__icon"><el-icon><Memo /></el-icon></span><div><strong>系统信息</strong><p>{{ selfServiceNotice }}</p></div></article>
       <div class="mobile-message-section-head"><strong>我的申请</strong><span>{{ myRequests.length }} 条</span></div>
       <div v-if="myRequests.length" class="mobile-request-list">
         <button v-for="item in myRequests" :key="item.id" type="button" class="mobile-request-item" @click="openRequestDetail(item)">
@@ -419,7 +459,7 @@ onBeforeUnmount(() => {
       <button type="button" :class="{ active: activeTab === 'profile' }" @click="openTab('profile')"><el-icon><User /></el-icon><span>我的</span></button>
     </nav>
 
-    <div v-if="detail" class="mobile-sheet-backdrop" @click.self="closeCurrentLayer"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><div class="mobile-sheet-head"><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></div><div class="mobile-detail-code">{{ displayAssetCode(detail) }}<span class="mobile-status" :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl class="mobile-detail-grid"><div><dt>分类</dt><dd>{{ detail.category || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>管理员</dt><dd>{{ detail.custodian || '-' }}</dd></div></dl><div v-if="isMine(detail)" class="mobile-detail-actions"><button type="button" @click="openRequest(['借用', '借用中'].includes(detail.status) ? '资产归还' : '资产退还', detail)">申请退还</button><button type="button" @click="openRequest('资产交接', detail)">发起交接</button></div></section></div>
+    <div v-if="detail" class="mobile-sheet-backdrop" @click.self="closeCurrentLayer"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="资产详情"><div class="mobile-sheet-head"><h2>{{ detail.name || '资产详情' }}</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></div><div class="mobile-detail-code">{{ displayAssetCode(detail) }}<span class="mobile-status" :class="statusClass(displayAssetStatus(detail))">{{ displayAssetStatus(detail) }}</span></div><dl class="mobile-detail-grid"><div><dt>分类</dt><dd>{{ detail.category || '-' }}</dd></div><div><dt>品牌/型号</dt><dd>{{ [detail.brand, detail.model].filter(Boolean).join(' ') || '-' }}</dd></div><div><dt>序列号</dt><dd>{{ detail.sn || '-' }}</dd></div><div><dt>所在位置</dt><dd>{{ detail.location || '-' }}</dd></div><div><dt>使用人</dt><dd>{{ displayAssetOwner(detail) || '未分配' }}</dd></div><div><dt>管理员</dt><dd>{{ detail.custodian || '-' }}</dd></div></dl><div v-if="showDetailReturnAction || showDetailHandoverAction" class="mobile-detail-actions"><button v-if="showDetailReturnAction" type="button" @click="openRequest(detailReturnRequestType, detail)">{{ detailReturnRequestType === '资产归还' ? '申请归还' : '申请退还' }}</button><button v-if="showDetailHandoverAction" type="button" @click="openRequest('资产交接', detail)">发起交接</button></div></section></div>
 
     <div v-if="requestDetail" class="mobile-sheet-backdrop" @click.self="closeCurrentLayer"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="申请详情"><div class="mobile-sheet-head"><h2>申请详情</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></div><div class="mobile-detail-code">{{ requestDetail.id }}<span class="mobile-status" :class="statusClass(requestDetail.status)">{{ requestDetail.status || '-' }}</span></div><dl class="mobile-detail-grid"><div><dt>申请类型</dt><dd>{{ requestDetail.type || '-' }}</dd></div><div><dt>申请人</dt><dd>{{ requestDetail.applicant || '-' }}</dd></div><div><dt>申请日期</dt><dd>{{ requestDetail.date || '-' }}</dd></div><div><dt>审批平台</dt><dd>{{ requestDetail.approvalProvider === 'OA' ? 'OA' : requestDetail.system || '-' }}</dd></div><div><dt>OA 流程编号</dt><dd>{{ oaProcessNumberText(requestDetail) }}</dd></div><div><dt>OA 单号</dt><dd>{{ requestDetail.externalApprovalId || requestDetail.approvalNo || '-' }}</dd></div><div><dt>OA 状态</dt><dd>{{ oaStatusText(requestDetail) }}</dd></div><div><dt>当前节点</dt><dd>{{ requestDetail.currentNode || '-' }}</dd></div><div><dt>当前审批人</dt><dd>{{ (requestDetail.oaCurrentOperators || []).join('、') || '-' }}</dd></div><div><dt>提交状态</dt><dd>{{ requestDetail.approvalProvider === 'OA' ? oaSubmitText(requestDetail) : '-' }}</dd></div><div><dt>OA 发起时间</dt><dd>{{ formatOaTime(requestDetail.oaCreatedAt) }}</dd></div><div><dt>最后同步</dt><dd>{{ formatOaTime(requestDetail.oaSyncedAt) }}</dd></div><div><dt>资产执行</dt><dd>{{ requestDetail.approvalProvider === 'OA' ? oaExecutionText(requestDetail) : '-' }}</dd></div><div><dt>申请说明</dt><dd>{{ requestDetail.reason || '-' }}</dd></div></dl><section class="mobile-request-assets"><h3>申请明细 <span>{{ requestAssetList.length }} 项</span></h3><ul v-if="requestAssetList.length"><li v-for="asset in requestAssetList" :key="asset.id"><strong>{{ asset.name || '资产' }}</strong><span>{{ displayAssetCode(asset) }}</span><small>{{ [asset.brand, asset.model].filter(Boolean).join(' ') || '-' }} · {{ asset.location || '-' }}</small></li></ul><p v-else class="mobile-request-assets__empty">{{ requestDetail.asset || '暂无关联资产明细' }}</p></section><div v-if="requestDetail.approvalProvider === 'OA' && (requestDetail.approvalSyncError || requestDetail.executionError)" class="mobile-request-warning"><strong>同步/执行异常</strong><p>{{ requestDetail.approvalSyncError || requestDetail.executionError }}</p></div></section></div>
 

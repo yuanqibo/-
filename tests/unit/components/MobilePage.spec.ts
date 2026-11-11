@@ -32,6 +32,19 @@ vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 import MobilePage from '../../../src/views/MobilePage.vue'
 import { ElMessage } from 'element-plus'
 
+const selfServiceStore = (enabled: Record<string, boolean> = {}) => ref({
+  assetPortalSelfServiceSettingsV9: Object.fromEntries(
+    Object.entries({
+      receiveAsset: true,
+      borrowAsset: true,
+      returnAsset: true,
+      giveBackAsset: true,
+      handoverAsset: true,
+      ...enabled
+    }).map(([key, value]) => [key, { enabled: value }])
+  )
+})
+
 const mountPage = () => mount(MobilePage, {
   global: {
     stubs: {
@@ -214,7 +227,13 @@ describe('MobilePage ECP session gate', () => {
       user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
       errorMessage: ref('')
     })
-    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), loadAssets })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([]),
+      store: selfServiceStore(),
+      loadAssets,
+      loadStore: vi.fn().mockResolvedValue(undefined)
+    })
     mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
 
     const wrapper = mountPage()
@@ -234,6 +253,66 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.text()).toContain('我的申请')
     expect(wrapper.findAll('.mobile-workspace-action')).toHaveLength(10)
     expect(wrapper.find('.mobile-workspace-page .mobile-request-list').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('hides self-service entries disabled by system settings', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([]),
+      store: selfServiceStore({ borrowAsset: false, returnAsset: false, giveBackAsset: false, handoverAsset: false }),
+      loadAssets,
+      loadStore: vi.fn().mockResolvedValue(undefined)
+    })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.find('nav[aria-label="移动端导航"] button:nth-child(2)').trigger('click')
+
+    expect(wrapper.text()).toContain('资产领用')
+    expect(wrapper.text()).not.toContain('资产借用')
+    expect(wrapper.text()).not.toContain('资产退还')
+    expect(wrapper.text()).not.toContain('借用归还')
+    expect(wrapper.text()).not.toContain('资产交接')
+    expect(wrapper.findAll('.mobile-workspace-action')).toHaveLength(6)
+    wrapper.unmount()
+  })
+
+  it('hides disabled self-service actions in asset details', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([{
+        id: 'AST-OWNED', name: '我的笔记本', status: '领用', owner: '张三', ownerSubject: 'user-1',
+        category: '电脑', brand: '', model: '', location: '', sn: ''
+      }]),
+      store: selfServiceStore({ returnAsset: false, giveBackAsset: false, handoverAsset: false }),
+      loadAssets,
+      loadStore: vi.fn().mockResolvedValue(undefined)
+    })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.find('.mobile-summary--assets').trigger('click')
+    await wrapper.find('.mobile-asset-card-detail').trigger('click')
+
+    expect(wrapper.find('.mobile-detail-sheet').exists()).toBe(true)
+    expect(wrapper.find('.mobile-detail-actions').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('申请退还')
+    expect(wrapper.text()).not.toContain('发起交接')
     wrapper.unmount()
   })
 
@@ -364,7 +443,9 @@ describe('MobilePage ECP session gate', () => {
         id: 'AST-OWNED', name: '当前用户资产', status: '领用', owner: '张三', ownerSubject: 'user-1',
         category: '电脑', brand: '测试品牌', model: 'M-1', sn: 'SN-001', location: '工位', custodian: '资产管理员'
       }]),
-      loadAssets
+      store: selfServiceStore(),
+      loadAssets,
+      loadStore: vi.fn().mockResolvedValue(undefined)
     })
     mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
 
