@@ -16664,31 +16664,31 @@ body.is-resizing-column * {
 
 .asset-create-dialog .asset-create-form,
 .asset-edit-dialog .asset-edit-form {
-  gap: 18px;
+  gap: 24px;
 }
 
 .asset-create-dialog .asset-form-section,
 .asset-edit-dialog .asset-form-section {
-  gap: 12px;
+  gap: 16px;
 }
 
 .asset-create-dialog .asset-form-section + .asset-form-section,
 .asset-edit-dialog .asset-form-section + .asset-form-section {
-  padding-top: 16px;
+  padding-top: 24px;
 }
 
 .asset-create-dialog .asset-form-grid,
 .asset-edit-dialog .asset-form-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: 18px;
-  row-gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 36px;
+  row-gap: 16px;
 }
 
 .asset-create-dialog .asset-form-grid .field,
 .asset-edit-dialog .asset-form-grid .field {
   grid-template-columns: 108px minmax(0, 1fr);
   gap: 8px;
-  min-height: 36px;
+  min-height: 40px;
   min-width: 0;
   align-items: center;
 }
@@ -16702,7 +16702,7 @@ body.is-resizing-column * {
 .asset-edit-dialog .asset-form-grid .el-form-item__label {
   width: 108px;
   min-width: 108px;
-  min-height: 36px;
+  min-height: 40px;
   font-size: 14px;
   justify-content: flex-end;
   text-align: right;
@@ -16738,8 +16738,8 @@ body.is-resizing-column * {
 .asset-edit-dialog .asset-form-grid .el-select__wrapper {
   box-sizing: border-box;
   width: 100%;
-  height: 38px;
-  min-height: 38px;
+  height: 40px;
+  min-height: 40px;
 }
 
 .asset-create-dialog .asset-form-grid .el-input,
@@ -16754,15 +16754,15 @@ body.is-resizing-column * {
 .asset-edit-dialog .asset-form-grid .el-date-editor,
 .asset-edit-dialog .asset-form-grid .el-input-number,
 .asset-edit-dialog .asset-form-grid .asset-unit-control {
-  height: 38px;
-  min-height: 38px;
+  height: 40px;
+  min-height: 40px;
 }
 
 .asset-create-dialog .asset-create-form .el-input__wrapper,
 .asset-create-dialog .asset-create-form .el-select__wrapper,
 .asset-edit-dialog .asset-edit-form .el-input__wrapper,
 .asset-edit-dialog .asset-edit-form .el-select__wrapper {
-  min-height: 36px;
+  min-height: 40px;
 }
 
 .asset-create-dialog .asset-create-form .el-date-editor,
@@ -16774,11 +16774,21 @@ body.is-resizing-column * {
 
 .asset-create-dialog .asset-create-form textarea,
 .asset-edit-dialog .asset-edit-form textarea {
-  min-height: 36px;
-  height: 36px;
+  min-height: 40px;
+  height: 40px;
   line-height: 18px;
   padding-top: 8px;
   resize: vertical;
+}
+
+.asset-create-dialog .el-dialog__footer .el-button--primary,
+.asset-edit-dialog .el-dialog__footer .el-button--primary {
+  --el-button-bg-color: #1296db;
+  --el-button-border-color: #1296db;
+  --el-button-hover-bg-color: #087ec0;
+  --el-button-hover-border-color: #087ec0;
+  --el-button-active-bg-color: #087ec0;
+  --el-button-active-border-color: #087ec0;
 }
 
 .el-dialog.asset-dialog {
@@ -16902,20 +16912,20 @@ body.is-resizing-column * {
 }
 
 .asset-create-dialog .asset-create-form {
-  gap: 16px;
+  gap: 24px;
 }
 
 .asset-create-dialog .asset-form-section {
-  gap: 10px;
+  gap: 16px;
 }
 
 .asset-create-dialog .asset-form-section + .asset-form-section {
-  padding-top: 14px;
+  padding-top: 24px;
 }
 
 .asset-create-dialog .asset-form-grid {
-  column-gap: 24px;
-  row-gap: 18px;
+  column-gap: 36px;
+  row-gap: 16px;
 }
 
 .asset-create-dialog .asset-form-grid .field.wide {
@@ -16925,13 +16935,13 @@ body.is-resizing-column * {
 .asset-create-dialog .asset-form-grid .field {
   grid-template-columns: 104px minmax(0, 1fr);
   gap: 7px;
-  min-height: 32px;
+  min-height: 40px;
 }
 
 .asset-create-dialog .asset-form-grid .el-form-item__label {
   width: 104px;
   min-width: 104px;
-  min-height: 32px;
+  min-height: 40px;
   font-size: 14px;
 }
 
@@ -16944,7 +16954,7 @@ body.is-resizing-column * {
 
 .asset-create-dialog .asset-create-form .el-input__wrapper,
 .asset-create-dialog .asset-create-form .el-select__wrapper {
-  min-height: 32px;
+  min-height: 40px;
   border-radius: 6px;
   background: #ffffff;
   box-shadow: 0 0 0 1px #dcdfe6 inset;
@@ -16952,13 +16962,13 @@ body.is-resizing-column * {
 
 .asset-create-dialog .asset-create-form input,
 .asset-create-dialog .asset-create-form textarea {
-  min-height: 32px;
+  min-height: 40px;
 }
 
 .asset-create-dialog .asset-create-form textarea {
-  height: 32px;
-  line-height: 16px;
-  padding-top: 6px;
+  height: 40px;
+  line-height: 18px;
+  padding-top: 8px;
 }
 
 .asset-create-dialog .asset-create-form .el-input__wrapper:hover,
