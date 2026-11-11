@@ -16,7 +16,7 @@ public class OaApprovalStateService {
     private static final Set<String> TERMINAL_STATUSES = Set.of(
         "已完成", "已同意", "已拒绝", "已驳回", "已取消");
     private static final Set<String> EXECUTION_FINAL_STATUSES = Set.of(
-        "SUCCEEDED", "DEAD", "NOT_REQUIRED");
+        "SUCCEEDED", "DEAD", "NOT_REQUIRED", "REVERTED");
     private final ApprovalRequestRepository repository;
     private final ApprovedAssetRequestExecutor executor;
     private final OaApprovalProperties properties;
@@ -79,7 +79,10 @@ public class OaApprovalStateService {
                 }
             }
             case 1 -> {
-                if (Set.of("已拒绝", "已驳回", "已取消").contains(localStatus)) {
+                if (Set.of("REVERTED", "REVERT_FAILED").contains(executionStatus)) {
+                    target.put("approvalSyncError",
+                        "OA 状态冲突：此前已驳回并恢复资产，当前又显示通过，需人工核对");
+                } else if (Set.of("已拒绝", "已驳回", "已取消").contains(localStatus)) {
                     target.put("approvalSyncError", "OA 已通过，但本地申请已是终态 " + localStatus + "，需人工核对");
                 } else {
                     target.put("approvalStatus", "APPROVED");
@@ -92,15 +95,25 @@ public class OaApprovalStateService {
                 }
             }
             case 2 -> {
-                if ("SUCCEEDED".equals(executionStatus)) {
-                    target.put("approvalSyncError", "OA 已驳回，但资产命令已执行，需人工核对");
-                } else {
-                    target.put("approvalStatus", "REJECTED");
-                    target.put("status", rejectedStatus(target));
-                    target.put("currentNode", "已归档");
-                    if (!EXECUTION_FINAL_STATUSES.contains(executionStatus)) {
-                        target.put("executionStatus", "SKIPPED");
+                target.put("approvalStatus", "REJECTED");
+                target.put("status", rejectedStatus(target));
+                target.put("currentNode", "已归档");
+                if ("SUCCEEDED".equals(executionStatus) || "REVERT_FAILED".equals(executionStatus)) {
+                    try {
+                        executor.restoreRejectedReceive(target, ApprovedAssetRequestExecutor.Operator.oa());
+                        target.put("executionStatus", "REVERTED");
+                        target.put("revertedAt", now.toString());
+                        target.remove("approvalSyncError");
+                        target.remove("revertError");
+                    } catch (Exception error) {
+                        target.put("executionStatus", "REVERT_FAILED");
+                        target.put("status", "待执行");
+                        target.put("currentNode", "OA已驳回，资产恢复失败，等待重试");
+                        target.put("approvalSyncError", "OA 已驳回，资产恢复失败：" + errorMessage(error));
+                        target.put("revertError", errorMessage(error));
                     }
+                } else if (!EXECUTION_FINAL_STATUSES.contains(executionStatus)) {
+                    target.put("executionStatus", "SKIPPED");
                     target.remove("executionNextRetryAt");
                 }
             }

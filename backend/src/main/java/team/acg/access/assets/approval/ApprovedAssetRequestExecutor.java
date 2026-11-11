@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import team.acg.access.assets.asset.AssetPartyResolver;
 import team.acg.access.assets.asset.AssetService;
 
@@ -100,6 +102,75 @@ public class ApprovedAssetRequestExecutor {
         // and therefore require a second directory lookup before asset assignment.
         if ("handover".equals(action)) assetPartyResolver.normalizeCommand(action, fields);
         assetService.execute(action, assetIds, fields);
+    }
+
+    /**
+     * An OA approval can be returned after its asset command already ran. Restore
+     * only receives that still belong to the original applicant, and never touch
+     * assets that have since been handed over or otherwise changed.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void restoreRejectedReceive(ObjectNode item, Operator operator) {
+        List<String> assetIds = requestAssetIds(item);
+        List<JsonNode> assets = assetService.findByIds(assetIds);
+        if (assets.size() != assetIds.size()) {
+            throw new IllegalStateException("One or more assets were not found while reverting the receive request");
+        }
+
+        String applicantSubject = text(item.path("applicantDirectorySubject").asText(""));
+        String applicantName = text(item.path("applicant").asText(""));
+        List<String> returnIds = new ArrayList<>();
+        List<String> cancelReceiptIds = new ArrayList<>();
+        for (JsonNode asset : assets) {
+            String assetId = text(asset.path("id").asText(""));
+            String status = text(asset.path("status").asText(""));
+            if ("空闲".equals(status)) continue;
+            if (!ownedByApplicant(asset, applicantSubject, applicantName)) {
+                throw new IllegalStateException("Asset " + assetId + " is no longer owned by the applicant");
+            }
+            if ("领用".equals(status)) {
+                returnIds.add(assetId);
+            } else if ("领用待签字".equals(status)) {
+                cancelReceiptIds.add(assetId);
+            } else {
+                throw new IllegalStateException(
+                    "Asset " + assetId + " cannot be reverted automatically from status " + status);
+            }
+        }
+
+        if (!cancelReceiptIds.isEmpty()) {
+            ObjectNode fields = mapper.createObjectNode();
+            fields.put("operator", operator.name());
+            fields.put("reason", "领用审批驳回");
+            fields.put("note", "领用审批驳回自动恢复");
+            assetService.execute("receipt-cancel", cancelReceiptIds, fields);
+        }
+        if (!returnIds.isEmpty()) {
+            ObjectNode fields = mapper.createObjectNode();
+            fields.put("operator", operator.name());
+            fields.put("date", LocalDate.now().toString());
+            String location = text(item.path("receiveLocation").asText(""));
+            fields.put("location", location.isBlank() ? "库房" : location);
+            fields.put("reason", "领用审批驳回");
+            fields.put("note", "领用审批驳回自动恢复");
+            assetService.execute("return", returnIds, fields);
+        }
+    }
+
+    private boolean ownedByApplicant(JsonNode asset, String applicantSubject, String applicantName) {
+        String ownerSubject = text(asset.path("ownerSubject").asText(""));
+        String owner = text(asset.path("owner").asText(""));
+        if (!applicantSubject.isBlank() && !ownerSubject.isBlank()) {
+            return applicantSubject.equals(ownerSubject);
+        }
+        if (!applicantName.isBlank() && !owner.isBlank() && !"未分配".equals(owner)) {
+            return applicantName.equals(owner);
+        }
+        return true;
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private List<String> requestAssetIds(JsonNode item) {

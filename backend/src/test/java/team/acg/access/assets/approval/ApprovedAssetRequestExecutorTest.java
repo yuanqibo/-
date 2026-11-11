@@ -16,6 +16,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class ApprovedAssetRequestExecutorTest {
     private final ObjectMapper mapper = new ObjectMapper();
@@ -117,6 +118,47 @@ class ApprovedAssetRequestExecutorTest {
 
         verify(assets).requireOwnedForApprovedRequest(List.of("A-1"), Set.of("account-1", "user-1"), Set.of("领用"));
         verify(assets).execute(eq("return"), eq(List.of("A-1")), any(ObjectNode.class));
+    }
+
+    @Test
+    void restoresAnExecutedReceiveToTheAvailablePool() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产领用", "A-1");
+        request.put("receiveLocation", "一楼");
+        ObjectNode asset = mapper.createObjectNode();
+        asset.put("id", "A-1");
+        asset.put("status", "领用");
+        asset.put("owner", "李雷");
+        asset.put("ownerSubject", "user-1");
+        when(assets.findByIds(List.of("A-1"))).thenReturn(List.of(asset));
+
+        executor.restoreRejectedReceive(request, ApprovedAssetRequestExecutor.Operator.oa());
+
+        ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
+        verify(assets).execute(eq("return"), eq(List.of("A-1")), fields.capture());
+        assertThat(fields.getValue().path("operator").asText()).isEqualTo("OA审批");
+        assertThat(fields.getValue().path("location").asText()).isEqualTo("一楼");
+        assertThat(fields.getValue().path("note").asText()).contains("审批驳回");
+    }
+
+    @Test
+    void cancelsAPendingReceiptWhenTheReceiveIsRejected() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产领用", "A-1");
+        ObjectNode asset = mapper.createObjectNode();
+        asset.put("id", "A-1");
+        asset.put("status", "领用待签字");
+        asset.put("owner", "李雷");
+        asset.put("ownerSubject", "user-1");
+        when(assets.findByIds(List.of("A-1"))).thenReturn(List.of(asset));
+
+        executor.restoreRejectedReceive(request, ApprovedAssetRequestExecutor.Operator.oa());
+
+        verify(assets).execute(eq("receipt-cancel"), eq(List.of("A-1")), any(ObjectNode.class));
     }
 
     private ObjectNode baseRequest(String type, String assetId) {

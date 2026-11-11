@@ -15,6 +15,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -123,7 +124,7 @@ class OaApprovalStateServiceTest {
     }
 
     @Test
-    void flagsOaRejectionWhenTheAssetCommandAlreadyExecuted() {
+    void restoresTheAssetWhenOaRejectsAnAlreadyExecutedReceive() {
         createOaRequest("REQ-1", "5235954");
         updateDocument("REQ-1", item -> {
             item.put("status", "已同意");
@@ -135,11 +136,36 @@ class OaApprovalStateServiceTest {
 
         ObjectNode item = request("REQ-1");
         assertThat(execute).isFalse();
-        assertThat(item.path("status").asText()).isEqualTo("已同意");
-        assertThat(item.path("approvalStatus").asText()).isEqualTo("APPROVED");
-        assertThat(item.path("executionStatus").asText()).isEqualTo("SUCCEEDED");
-        assertThat(item.path("approvalSyncError").asText()).contains("资产命令已执行").contains("需人工核对");
-        verify(executor, never()).execute(any(), any());
+        assertThat(item.path("status").asText()).isEqualTo("已驳回");
+        assertThat(item.path("approvalStatus").asText()).isEqualTo("REJECTED");
+        assertThat(item.path("executionStatus").asText()).isEqualTo("REVERTED");
+        assertThat(item.path("currentNode").asText()).isEqualTo("已归档");
+        assertThat(item.path("approvalSyncError").asText()).isEmpty();
+        verify(executor).restoreRejectedReceive(any(ObjectNode.class),
+            eq(ApprovedAssetRequestExecutor.Operator.oa()));
+    }
+
+    @Test
+    void keepsTheRequestOpenForRetryWhenAssetRestorationFails() {
+        createOaRequest("REQ-1", "5235954");
+        updateDocument("REQ-1", item -> {
+            item.put("status", "已同意");
+            item.put("approvalStatus", "APPROVED");
+            item.put("executionStatus", "SUCCEEDED");
+        });
+        doThrow(new IllegalStateException("asset changed"))
+            .when(executor).restoreRejectedReceive(any(ObjectNode.class),
+                eq(ApprovedAssetRequestExecutor.Operator.oa()));
+
+        boolean execute = state.applyStatus("REQ-1", status("5235954", 2), List.of());
+
+        ObjectNode item = request("REQ-1");
+        assertThat(execute).isFalse();
+        assertThat(item.path("status").asText()).isEqualTo("待执行");
+        assertThat(item.path("approvalStatus").asText()).isEqualTo("REJECTED");
+        assertThat(item.path("executionStatus").asText()).isEqualTo("REVERT_FAILED");
+        assertThat(item.path("currentNode").asText()).contains("等待重试");
+        assertThat(item.path("approvalSyncError").asText()).contains("资产恢复失败");
     }
 
     @Test
