@@ -740,7 +740,7 @@ function formatOperationTime(value: unknown): string {
   const text = String(value || '').trim()
   if (!text) return '-'
   if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(text)) return text
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text.slice(0, 7)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
   if (/^\d{4}-\d{2}$/.test(text)) return text
   const parsed = new Date(text)
   if (Number.isNaN(parsed.getTime())) return text
@@ -1500,6 +1500,13 @@ const printNow = (options: LabelPrintOptions = {}): void => {
 const printOrderNow = (): void => window.print()
 
 const detailText = (value: unknown): string => String(value ?? '').trim() || '-'
+const legacyDetailFields = (detail: AssetRecord): Array<[string, unknown]> => {
+  const fields: Array<[string, unknown]> = []
+  if (String(detail.legacyAssetStatus ?? '').trim()) fields.push(['老系统状态码', detail.legacyAssetStatus])
+  if (String(detail.legacyQuoteStatus ?? '').trim()) fields.push(['老系统单据状态码', detail.legacyQuoteStatus])
+  if (detail.legacyStatusVerified === false) fields.push(['状态核验', '待确认'])
+  return fields
+}
 const operationTypeForLifecycle = (action: string): AssetOperationRecord['type'] | '' => {
   if (action.includes('入库') || action.includes('清单替换')) return 'INBOUND'
   if (action.includes('退库')) return 'RETURN'
@@ -2020,7 +2027,7 @@ onBeforeUnmount(clearCreateValidationTimer)
             <label class="asset-detail-form-item"><span>领用/借用日期：</span><div class="asset-detail-readonly"><strong>{{ detailText(hasCurrentUsage(detail) ? detail.receiveDate || detail.borrowDate : '') }}</strong></div></label>
           </div></section>
           <section class="asset-detail-section"><h3>基本信息</h3><div class="asset-detail-form-grid">
-            <label v-for="field in ([['资产编码', displayAssetCode(detail)], ['资产名称', detail.name], ['资产分类', detail.category || detail.type], ['管理员', detail.custodian], ['品牌', detail.brand], ['型号', detail.model], ['所属/承租公司', detail.ownerCompany || detail.company], ['资产状况', displayAssetStatus(detail)], ['老系统状态码', detail.legacyAssetStatus], ['老系统单据状态码', detail.legacyQuoteStatus], ['状态核验', detail.legacyStatusVerified === false ? '待确认' : '已确认'], ['所在位置', detail.location], ['购置/起租日期', detail.purchaseDate], ['订单号', detail.orderNo], ['计量单位', detail.unit], ['购置方式', detail.purchaseMethod]] as Array<[string, unknown]>)" :key="field[0]" class="asset-detail-form-item"><span>{{ field[0] }}：</span><div class="asset-detail-readonly"><strong :class="{ 'asset-code-text': field[0] === '资产编码' }">{{ detailText(field[1]) }}</strong></div></label>
+            <label v-for="field in ([['资产编码', displayAssetCode(detail)], ['资产名称', detail.name], ['资产分类', detail.category || detail.type], ['管理员', detail.custodian], ['品牌', detail.brand], ['型号', detail.model], ['所属/承租公司', detail.ownerCompany || detail.company], ['资产状况', displayAssetStatus(detail)], ...legacyDetailFields(detail), ['所在位置', detail.location], ['购置/起租日期', detail.purchaseDate], ['订单号', detail.orderNo], ['计量单位', detail.unit], ['购置方式', detail.purchaseMethod]] as Array<[string, unknown]>)" :key="field[0]" class="asset-detail-form-item"><span>{{ field[0] }}：</span><div class="asset-detail-readonly"><strong :class="{ 'asset-code-text': field[0] === '资产编码' }">{{ detailText(field[1]) }}</strong></div></label>
             <label class="asset-detail-form-item"><span>使用期限：</span><div class="asset-detail-readonly"><strong>{{ detailText(detail.usageMonths) }}</strong><em>月</em></div></label>
             <label class="asset-detail-form-item"><span>金额：</span><div class="asset-detail-readonly"><strong>{{ Number(detail.price || 0).toLocaleString('zh-CN') }}</strong><em>元</em></div></label>
             <label class="asset-detail-form-item wide"><span>备注：</span><div class="asset-detail-readonly tall"><strong>{{ detailText(detail.note) }}</strong></div></label>
