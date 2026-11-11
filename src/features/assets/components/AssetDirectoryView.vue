@@ -1319,6 +1319,8 @@ const validateImportRows = async (rows: AssetImportRow[]): Promise<AssetImportRo
     const draft = row.draft
     const errors = [...row.errors]
     const id = String(draft.id || '').trim()
+    const normalizedLocation = normalizeLocation(draft.location)
+    if (normalizedLocation) draft.location = normalizedLocation
     if (id && seen.has(id)) errors.push(`资产编码“${id}”重复`)
     if (id) seen.add(id)
     if (importMode.value === 'asset' && id && knownAssets.has(id)) errors.push(`资产编码“${id}”已存在`)

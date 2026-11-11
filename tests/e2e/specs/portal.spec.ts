@@ -990,7 +990,7 @@ test.describe('登录后门户质量回归', () => {
       details: {
         assetIds: ['AST-RET-001', 'AST-RET-002'],
         assetCount: 2,
-        returnLocation: '杭州园区 / 杭州仓库'
+        returnLocation: '杭州仓库'
       }
     })
     const createdCard = page.locator('.employee-request-card').filter({ hasText: 'REQ-NEW' })
@@ -1037,7 +1037,7 @@ test.describe('登录后门户质量回归', () => {
       details: {
         assetIds: ['AST-GIVE-BACK-001'],
         assetCount: 1,
-        returnLocation: '杭州园区 / 杭州仓库',
+        returnLocation: '杭州仓库',
         returnDate: new Date().toISOString().slice(0, 10)
       }
     })
@@ -1197,7 +1197,7 @@ test.describe('登录后门户质量回归', () => {
       details: {
         assetIds: ['AST-BORROW-001'],
         assetCount: 1,
-        borrowLocation: '杭州园区 / 杭州仓库',
+        borrowLocation: '杭州仓库',
         borrowDate: new Date().toISOString().slice(0, 10),
         expectedReturnDate: '2026-11-22'
       }
@@ -1887,7 +1887,7 @@ test.describe('登录后门户质量回归', () => {
     await receiveSubmit.click()
     await expect(receiveDialog).toBeHidden()
     const receiveRequest = state.requests.find((item) => item.method === 'POST' && item.path === '/api/assets/commands/receive')
-    expect(receiveRequest?.body).toMatchObject({ assetIds: ['AST-0002'], fields: { receiver: '张三', receiverSubject: 'sub-1', company: '示例公司', department: '研发部', location: '杭州园区 / 杭州仓库' } })
+    expect(receiveRequest?.body).toMatchObject({ assetIds: ['AST-0002'], fields: { receiver: '张三', receiverSubject: 'sub-1', company: '示例公司', department: '研发部', location: '杭州仓库' } })
 
     await page.goto('/assets/borrow-return')
     await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
