@@ -7824,8 +7824,10 @@ button.asset-code-rule-field-name {
   padding: 6px;
 }
 .self-service-asset-pool-popper .el-tree {
-  max-height: min(460px, calc(100vh - 180px));
+  max-height: min(460px, 36vh);
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 .self-service-asset-pool-popper .el-tree-node__content {
   min-height: 34px;
