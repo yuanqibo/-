@@ -18923,6 +18923,12 @@ td .asset-code-text {
   --asset-action-height: 30px;
 }
 
+/* Location and category settings use longer labels than the asset list,
+   so the shared 80px action width leaves no breathing room for the text. */
+.standard-assets-page .location-settings-toolbar {
+  --asset-action-width: 112px;
+}
+
 .standard-assets-page .asset-list-actions > .table-action,
 .standard-assets-page .asset-list-actions > .el-dropdown,
 .standard-assets-page .location-settings-toolbar .asset-list-actions > .table-action,
