@@ -626,19 +626,59 @@ test.describe('登录后门户质量回归', () => {
     await expect(parent).toHaveAttribute('aria-expanded', 'false')
   })
 
-  test('资产盘点不会被资产设置中重复的菜单路径带开', async ({ page, isMobile }) => {
+  test('异常设置菜单不会让其他资产模块展开资产设置', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '侧栏展开状态在桌面项目执行')
     await page.addInitScript(() => {
-      try { localStorage.setItem('e2e:duplicate-stocktake-menu', '1') } catch { /* ignore */ }
+      try { localStorage.setItem('e2e:anomalous-settings-menu', '1') } catch { /* ignore */ }
     })
-    await openApp(page, '/assets/stocktake')
-    const duplicated = await page.evaluate(() => Boolean((window as any).__ASSET_PORTAL_ECP_CONTEXT__?.menuItems.some(
-      (item: { path: string; parentId: string }) => item.path === '/assets/stocktake' && item.parentId === 'assetSettings')))
-    expect(duplicated, '异常菜单应包含挂在资产设置下的盘点路径').toBe(true)
+    await openApp(page, '/assets')
+    const anomalous = await page.evaluate(() => Boolean((window as any).__ASSET_PORTAL_ECP_CONTEXT__?.menuItems.some(
+      (item: { id: string; path: string }) => item.id === 'assetSettings' && item.path === '/assets')))
+    expect(anomalous, '异常菜单应把资产设置路径配置成 /assets').toBe(true)
     const parent = page.locator('.asset-subnav-parent').filter({ hasText: '资产设置' })
     await expect(parent).toHaveAttribute('aria-expanded', 'false')
-    await expect(page.locator('.asset-subnav-group')).not.toHaveClass(/open/)
-    await expect(page.locator('.asset-subnav-children')).toBeHidden()
+
+    for (const label of ['资产入库', '资产盘点', '资产处置']) {
+      await page.getByRole('button', { name: label, exact: true }).click()
+      await expect(parent).toHaveAttribute('aria-expanded', 'false')
+    }
+
+    await page.getByRole('button', { name: '资产列表', exact: true }).click()
+    await page.getByRole('button', { name: '资产设置', exact: true }).click()
+    await page.getByRole('button', { name: '位置管理', exact: true }).click()
+    await expect(page).toHaveURL('/assets/settings/locations')
+    await expect(parent).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  test('手动展开资产设置后切换模块会收起', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '侧栏展开状态在桌面项目执行')
+    await openApp(page, '/assets')
+    const parent = page.locator('.asset-subnav-parent').filter({ hasText: '资产设置' })
+    await expect(parent).toHaveAttribute('aria-expanded', 'false')
+    await parent.click()
+    await expect(parent).toHaveAttribute('aria-expanded', 'true')
+
+    await page.getByRole('button', { name: '资产盘点', exact: true }).click()
+    await expect(page).toHaveURL('/assets/stocktake')
+    await expect(parent).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  test('切回资产设置页时按当前模块恢复展开状态', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '侧栏展开状态在桌面项目执行')
+    await openApp(page, '/assets/settings/locations')
+    const parent = page.locator('.asset-subnav-parent').filter({ hasText: '资产设置' })
+    await expect(parent).toHaveAttribute('aria-expanded', 'true')
+
+    await page.getByRole('button', { name: '资产列表', exact: true }).click()
+    await expect(parent).toHaveAttribute('aria-expanded', 'false')
+    await parent.click()
+    await page.getByRole('button', { name: '位置管理', exact: true }).click()
+    await expect(page).toHaveURL('/assets/settings/locations')
+    await expect(parent).toHaveAttribute('aria-expanded', 'true')
+
+    await page.getByRole('button', { name: '资产盘点', exact: true }).click()
+    await expect(page).toHaveURL('/assets/stocktake')
+    await expect(parent).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('当前一级模块锁定且重复点击不会跳转', async ({ page, isMobile }) => {

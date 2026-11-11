@@ -46,8 +46,8 @@ const routes: Array<RouteRecordRaw & { path: string }> = [
   { path: '/system/forms', name: 'e2e-forms', component: () => import('../../../src/views/SystemFormsPage.vue') }
 ]
 
-const hasDuplicatedStocktakeMenu = (): boolean => {
-  try { return localStorage.getItem('e2e:duplicate-stocktake-menu') === '1' } catch { return false }
+const hasAnomalousSettingsMenu = (): boolean => {
+  try { return localStorage.getItem('e2e:anomalous-settings-menu') === '1' } catch { return false }
 }
 
 const assetSettingsChildren: TestMenu[] = [
@@ -55,7 +55,7 @@ const assetSettingsChildren: TestMenu[] = [
   { id: 'assetCategorySettings', parentId: 'assetSettings', title: '资产分类', path: '/assets/settings/categories', pageKey: 'asset.portal.settings.categories', order: 32, permissionCodes: ['asset:category_settings:view'], featureCodes: ['PORTAL_ASSETS'] },
   { id: 'assetCodeRules', parentId: 'assetSettings', title: '资产编码规则', path: '/assets/settings/code-rules', pageKey: 'asset.portal.settings.code-rules', order: 33, permissionCodes: ['asset:code_rules:view'], featureCodes: ['PORTAL_ASSETS'] },
   { id: 'assetLabelTemplateSettings', parentId: 'assetSettings', title: '标签模板设置', path: '/assets/settings/label-templates', pageKey: 'asset.portal.settings.label-templates', order: 34, permissionCodes: ['asset:label_template_settings:view'], featureCodes: ['PORTAL_ASSETS'] },
-  ...(hasDuplicatedStocktakeMenu() ? [{ id: 'stocktakeUnderSettings', parentId: 'assetSettings', title: '资产盘点', path: '/assets/stocktake', pageKey: 'asset.portal.stocktake', order: 35, permissionCodes: ['asset:stocktake:view'], featureCodes: ['PORTAL_ASSETS'] }] : [])
+  ...(hasAnomalousSettingsMenu() ? [{ id: 'stocktakeUnderSettings', parentId: 'assetSettings', title: '资产盘点', path: '/assets/stocktake', pageKey: 'asset.portal.stocktake', order: 35, permissionCodes: ['asset:stocktake:view'], featureCodes: ['PORTAL_ASSETS'] }] : [])
 ]
 const menuTree: TestMenu[] = [
   { id: 'home', title: '首页', path: '/', pageKey: 'asset.portal.home', order: 10, permissionCodes: ['asset:item:view'], featureCodes: ['PORTAL_HOME'] },
@@ -66,7 +66,7 @@ const menuTree: TestMenu[] = [
     { id: 'assetHandover', parentId: 'assets', title: '资产交接', path: '/assets/handover', pageKey: 'asset.portal.handover', order: 24, permissionCodes: ['asset:receive_return:view'], featureCodes: ['PORTAL_ASSETS'] },
     { id: 'stocktake', parentId: 'assets', title: '资产盘点', path: '/assets/stocktake', pageKey: 'asset.portal.stocktake', order: 25, permissionCodes: ['asset:stocktake:view'], featureCodes: ['PORTAL_ASSETS'] },
     { id: 'assetDisposals', parentId: 'assets', title: '资产处置', path: '/assets/disposals', pageKey: 'asset.portal.disposals', order: 26, permissionCodes: ['asset:disposal:view'], featureCodes: ['PORTAL_ASSETS'] },
-    { id: 'assetSettings', parentId: 'assets', title: '资产设置', path: '/assets/settings', pageKey: 'asset.portal.settings', order: 30, permissionCodes: ['asset:location_settings:view'], featureCodes: ['PORTAL_ASSETS'], children: assetSettingsChildren }
+    { id: 'assetSettings', parentId: 'assets', title: '资产设置', path: hasAnomalousSettingsMenu() ? '/assets' : '/assets/settings', pageKey: 'asset.portal.settings', order: 30, permissionCodes: ['asset:location_settings:view'], featureCodes: ['PORTAL_ASSETS'], children: assetSettingsChildren }
   ] },
   { id: 'requests', title: '审批', path: '/requests', pageKey: 'asset.portal.requests', order: 40, permissionCodes: ['asset:request:view'], featureCodes: ['PORTAL_REQUESTS'] },
   { id: 'settings', title: '系统', path: '/system', pageKey: 'asset.portal.system', order: 50, permissionMode: 'ANY', permissionCodes: ['asset:employee:view', 'asset:department:view', 'asset:self_service:view', 'asset:integration:view', 'asset:form:view'], featureCodes: ['PORTAL_SETTINGS'], children: [

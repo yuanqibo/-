@@ -13,7 +13,6 @@ import { useAssets } from '../../features/assets/composables/useAssets'
 import type { ApprovalRecord } from '../../features/approvals/types/approval'
 import PortalNavIcon from './PortalNavIcon.vue'
 import { subnavScrollState } from './subnav-scroll-state'
-import { assetGroupOwnsPath } from './asset-subnav'
 
 type LayoutSection = 'auto' | 'assets' | 'system' | 'none'
 
@@ -34,9 +33,6 @@ const { isEmployeeTerminal, canSwitchTerminal, setTerminalMode } = useTerminalMo
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
 const { business: stocktakeBusiness, loadBusiness: loadStocktakeBusiness } = useAssets({ autoRefresh: false })
 const openAssetGroups = ref(new Set<string>())
-// Only groups opened because the route is inside them are auto-collapsed on
-// navigation. Groups the user opened manually stay open.
-const autoOpenedAssetGroups = new Set<string>()
 const assetSubnav = ref<HTMLElement>()
 const systemSubnav = ref<HTMLElement>()
 const layoutActive = ref(true)
@@ -297,40 +293,49 @@ const syncActiveLayout = (): void => {
   void restoreSubnavScroll()
 }
 
-// A group must only open when the route belongs to its own path tree. ECP menus
-// can contain duplicated child paths, and scanning them made unrelated modules
-// such as stocktake expand the settings group.
+// Navigation groups follow menu ownership, not path prefixes: ECP menus can
+// contain duplicated or broad paths that made unrelated modules expand the
+// settings group.
+const activeAssetMenuItem = computed<PortalMenuItem | null>(() => {
+  const exact = menuItems.value.filter((item) => item.path === route.path)
+  // ECP menus can duplicate a page under a settings group. The item under the
+  // asset root is authoritative; otherwise an unrelated duplicate decides the
+  // navigation state.
+  return exact.find((item) => !item.parentId)
+    || exact.find((item) => item.parentId === 'assets')
+    || exact[0] || null
+})
+
+const activeAssetGroupId = computed<string>(() => {
+  const active = activeAssetMenuItem.value
+  if (!active) return ''
+  if (assetMenus.value.some((item) => item.id === active.id && assetChildren(item.id).length)) return active.id
+  const parent = assetMenus.value.find((item) => item.id === active.parentId)
+  return parent && assetChildren(parent.id).length ? parent.id : ''
+})
+
 const hasActiveAssetChild = (item: PortalMenuItem): boolean =>
-  assetGroupOwnsPath(item.path, route.path)
+  activeAssetGroupId.value === item.id
 
 const toggleAssetGroup = (id: string): void => {
   const next = new Set(openAssetGroups.value)
-  if (next.has(id)) {
-    next.delete(id)
-    autoOpenedAssetGroups.delete(id)
-  } else {
-    next.add(id)
-  }
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
   openAssetGroups.value = next
 }
 
 const sameGroupSet = (left: Set<string>, right: Set<string>): boolean =>
   left.size === right.size && [...left].every((id) => right.has(id))
 
-watch([() => route.path, assetMenus], () => {
-  const parent = assetMenus.value.find((item) => hasActiveAssetChild(item))
-  const next = new Set(openAssetGroups.value)
-  for (const id of [...autoOpenedAssetGroups]) {
-    if (parent?.id === id) continue
-    autoOpenedAssetGroups.delete(id)
-    next.delete(id)
-  }
-  if (parent && !next.has(parent.id)) {
-    next.add(parent.id)
-    autoOpenedAssetGroups.add(parent.id)
-  }
+const syncOpenAssetGroups = (): void => {
+  // A group belongs to exactly one module. Leaving that module closes it,
+  // even when the user opened it manually, so state never leaks across pages.
+  const next = new Set<string>()
+  if (activeAssetGroupId.value) next.add(activeAssetGroupId.value)
   if (!sameGroupSet(next, openAssetGroups.value)) openAssetGroups.value = next
-}, { immediate: true })
+}
+
+watch([() => route.path, assetMenus], syncOpenAssetGroups, { immediate: true })
 
 watch([() => route.path, openAssetGroups], () => { void restoreSubnavScroll() }, { flush: 'post' })
 
@@ -401,6 +406,7 @@ onMounted(() => {
 onActivated(() => {
   layoutActive.value = true
   syncActiveLayout()
+  syncOpenAssetGroups()
   startApprovalRefresh()
   startStocktakeRefresh()
 })
