@@ -29,4 +29,24 @@ class PortalReferenceCatalogTest {
         assertThat(catalog.isDomesticLocation("杭州公司 / 19幢1楼")).isTrue();
         assertThat(catalog.isDomesticLocation("东南亚 / 新加坡")).isFalse();
     }
+
+    @Test
+    void resolvesUniqueLeafLocationsToShortNames() throws Exception {
+        var locations = mapper.readTree("""
+            [{"id":"cn","name":"杭州公司","children":[
+              {"id":"cn-floor","name":"19幢5楼","children":[]},
+              {"id":"cn-store","name":"仓库","children":[]}]},
+             {"id":"nb","name":"宁波公司","children":[
+              {"id":"nb-store","name":"仓库","children":[]}]}]
+            """);
+        when(repository.find(PortalReferenceCatalog.LOCATION_KEY)).thenReturn(
+            Optional.of(new AppStoreRepository.StoreValue(locations, Instant.now())));
+
+        assertThat(catalog.resolveLocation("19幢5楼")).contains("19幢5楼");
+        assertThat(catalog.resolveLocation("杭州公司/19幢5楼")).contains("19幢5楼");
+        assertThat(catalog.resolveLocation("杭州公司 / 19幢5楼")).contains("19幢5楼");
+        assertThat(catalog.resolveLocation("杭州公司")).contains("杭州公司");
+        assertThat(catalog.resolveLocation("仓库")).isEmpty();
+        assertThat(catalog.resolveLocation("不存在的位置")).isEmpty();
+    }
 }

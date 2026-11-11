@@ -76,6 +76,68 @@ public class PortalReferenceCatalog {
     }
 
     /**
+     * Returns the short names used by asset records. The catalog remains a tree
+     * for hierarchy management, but assets store only the unique node name.
+     */
+    public Set<String> locationNames() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (String value : locations()) {
+            String name = leafName(value);
+            if (!name.isEmpty()) counts.merge(name, 1, Integer::sum);
+        }
+        Set<String> names = new LinkedHashSet<>();
+        counts.forEach((name, count) -> { if (count == 1) names.add(name); });
+        return Collections.unmodifiableSet(names);
+    }
+
+    /**
+     * Resolves a user supplied location to the canonical short name used by
+     * asset records. Both a complete catalog path and a unique leaf name are
+     * accepted; the returned value is always the leaf name.
+     */
+    public Optional<String> resolveLocation(String location) {
+        String normalized = normalizeLocation(location);
+        if (normalized.isEmpty()) return Optional.empty();
+        Set<String> values = locations();
+        if (normalized.contains(" / ")) {
+            return values.contains(normalized) ? Optional.of(leafName(normalized)) : Optional.empty();
+        }
+        if (values.contains(normalized)) return Optional.of(normalized);
+        var matches = values.stream().filter(value -> leafName(value).equals(normalized)).toList();
+        return matches.size() == 1 ? Optional.of(normalized) : Optional.empty();
+    }
+
+    /** Returns the complete catalog path for a short name or path. */
+    public Optional<String> locationPath(String location) {
+        String normalized = normalizeLocation(location);
+        if (normalized.isEmpty()) return Optional.empty();
+        Set<String> values = locations();
+        if (values.contains(normalized)) return Optional.of(normalized);
+        String leaf = leafName(normalized);
+        var matches = values.stream().filter(value -> leafName(value).equals(leaf)).toList();
+        return matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty();
+    }
+
+    public static String normalizeLocation(String location) {
+        if (location == null) return "";
+        String value = location.replace('\u00A0', ' ').replace('／', '/').trim();
+        StringBuilder normalized = new StringBuilder();
+        for (String part : value.split("\\s*/\\s*")) {
+            String segment = part.trim();
+            if (segment.isEmpty()) continue;
+            if (normalized.length() > 0) normalized.append(" / ");
+            normalized.append(segment);
+        }
+        return normalized.toString();
+    }
+
+    public static String leafName(String location) {
+        String normalized = normalizeLocation(location);
+        int separator = normalized.lastIndexOf(" / ");
+        return separator < 0 ? normalized : normalized.substring(separator + 3);
+    }
+
+    /**
      * Returns whether an asset location is in the domestic location branch.
      * Explicit node metadata wins; older catalogs without metadata fall back to
      * the known foreign branch names so existing installations remain compatible.
@@ -85,7 +147,8 @@ public class PortalReferenceCatalog {
         if (normalized.isEmpty()) return true;
         Optional<JsonNode> configured = repository.find(LOCATION_KEY).map(AppStoreRepository.StoreValue::value);
         if (configured.isPresent()) {
-            Boolean configuredResult = domesticLocation(configured.get(), normalized, "", null);
+            String path = locationPath(normalized).orElse(normalized);
+            Boolean configuredResult = domesticLocation(configured.get(), path, "", null);
             if (configuredResult != null) return configuredResult;
         }
         return !containsForeignLocationName(normalized);

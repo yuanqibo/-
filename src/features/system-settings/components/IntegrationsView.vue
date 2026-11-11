@@ -179,7 +179,6 @@ const formattedSourcePayload = computed(() => {
 
 onMounted(() => {
   void loadIntegrations()
-  void loadLegacyAssetSync()
 })
 
 watch(historyOpen, (open) => {
@@ -199,13 +198,14 @@ watch(historyOpen, (open) => {
           <div class="panel-subtitle">{{ integrationCount }} 个连接配置</div>
         </div>
         <div class="legacy-sync-actions">
-          <el-tooltip content="刷新同步状态" placement="top">
-            <el-button :icon="Refresh" circle :loading="sync.loading" aria-label="刷新同步状态" @click="loadLegacyAssetSync" />
+          <el-tooltip content="刷新系统对接" placement="top">
+            <el-button :icon="Refresh" circle :loading="state.loading" aria-label="刷新系统对接" @click="loadIntegrations" />
           </el-tooltip>
           <button v-if="permissions.has('asset:integration:create')" class="btn primary" type="button" @click="open()">新增连接</button>
         </div>
       </div>
 
+      <el-alert class="legacy-sync-alert" type="info" title="AMS 资产同步已停用，资产与位置目录由本系统维护。" show-icon :closable="false" />
       <el-alert v-if="sync.errorMessage" class="legacy-sync-alert" type="error" :title="sync.errorMessage" show-icon :closable="false" />
 
       <div v-loading="state.loading || sync.loading" class="table-wrap">

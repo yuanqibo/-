@@ -43,11 +43,13 @@ class AssetControllerTest {
         signSettings.set("assetHandover", mapper.createObjectNode().put("employeeSign", true));
         var selfService = mapper.createObjectNode();
         selfService.set("signSettings", signSettings);
+        var locationChildren = mapper.createArrayNode().add(mapper.createObjectNode()
+            .put("id", "loc-5").put("name", "5楼").set("children", mapper.createArrayNode()));
         storeRepository.saveAll(Map.of(
             "assetCategoryTree", mapper.createArrayNode().add(mapper.createObjectNode()
                 .put("id", "cat-computer").put("name", "电脑").put("code", "PC").set("children", mapper.createArrayNode())),
             "assetLocationTree", mapper.createArrayNode().add(mapper.createObjectNode()
-                .put("id", "loc-hq").put("name", "总部").set("children", mapper.createArrayNode())),
+                .put("id", "loc-hq").put("name", "总部").set("children", locationChildren)),
             "assetPortalSelfServiceSettingsV9", selfService));
     }
 
@@ -725,5 +727,84 @@ class AssetControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[?(@.id == 'PC-IMPORT-1')].ownerSubject").value("user-1"))
             .andExpect(jsonPath("$.items[?(@.id == 'PC-IMPORT-2')].ownerSubject").value("user-2"));
+    }
+
+    @Test
+    void createsAssetWhenAnUnrelatedLegacyLocationIsOutsideTheCatalog() throws Exception {
+        insertAsset("LEGACY-1", "历史资产", "5楼", "空闲");
+
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-NEW","name":"新电脑","category":"电脑","location":"总部","custodian":"管理员"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.item.location").value("总部"));
+
+        mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(2));
+    }
+
+    @Test
+    void createsAssetWhenAnUnrelatedLegacyCategoryIsOutsideTheCatalog() throws Exception {
+        insertAsset("LEGACY-CATEGORY", "历史分类资产", "总部", "空闲", "历史分类");
+
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-NEW-CATEGORY","name":"新电脑","category":"电脑","location":"总部","custodian":"管理员"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.item.category").value("电脑"));
+    }
+
+    @Test
+    void resolvesAUniqueLeafLocationToItsShortName() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-FLOOR","name":"五楼电脑","category":"电脑","location":"5楼","custodian":"管理员"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.item.location").value("5楼"));
+
+        mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].location").value("5楼"));
+    }
+
+    @Test
+    void keepsALegacyLeafLocationWhenTheAssetIsEdited() throws Exception {
+        insertAsset("LEGACY-EDIT", "历史电脑", "5楼", "空闲");
+
+        mvc.perform(post("/api/assets/commands/edit").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["LEGACY-EDIT"],"fields":{
+              "name":"历史电脑改名","category":"电脑","location":"5楼","custodian":"管理员",
+              "brand":"Lenovo","ownerCompany":"示例公司","purchaseDate":"2026-01-01",
+              "purchaseMethod":"采购","date":"2026-11-11"}}
+            """))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].name").value("历史电脑改名"))
+            .andExpect(jsonPath("$.items[0].location").value("5楼"));
+    }
+
+    @Test
+    void rejectsAnUnknownLocationForANewAsset() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-UNKNOWN","name":"未知位置电脑","category":"电脑","location":"不存在的位置"}}
+            """))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error").value("Asset location is not present in the server catalog: 不存在的位置"));
+    }
+
+    private void insertAsset(String id, String name, String location, String status) throws Exception {
+        insertAsset(id, name, location, status, "电脑");
+    }
+
+    private void insertAsset(String id, String name, String location, String status, String category) throws Exception {
+        var asset = mapper.createObjectNode()
+            .put("id", id).put("name", name).put("category", category).put("location", location)
+            .put("status", status).put("owner", "未分配");
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            id, status, mapper.writeValueAsString(asset), 1L,
+            java.sql.Timestamp.from(java.time.Instant.now()));
     }
 }

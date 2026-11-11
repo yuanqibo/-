@@ -221,4 +221,21 @@ class SelfServiceAssetScopeServiceTest {
         assertThat(scopedService.allows(assets.get(1), salesEmployee, settings.path("receiveAsset"), "receiveAsset"))
             .isFalse();
     }
+
+    @Test
+    void locationSelectorMatchesLegacyLeafNameAgainstCatalogPath() throws Exception {
+        var catalog = mock(PortalReferenceCatalog.class);
+        var scopedService = new SelfServiceAssetScopeService(mock(AppStoreRepository.class), catalog);
+        when(catalog.isDomesticLocation("19幢5楼")).thenReturn(true);
+        var settings = mapper.readTree("""
+            {"receiveAsset":{"enabled":true,"scopeRules":[
+              {"enabled":true,"audienceType":"all","assetSelectorType":"locations","assetValues":["杭州公司 / 19幢5楼"]}
+            ]}}
+            """);
+        var assets = List.of(
+            mapper.readTree("{\"id\":\"A-1\",\"location\":\"19幢5楼\",\"status\":\"空闲\"}"));
+
+        assertThat(scopedService.filterAvailable(assets, salesEmployee, settings, "receiveAsset"))
+            .extracting(item -> item.path("id").asText()).containsExactly("A-1");
+    }
 }

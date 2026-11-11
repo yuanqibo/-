@@ -5,7 +5,7 @@ import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type TableI
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useTerminalMode } from '../../../core/auth/terminal-mode'
 import { searchDirectoryPeople } from '../api/assets.api'
-import { buildManagedCatalogTree, flattenManagedCatalog, managedCatalogNames, type ManagedCatalogOption, type ManagedCatalogTreeOption } from '../composables/managedCatalog'
+import { buildManagedCatalogTree, flattenManagedCatalog, managedCatalogNames, normalizeManagedCatalogPath, resolveManagedCatalogPath, type ManagedCatalogOption, type ManagedCatalogTreeOption } from '../composables/managedCatalog'
 import type { AssetImportMode } from '../composables/parseAssetWorkbook'
 import { useAssets } from '../composables/useAssets'
 import { ASSET_PURCHASE_METHOD_OPTIONS, displayAssetCode, displayAssetOwner, displayAssetStatus, isOffboardedAssetOwner, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
@@ -347,7 +347,8 @@ const managedCategories = computed<ManagedOption[]>(() => {
   return values
 })
 const managedLocations = computed<ManagedOption[]>(() => {
-  const configured = flattenManagedCatalog(store.value.assetLocationTree || [])
+  const configured = flattenManagedCatalog(store.value.assetLocationTree || [], [], false, 'name')
+    .map((item) => ({ ...item, label: item.label.split(' / ').pop() || item.label }))
   const fallback = Array.from(new Set(assets.value.map((item) => item.location).filter(Boolean))).sort().map((value) => ({ value, label: value }))
   const values = configured.length ? configured : fallback
   const selected = [String(createDraft.location || ''), editForm.location, actionForm.location].filter(Boolean)
@@ -370,10 +371,18 @@ const managedCategoryTree = computed<ManagedCatalogTreeOption[]>(() => {
   return includeSelectedTreeValues(configured.length ? configured : fallback, [String(createDraft.category || ''), String(editForm.category || '')])
 })
 const managedLocationTree = computed<ManagedCatalogTreeOption[]>(() => {
-  const configured = buildManagedCatalogTree(store.value.assetLocationTree || [])
+  const configured = buildManagedCatalogTree(store.value.assetLocationTree || [], [], false, 'name')
   const fallback = Array.from(new Set(assets.value.map((item) => item.location).filter(Boolean))).sort().map((value) => ({ value, label: value }))
-  return includeSelectedTreeValues(configured.length ? configured : fallback, [String(createDraft.location || ''), editForm.location])
+  return configured.length ? configured : fallback
 })
+const locationCatalogValues = computed(() => new Set(flattenManagedCatalog(store.value.assetLocationTree || [], [], false, 'name')
+  .map((item) => normalizeManagedCatalogPath(item.value))
+  .filter(Boolean)))
+const normalizeLocation = (value: unknown): string => resolveManagedCatalogPath(store.value.assetLocationTree || [], value)
+const locationOutsideCatalog = (value: unknown): boolean => {
+  const normalized = normalizeManagedCatalogPath(value)
+  return Boolean(normalized && locationCatalogValues.value.size && !locationCatalogValues.value.has(normalized))
+}
 const formCompanies = computed(() => Array.from(new Set([
   user.value?.company,
   ...assets.value.flatMap((item) => [item.company, String(item.ownerCompany || '')])
@@ -936,6 +945,7 @@ const openCreate = async (source?: AssetRecord): Promise<void> => {
     ownerCompany: source.ownerCompany || source.company || user.value?.company || '', condition: source.condition || '正常',
     assetTag: '', sn: ''
   } : emptyDraft())
+  createDraft.location = normalizeLocation(createDraft.location)
   createOpen.value = true
 }
 const openTemplatePicker = (): void => {
@@ -952,6 +962,7 @@ const applyAssetTemplate = (source: AssetRecord): void => {
     const value = source[field]
     if (value !== undefined && value !== null) (createDraft as Record<string, unknown>)[field] = value
   })
+  createDraft.location = normalizeLocation(source.location)
   createDraft.type = createDraft.category
   templateOpen.value = false
   ElMessage.success('已带入模板资料，请核对后保存')
@@ -1040,6 +1051,11 @@ const submitCreate = async (): Promise<void> => {
     scheduleCreateValidationReset()
     return
   }
+  createDraft.location = normalizeLocation(createDraft.location)
+  if (locationOutsideCatalog(createDraft.location)) {
+    ElMessage.warning('所在位置已不在位置目录中，请重新选择')
+    return
+  }
   clearCreateValidationTimer()
   const ownerSelected = Boolean(createDraft.ownerSubject)
   const payload: AssetDraft = {
@@ -1102,7 +1118,7 @@ const initializeActionForm = async (items: AssetRecord[], action: AssetCommand):
     action, receiveType: 'personal', assetIds: items.map((item) => item.id), person: '', personSubject: '', personEmail: '',
     company: clearsUsage ? '' : first?.company || user.value?.company || '',
     department: clearsDepartment || clearsUsage ? '' : first?.department || '',
-    operator: user.value?.name || '', handoverType: 'personal', location: first?.location || '',
+    operator: user.value?.name || '', handoverType: 'personal', location: normalizeLocation(first?.location || ''),
     date: new Date().toISOString().slice(0, 10), expectedReturnDate: action === 'borrow' ? new Date().toISOString().slice(0, 10) : '',
     expectedReturnDates: action === 'borrow' ? Object.fromEntries(items.map((item) => [item.id, new Date().toISOString().slice(0, 10)])) : {}, note: ''
   })
@@ -1165,6 +1181,7 @@ const submitAction = async (): Promise<void> => {
     return
   }
   if (actionForm.action === 'borrow' && assetIds.some((id) => !actionForm.expectedReturnDates[id])) { ElMessage.warning('请填写资产明细中的预计归还日期'); return }
+  actionForm.location = normalizeLocation(actionForm.location)
   submitting.value = true
   try {
     const fields: Record<string, unknown> = {
@@ -1220,9 +1237,16 @@ const openEdit = async (items: AssetRecord[], batch = false): Promise<void> => {
   Object.assign(editForm, batch ? emptyEditForm() : {
     ...emptyEditForm(), ...source, ownerCompany: source.ownerCompany || source.company || '', condition: source.condition || source.status || ''
   })
+  editForm.location = normalizeLocation(editForm.location)
   editOpen.value = true
 }
 const submitEdit = async (): Promise<void> => {
+  editForm.location = normalizeLocation(editForm.location)
+  const sourceLocation = normalizeManagedCatalogPath(editSource.value?.location || '')
+  if (editForm.location && editForm.location !== sourceLocation && locationOutsideCatalog(editForm.location)) {
+    ElMessage.warning('所在位置已不在位置目录中，请重新选择')
+    return
+  }
   const allowedBatchFields = new Set(['company', 'department', 'condition', 'location', 'purchaseMethod', 'note'])
   const entries = Object.entries(editForm).filter(([key, value]) =>
     (editAction.value === 'edit' ? key !== 'condition' : allowedBatchFields.has(key)) && (editAction.value === 'edit' || value !== '' && value !== null && value !== undefined)
@@ -2067,7 +2091,7 @@ onBeforeUnmount(clearCreateValidationTimer)
             <el-form-item class="field" label="型号"><el-input v-model="createDraft.model" placeholder="请输入" /></el-form-item>
             <el-form-item class="field" label="所属/承租公司" prop="ownerCompany"><el-select v-model="createDraft.ownerCompany" :class="{ 'has-value': Boolean(createDraft.ownerCompany) }" filterable allow-create placement="bottom-start"><el-option v-for="item in formCompanies" :key="item" :label="item" :value="item" /></el-select></el-form-item>
             <el-form-item class="field" label="资产状况" prop="condition"><el-select v-model="createDraft.condition" :class="{ 'has-value': Boolean(createDraft.condition) }" placement="bottom-start" placeholder="请选择"><el-option v-for="item in assetConditions" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-            <el-form-item class="field" label="所在位置" prop="location"><el-tree-select v-model="createDraft.location" class="asset-catalog-tree-select" :class="{ 'has-value': Boolean(createDraft.location) }" popper-class="asset-catalog-tree-select-popper" :data="managedLocationTree" node-key="value" filterable check-strictly :default-expand-all="false" :default-expanded-keys="[]" :render-after-expand="false" placement="bottom-start" placeholder="所在位置" /></el-form-item>
+            <el-form-item class="field" label="所在位置" prop="location"><el-tree-select v-model="createDraft.location" class="asset-catalog-tree-select" :class="{ 'has-value': Boolean(createDraft.location) }" popper-class="asset-catalog-tree-select-popper" :data="managedLocationTree" node-key="value" filterable check-strictly :default-expand-all="false" :default-expanded-keys="[]" :render-after-expand="false" placement="bottom-start" placeholder="所在位置" /><span v-if="locationOutsideCatalog(createDraft.location)" class="asset-location-warning">当前值不在位置目录中，请重新选择</span></el-form-item>
             <el-form-item class="field" label="使用期限"><div class="asset-unit-control"><el-input v-model="createDraft.usageMonths" type="number" min="0" placeholder="请输入" /><span class="asset-unit-control__suffix">月</span></div></el-form-item>
             <el-form-item class="field" label="金额"><div class="asset-unit-control"><el-input-number v-model="createDraft.price" :min="0" :precision="2" :controls="false" align="left" placeholder="请输入" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
             <el-form-item class="field" label="购置/起租日期" prop="purchaseDate"><el-date-picker v-model="createDraft.purchaseDate" value-format="YYYY-MM-DD" /></el-form-item>
@@ -2139,7 +2163,7 @@ onBeforeUnmount(clearCreateValidationTimer)
               <el-form-item class="field" label="型号"><el-input v-model="editForm.model" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="所属/承租公司" required><el-select v-model="editForm.ownerCompany" :class="{ 'has-value': Boolean(editForm.ownerCompany) }" filterable allow-create placement="bottom-start"><el-option v-for="item in formCompanies" :key="item" :label="item" :value="item" /></el-select></el-form-item>
               <el-form-item class="field" label="资产状况"><el-input v-model="editForm.condition" readonly /></el-form-item>
-              <el-form-item class="field" label="所在位置" required><el-tree-select v-model="editForm.location" class="asset-catalog-tree-select" :class="{ 'has-value': Boolean(editForm.location) }" popper-class="asset-catalog-tree-select-popper" :data="managedLocationTree" node-key="value" filterable check-strictly :default-expand-all="false" :default-expanded-keys="[]" :render-after-expand="false" placement="bottom-start" /></el-form-item>
+              <el-form-item class="field" label="所在位置" required><el-tree-select v-model="editForm.location" class="asset-catalog-tree-select" :class="{ 'has-value': Boolean(editForm.location) }" popper-class="asset-catalog-tree-select-popper" :data="managedLocationTree" node-key="value" filterable check-strictly :default-expand-all="false" :default-expanded-keys="[]" :render-after-expand="false" placement="bottom-start" /><span v-if="locationOutsideCatalog(editForm.location) && editForm.location !== normalizeManagedCatalogPath(editSource?.location || '')" class="asset-location-warning">当前值不在位置目录中，请重新选择</span></el-form-item>
               <el-form-item class="field" label="使用期限"><div class="asset-unit-control"><el-input v-model="editForm.usageMonths" type="number" min="0" placeholder="请输入" /><span class="asset-unit-control__suffix">月</span></div></el-form-item>
               <el-form-item class="field" label="金额"><div class="asset-unit-control"><el-input-number v-model="editForm.price" :min="0" :precision="2" :controls="false" align="left" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
               <el-form-item class="field" label="购置/起租日期" required><el-date-picker v-model="editForm.purchaseDate" value-format="YYYY-MM-DD" /></el-form-item>

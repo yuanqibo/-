@@ -156,24 +156,14 @@ test.describe('登录后门户质量回归', () => {
     }
   })
 
-  test('AMS 同步记录可查看具体资产、使用人与原始数据', async ({ page, isMobile }) => {
-    test.skip(Boolean(isMobile), 'AMS 管理页面在桌面项目执行')
+  test('系统对接页明确显示 AMS 同步已停用', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '系统设置页面在桌面项目执行')
     await openApp(page, '/system/integrations')
 
-    await page.getByRole('button', { name: '同步记录', exact: true }).click()
-    const history = page.getByRole('dialog', { name: 'AMS资产同步记录' })
-    await expect(history).toBeVisible()
-    await history.getByRole('button', { name: '详情', exact: true }).click()
-
-    const details = page.getByRole('dialog', { name: /同步明细/ }).last()
-    await expect(details).toContainText('PC-007')
-    await expect(details).toContainText('研发笔记本')
-    await expect(details).toContainText('张三')
-    await expect(details).toContainText('研发部')
-    await details.getByRole('button', { name: '查看', exact: true }).click()
-
-    const sourceData = page.getByRole('dialog', { name: 'AMS 原始同步数据' })
-    await expect(sourceData).toContainText('"employeeName": "张三"')
+    await expect(page.getByText('AMS 资产同步已停用，资产与位置目录由本系统维护。', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '同步记录', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '全量复核', exact: true })).toHaveCount(0)
+    await expect(page.getByText('ECP平台', { exact: true })).toBeVisible()
   })
 
   test('资产列表和详情展示老系统标记的离职使用人', async ({ page, isMobile }) => {
@@ -1682,7 +1672,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(dialog).toBeHidden()
     expect(state.requests.some((item) => item.method === 'POST' && item.path === '/api/assets')).toBe(true)
     const createRequest = state.requests.find((item) => item.method === 'POST' && item.path === '/api/assets')
-    expect(createRequest?.body).toMatchObject({ item: { name: '新测试设备', category: '笔记本电脑', type: '笔记本电脑', custodian: '资产管理员乙', brand: '测试品牌', condition: '正常', location: '杭州园区 / 杭州仓库', purchaseMethod: '采购' } })
+    expect(createRequest?.body).toMatchObject({ item: { name: '新测试设备', category: '笔记本电脑', type: '笔记本电脑', custodian: '资产管理员乙', brand: '测试品牌', condition: '正常', location: '杭州仓库', purchaseMethod: '采购' } })
   })
 
   test('资产列表直达新增时分类和位置树默认收起并可按需展开', async ({ page, isMobile }) => {

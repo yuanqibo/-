@@ -278,12 +278,15 @@ public class AssetService {
         Map<String, JsonNode> existing = new HashMap<>();
         existingRecords.forEach((id, record) -> existing.put(id, record.document()));
         Set<String> allowedCategories = referenceCatalog.categories();
-        Set<String> allowedLocations = referenceCatalog.locations();
+        Set<String> allowedLocations = referenceCatalog.locationNames();
         Set<String> ids = new HashSet<>();
         assets.forEach(this::normalizeUnassignedUsage);
         assets.forEach(asset -> {
             String id = asset.path("id").asText();
-            if (validationScope == null || validationScope.contains(id)) {
+            JsonNode previous = existing.get(id);
+            boolean changed = previous == null || !previous.equals(asset);
+            boolean validated = validationScope == null || validationScope.contains(id);
+            if (changed && validated) {
                 validate(asset, existing.get(id), ids, allowedCategories, allowedLocations);
             } else if (!ids.add(id)) {
                 throw new IllegalArgumentException("Duplicate asset id: " + id);
@@ -318,7 +321,7 @@ public class AssetService {
         Set<String> ids = new LinkedHashSet<>();
         List<JsonNode> replacement = new ArrayList<>();
         Set<String> allowedCategories = referenceCatalog.categories();
-        Set<String> allowedLocations = referenceCatalog.locations();
+        Set<String> allowedLocations = referenceCatalog.locationNames();
         String defaultLocation = allowedLocations.contains("杭州公司") ? "杭州公司"
             : allowedLocations.stream().sorted().findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Asset location catalog is empty"));
@@ -375,7 +378,15 @@ public class AssetService {
         }
 
         Set<String> validatedIds = new HashSet<>();
-        replacement.forEach(asset -> validate(asset, null, validatedIds, allowedCategories, allowedLocations));
+        replacement.forEach(asset -> {
+            String id = asset.path("id").asText();
+            JsonNode previous = existing.get(id);
+            if (previous == null || !previous.equals(asset)) {
+                validate(asset, previous, validatedIds, allowedCategories, allowedLocations);
+            } else if (!validatedIds.add(id)) {
+                throw new IllegalArgumentException("Duplicate asset id: " + id);
+            }
+        });
         Instant now = Instant.now();
         repository.replaceAll(replacement, existingRecords, now);
         auditChanges(existing, replacement, now);
@@ -1245,36 +1256,63 @@ public class AssetService {
     @Transactional
     public int applyReferenceChanges(PortalReferenceCatalog.ReferenceChange change) {
         if (change == null || !change.applies()) return 0;
+        boolean location = "location".equals(change.field());
+        Set<String> allowedLocationNames = location ? referenceCatalog.locationNames() : Set.of();
         repository.lockForWrite();
         List<JsonNode> assets = repository.findAll();
         int changed = 0;
         for (int index = 0; index < assets.size(); index++) {
             JsonNode source = assets.get(index);
             String current = source.path(change.field()).asText("").trim();
-            if (change.removed().contains(current)) {
+            String currentPath = location ? referenceCatalog.locationPath(current).orElse(current) : current;
+            String replacement = change.replacements().get(currentPath);
+            if (replacement == null) replacement = change.replacements().get(current);
+            if (replacement == null && location) {
+                replacement = uniqueReplacementByLeaf(current, change);
+            }
+            String currentLeaf = PortalReferenceCatalog.leafName(current);
+            boolean removed = change.removed().contains(currentPath)
+                || change.removed().contains(current)
+                || (location && change.removed().stream()
+                    .anyMatch(value -> PortalReferenceCatalog.leafName(value).equals(currentLeaf)));
+            if (removed) {
                 throw new IllegalArgumentException("Cannot remove server catalog value referenced by asset "
                     + source.path("id").asText() + ": " + current);
             }
-            String replacement = change.replacements().get(current);
             ObjectNode asset = (ObjectNode) source.deepCopy();
-            if (replacement != null && !replacement.equals(current)) {
-                asset.put(change.field(), replacement);
+            String nextValue = replacement == null ? current
+                : location ? PortalReferenceCatalog.leafName(replacement) : replacement;
+            if (replacement != null && !nextValue.equals(current)) {
+                asset.put(change.field(), nextValue);
                 if ("category".equals(change.field())) asset.put("type", replacement);
                 ObjectNode fields = mapper.createObjectNode();
                 fields.put("date", java.time.LocalDate.now().toString());
                 lifecycle(asset, fields, "基础数据联动", ("category".equals(change.field()) ? "资产分类" : "所在位置")
-                    + "由 " + current + " 更新为 " + replacement);
+                    + "由 " + current + " 更新为 " + nextValue);
                 assets.set(index, asset);
-                current = replacement;
+                current = nextValue;
                 changed++;
             }
-            if (current.isBlank() || !change.allowedValues().contains(current)) {
+            boolean valid = location
+                ? allowedLocationNames.contains(current)
+                : change.allowedValues().contains(current);
+            if (current.isBlank() || !valid) {
                 throw new IllegalArgumentException("Asset " + source.path("id").asText()
                     + " references a value outside the server catalog: " + current);
             }
         }
         if (changed > 0) replaceAll(assets);
         return changed;
+    }
+
+    private String uniqueReplacementByLeaf(String current, PortalReferenceCatalog.ReferenceChange change) {
+        String leaf = PortalReferenceCatalog.leafName(current);
+        List<String> matches = change.replacements().entrySet().stream()
+            .filter(entry -> PortalReferenceCatalog.leafName(entry.getKey()).equals(leaf))
+            .map(Map.Entry::getValue)
+            .distinct()
+            .toList();
+        return matches.size() == 1 ? matches.get(0) : null;
     }
 
     private void requireStatus(ObjectNode asset, Set<String> allowed) {
@@ -1388,16 +1426,18 @@ public class AssetService {
     private void validate(JsonNode asset, JsonNode existing, Set<String> ids,
                           Set<String> allowedCategories, Set<String> allowedLocations) {
         if (asset == null || !asset.isObject()) throw new IllegalArgumentException("Every asset must be an object");
+        ObjectNode assetNode = (ObjectNode) asset;
         String id = requiredText(asset, "id", 191);
         requiredText(asset, "name", 255);
         String category = requiredText(asset, "category", 128);
         String location = requiredText(asset, "location", 255);
         if (!allowedCategories.contains(category)) {
-            throw new IllegalArgumentException("Asset category is not present in the server catalog: " + category);
+            String previousCategory = existing == null ? "" : existing.path("category").asText("").trim();
+            if (!category.equals(previousCategory)) {
+                throw new IllegalArgumentException("Asset category is not present in the server catalog: " + category);
+            }
         }
-        if (!allowedLocations.contains(location)) {
-            throw new IllegalArgumentException("Asset location is not present in the server catalog: " + location);
-        }
+        assetNode.put("location", normalizeLocation(location, existing, allowedLocations));
         String status = requiredText(asset, "status", 32);
         String owner = asset.path("owner").asText("").trim();
         boolean usageStatus = !UNASSIGNED.contains(status) && !Set.of("处置中", "已处置").contains(status);
@@ -1418,6 +1458,21 @@ public class AssetService {
             throw new IllegalArgumentException("Asset lifecycle cannot be truncated: " + id);
         }
         if (existing != null) validateStatusTransition(id, existing.path("status").asText(), status);
+    }
+
+    private String normalizeLocation(String location, JsonNode existing, Set<String> allowedLocations) {
+        String normalized = PortalReferenceCatalog.normalizeLocation(location);
+        if (allowedLocations.contains(normalized)) return normalized;
+        String leaf = PortalReferenceCatalog.leafName(normalized);
+        if (!leaf.equals(normalized)) {
+            if (allowedLocations.contains(leaf) && referenceCatalog.locationPath(normalized).isPresent()) return leaf;
+            throw new IllegalArgumentException("Asset location is not present in the server catalog: " + location);
+        }
+        if (existing != null) {
+            String previous = PortalReferenceCatalog.leafName(existing.path("location").asText(""));
+            if (!previous.isEmpty() && previous.equals(normalized)) return previous;
+        }
+        throw new IllegalArgumentException("Asset location is not present in the server catalog: " + location);
     }
 
     private void validateStatusTransition(String id, String before, String after) {

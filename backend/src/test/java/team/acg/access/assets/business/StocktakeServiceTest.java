@@ -321,6 +321,24 @@ class StocktakeServiceTest {
         assertThat(task.path("scopeSummary").asText()).isEqualTo("所在位置：杭州公司");
     }
 
+    @Test
+    void includesLegacyLeafLocationWhenTheScopeUsesTheFullCatalogPath() {
+        insertLocationAsset("STK-LOCATION-LEGACY", "", "19幢2楼");
+
+        ObjectNode scope = mapper.createObjectNode();
+        ObjectNode selected = scope.putArray("locationScopes").addObject();
+        selected.put("name", "19幢2楼");
+        selected.putArray("locationIds").add("loc-hz-19-2");
+        selected.putArray("locationNames").add("杭州公司 / 19幢2楼");
+        ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
+            "五楼旧数据盘点", "NORMAL", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, scope, mapper.createObjectNode()), manager);
+
+        assertThat(task.path("total").asInt()).isEqualTo(1);
+        assertThat(task.path("items")).extracting(item -> item.path("assetId").asText())
+            .containsExactly("STK-LOCATION-LEGACY");
+    }
+
     private void insertOrganizationAsset(String id, String companyUnionId, String company, String departmentUnionId, String department) {
         ObjectNode asset = mapper.createObjectNode();
         asset.put("id", id);

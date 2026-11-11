@@ -608,6 +608,7 @@ type StocktakeCatalogTreeNode = {
   value: string
   label: string
   catalogId: string
+  path: string
   children?: StocktakeCatalogTreeNode[]
 }
 const stocktakeOrganizationRoots = ref<OrganizationNode[]>([])
@@ -769,13 +770,14 @@ async function loadStocktakeOrganization(): Promise<void> {
 function stocktakeCatalogNodeId(node: CatalogNode): string {
   return String(node.id || node.code || node.name || '').trim()
 }
-function buildStocktakeCatalogTree(nodes: CatalogNode[], prefix: 'category' | 'location'): StocktakeCatalogTreeNode[] {
+function buildStocktakeCatalogTree(nodes: CatalogNode[], prefix: 'category' | 'location', parentPath: string[] = []): StocktakeCatalogTreeNode[] {
   return nodes.flatMap((node) => {
     const catalogId = stocktakeCatalogNodeId(node)
     const name = String(node.name || '').trim()
     if (!catalogId || !name) return []
-    const children = buildStocktakeCatalogTree(node.children || [], prefix)
-    return [{ value: `${prefix}:${catalogId}`, label: name, catalogId, ...(children.length ? { children } : {}) }]
+    const path = [...parentPath, name]
+    const children = buildStocktakeCatalogTree(node.children || [], prefix, path)
+    return [{ value: `${prefix}:${catalogId}`, label: name, catalogId, path: path.join(' / '), ...(children.length ? { children } : {}) }]
   })
 }
 const stocktakeCategoryOptions = computed(() => buildStocktakeCatalogTree(store.value.assetCategoryTree || [], 'category'))

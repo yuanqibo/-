@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 import team.acg.access.assets.asset.AssetRepository;
+import team.acg.access.assets.store.PortalReferenceCatalog;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -17,10 +18,12 @@ public class LegacyAssetSyncWriter {
     private static final DateTimeFormatter SOURCE_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(SOURCE_ZONE);
     private final AssetRepository assets;
     private final ObjectMapper mapper;
+    private final PortalReferenceCatalog referenceCatalog;
 
-    LegacyAssetSyncWriter(AssetRepository assets, ObjectMapper mapper) {
+    LegacyAssetSyncWriter(AssetRepository assets, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog) {
         this.assets = assets;
         this.mapper = mapper;
+        this.referenceCatalog = referenceCatalog;
     }
 
     void upsert(JsonNode source, Instant syncedAt) {
@@ -133,7 +136,7 @@ public class LegacyAssetSyncWriter {
         asset.put("department", textOr(source, "departmentName", ""));
         asset.put("company", textOr(source, "useCompanyName", ""));
         asset.put("ownerCompany", textOr(source, "belongCompanyName", ""));
-        asset.put("location", textOr(source, "placeName", ""));
+        asset.put("location", location(textOr(source, "placeName", "")));
         asset.put("custodian", textOr(source, "managerUserName", "系统同步"));
         asset.put("supplier", textOr(source, "supplierName", ""));
         asset.set("price", source.has("amount") ? source.get("amount") : mapper.getNodeFactory().numberNode(0));
@@ -160,6 +163,11 @@ public class LegacyAssetSyncWriter {
         JsonNode extendInfo = source.get("extendInfo");
         if (extendInfo != null) asset.set("legacyExtendInfo", extendInfo);
         return asset;
+    }
+
+    private String location(String value) {
+        if (referenceCatalog == null || value.isBlank()) return value;
+        return referenceCatalog.resolveLocation(value).orElse(value);
     }
 
     private String legacyDate(JsonNode value) {

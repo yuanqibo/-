@@ -136,10 +136,9 @@ const requestConfirmationTitle = computed(() => requestSignatureRequired.value ?
 const requestConfirmed = ref(false)
 const usesAssetPicker = computed(() => isHandover.value || isSelfReturn.value || isSelfGiveBack.value || isAvailableSelfService.value)
 const isMobileAssetRequest = computed(() => props.mobile && usesAssetPicker.value)
-const flattenLocations = (nodes: CatalogNode[], parent: string[] = []): string[] => nodes.flatMap((node) => {
+const flattenLocations = (nodes: CatalogNode[]): string[] => nodes.flatMap((node) => {
   if (node.enabled === false) return []
-  const path = [...parent, node.name]
-  return [path.join(' / '), ...flattenLocations(node.children || [], path)]
+  return [node.name, ...flattenLocations(node.children || [])]
 })
 const locationOptions = computed(() => Array.from(new Set([
   ...flattenLocations(store.value.assetLocationTree || []),
@@ -147,13 +146,12 @@ const locationOptions = computed(() => Array.from(new Set([
   ...selfServiceAssets.value.map((item) => item.location)
 ].map((item) => String(item || '').trim()).filter(Boolean))))
 type LocationTreeOption = { value: string; label: string; children?: LocationTreeOption[] }
-const buildLocationTree = (nodes: CatalogNode[], parent: string[] = []): LocationTreeOption[] => nodes
+const buildLocationTree = (nodes: CatalogNode[]): LocationTreeOption[] => nodes
   .filter((node) => node.enabled !== false)
   .map((node) => {
-    const path = [...parent, node.name]
-    const children = buildLocationTree(node.children || [], path)
+    const children = buildLocationTree(node.children || [])
     return {
-      value: path.join(' / '),
+      value: node.name,
       label: node.name,
       ...(children.length ? { children } : {})
     }

@@ -39,6 +39,7 @@ class AssetServiceOwnerStateTest {
         when(repository.findAllRecords()).thenReturn(Map.of());
         when(referenceCatalog.categories()).thenReturn(Set.of("电脑"));
         when(referenceCatalog.locations()).thenReturn(Set.of("总部"));
+        when(referenceCatalog.locationNames()).thenReturn(Set.of("总部"));
 
         ObjectNode fields = mapper.createObjectNode()
             .put("receiver", "李雷").put("receiverSubject", "u-new")

@@ -3,6 +3,7 @@ package team.acg.access.assets.asset;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Component;
 import team.acg.access.assets.store.AppStoreRepository;
+import team.acg.access.assets.store.PortalReferenceCatalog;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -65,7 +66,10 @@ public class AssetCodeGenerator {
 
     private String nodeCode(String key, String reference) {
         JsonNode tree = repository.find(key).map(AppStoreRepository.StoreValue::value).orElse(null);
-        JsonNode node = findNode(tree, reference == null ? "" : reference.trim(), "", LOCATION_KEY.equals(key));
+        boolean location = LOCATION_KEY.equals(key);
+        String normalized = location
+            ? PortalReferenceCatalog.leafName(reference) : reference == null ? "" : reference.trim();
+        JsonNode node = findNode(tree, normalized, "", false);
         if (node == null || !node.path("enabled").asBoolean(true)) return "";
         return token(node.path("code").asText(), 16);
     }

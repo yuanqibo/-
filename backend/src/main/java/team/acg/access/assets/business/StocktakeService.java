@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 import team.acg.access.assets.asset.AssetService;
 import team.acg.access.assets.asset.AssetScanMatcher;
 import team.acg.access.assets.auth.RequestIdentityService;
+import team.acg.access.assets.store.PortalReferenceCatalog;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -714,6 +715,19 @@ public class StocktakeService {
         for (JsonNode selection : selections) {
             if (matchesOrganizationAny(asset.path("locationId").asText(), asset.path("location").asText(),
                 selection.path("locationIds"), selection.path("locationNames"))) return true;
+            if (matchesLocationName(asset.path("location").asText(), selection.path("locationNames"))) return true;
+        }
+        return false;
+    }
+
+    private boolean matchesLocationName(String assetLocation, JsonNode selectedNames) {
+        String normalizedAsset = text(assetLocation);
+        if (normalizedAsset.isEmpty() || !selectedNames.isArray()) return false;
+        String assetLeaf = PortalReferenceCatalog.leafName(normalizedAsset);
+        for (JsonNode selected : selectedNames) {
+            String name = text(selected.asText());
+            if (name.equals(normalizedAsset)) return true;
+            if (!name.isEmpty() && PortalReferenceCatalog.leafName(name).equals(assetLeaf)) return true;
         }
         return false;
     }

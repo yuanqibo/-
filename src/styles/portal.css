@@ -17001,6 +17001,14 @@ body.is-resizing-column * {
   visibility: hidden;
 }
 
+.asset-location-warning {
+  display: block;
+  margin-top: 4px;
+  color: #c56a00;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .asset-form-grid .el-form-item.field,
 .asset-flow-grid .el-form-item.field {
   margin: 0;

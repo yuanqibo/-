@@ -227,7 +227,7 @@ class SelfServiceRequestPolicyWebTest {
             .andExpect(jsonPath("$.item.selfServiceRequest").value(true))
             .andExpect(jsonPath("$.item.status").value("待审批"))
             .andExpect(jsonPath("$.item.currentNode").value("管理员审批"))
-            .andExpect(jsonPath("$.item.borrowLocation").value("杭州公司 / 19幢1楼"))
+            .andExpect(jsonPath("$.item.borrowLocation").value("19幢1楼"))
             .andExpect(jsonPath("$.item.borrowDate").value("2026-07-22"))
             .andExpect(jsonPath("$.item.expectedReturnDate").value("2026-08-22"))
             .andReturn().getResponse().getContentAsString();
@@ -463,7 +463,7 @@ class SelfServiceRequestPolicyWebTest {
             .andExpect(jsonPath("$.item.selfServiceRequest").value(true))
             .andExpect(jsonPath("$.item.status").value("待审批"))
             .andExpect(jsonPath("$.item.currentNode").value("管理员审批"))
-            .andExpect(jsonPath("$.item.returnLocation").value("杭州公司 / 19幢1楼"))
+            .andExpect(jsonPath("$.item.returnLocation").value("19幢1楼"))
             .andExpect(jsonPath("$.item.returnDate").value("2026-07-22"))
             .andReturn().getResponse().getContentAsString();
 

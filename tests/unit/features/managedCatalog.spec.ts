@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildManagedCatalogTree, flattenManagedCatalog, managedCatalogNames } from '../../../src/features/assets/composables/managedCatalog'
+import { buildManagedCatalogTree, flattenManagedCatalog, managedCatalogNames, normalizeManagedCatalogPath, resolveManagedCatalogPath } from '../../../src/features/assets/composables/managedCatalog'
 
 describe('flattenManagedCatalog', () => {
   it('keeps categories selectable when only their asset code is disabled', () => {
@@ -53,5 +53,35 @@ describe('flattenManagedCatalog', () => {
       value: '有效节点', label: '有效节点', unit: undefined, usefulLife: undefined
     }])
     expect(managedCatalogNames(malformed)).toEqual(['有效节点'])
+  })
+
+  it('normalizes legacy paths to the short asset location name', () => {
+    const nodes = [{
+      id: 'hz', name: '杭州公司', children: [
+        { id: 'floor-5', name: '19幢5楼', children: [] },
+        { id: 'store-1', name: '仓库', children: [] }
+      ]
+    }, {
+      id: 'nb', name: '宁波公司', children: [
+        { id: 'store-2', name: '仓库', children: [] }
+      ]
+    }]
+
+    expect(normalizeManagedCatalogPath('杭州公司/19幢5楼')).toBe('杭州公司 / 19幢5楼')
+    expect(resolveManagedCatalogPath(nodes, '19幢5楼')).toBe('19幢5楼')
+    expect(resolveManagedCatalogPath(nodes, '杭州公司 / 19幢5楼')).toBe('19幢5楼')
+    expect(resolveManagedCatalogPath(nodes, '仓库')).toBe('仓库')
+    expect(resolveManagedCatalogPath(nodes, '不存在的位置')).toBe('不存在的位置')
+  })
+
+  it('uses short names as values while keeping the tree hierarchy', () => {
+    const nodes = [{
+      id: 'hz', name: '杭州公司', children: [
+        { id: 'floor-5', name: '19幢5楼', children: [] }
+      ]
+    }]
+
+    expect(flattenManagedCatalog(nodes, [], false, 'name').map((item) => item.value)).toEqual(['杭州公司', '19幢5楼'])
+    expect(buildManagedCatalogTree(nodes, [], false, 'name')[0].children?.[0].value).toBe('19幢5楼')
   })
 })

@@ -78,18 +78,9 @@ PUBLIC_BASE_URL=https://assets.example.com
 APPROVAL_CALLBACK_URL=
 ECP_SDK_PERMISSION_ENABLED=false
 ASSET_PORTAL_SYSTEM_CONFIG_ENCRYPTION_KEY=...
-LEGACY_ASSET_SYNC_ENABLED=true
-LEGACY_ASSET_SYNC_READ_ONLY=true
-# 当前部署开启生命周期代理；领用/借用/归还/交接先由 AMS 执行
-LEGACY_ASSET_OPERATION_PROXY_ENABLED=true
-LEGACY_ASSET_SYNC_APP_ID=...
-LEGACY_ASSET_SYNC_APP_SECRET=...
-# 可选：使用老系统指定登录账号权限，避免超管数据范围
-LEGACY_ASSET_SYNC_USERNAME=
-LEGACY_ASSET_SYNC_REQUEST_INTERVAL=250ms
-LEGACY_ASSET_SYNC_BOOTSTRAP_ENABLED=false # enable only for an explicitly approved first full sync
-LEGACY_ASSET_SYNC_CRON=0 0/30 * * * *
-LEGACY_ASSET_SYNC_ZONE=Asia/Shanghai
+# 已与 AMS 切断关联；以下兼容开关必须保持 false
+LEGACY_ASSET_SYNC_ENABLED=false
+LEGACY_ASSET_OPERATION_PROXY_ENABLED=false
 DATABASE_URL=jdbc:mysql://127.0.0.1:3306/access_asset?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=true&requireSSL=true
 DATABASE_USER=asset
 DATABASE_PASSWORD=...
@@ -99,15 +90,9 @@ DATABASE_PASSWORD=...
 
 `ASSET_PORTAL_SYSTEM_CONFIG_ENCRYPTION_KEY` 用于 Java 后端加密系统对接凭据，必须是 Base64 编码的 32 字节随机值。首次部署可用 `openssl rand -base64 32` 生成，后续必须保持不变并通过密钥管理系统注入，不能提交到 Git。
 
-老系统接口机器人必须先绑定到 `LEGACY_ASSET_SYNC_APP_ID` 对应的应用，否则取 Token 会返回未绑定错误。首次全量同步成功后，将 `LEGACY_ASSET_SYNC_BOOTSTRAP_ENABLED` 改为 `false`；资产写入仍由老系统负责，新系统只接收同步。
+AMS 同步已停用：`LEGACY_ASSET_SYNC_ENABLED` 与 `LEGACY_ASSET_OPERATION_PROXY_ENABLED` 在生产环境均保持 `false`，系统不会定时拉取 AMS，也不会把领用、借用、归还或交接命令转发给 AMS。资产基础资料、生命周期命令、审批和操作履历全部由本系统维护。历史同步类配置仅为兼容保留，不需要配置 AMS 应用凭据。
 
-如果管理员已为应用开通账号级接口，可配置 `LEGACY_ASSET_SYNC_USERNAME`，系统会改用 `getAuthOpenToken`，只同步该老系统登录账号有权限看到的资产；该接口同样需要老系统管理员开通。
-
-`LEGACY_ASSET_SYNC_REQUEST_INTERVAL` 控制老系统资产接口调用间隔，默认 `250ms`，用于避免首次全量同步时触发供应方限流。若供应方返回 SafeLine `468` 频率保护，当前任务会立即停止且不自动重试，避免延长冷却时间；等待下一次调度即可。
-
-首次全量同步使用 `pageAsset` 分页返回的完整资产快照，完成所有页面后才校准本地资产集合；若分页结果包含重复或无效资产 ID，任务会失败且不会替换本地快照。后续每 30 分钟增量同步只处理 `queryAssetChange` 返回的变更资产，保持与 AMS 原有增量逻辑一致。AMS 的离职状态接口不支持按变更时间增量过滤，因此默认不在定时任务中重复复核当前全部离职资产；如需执行一次离职状态兜底复核，可临时设置 `LEGACY_ASSET_SYNC_OWNER_STATUS_REFRESH_ENABLED=true`，完成后恢复为 `false`。
-
-当前部署将 `LEGACY_ASSET_OPERATION_PROXY_ENABLED` 设置为 `true`：AMS 继续提供资产同步数据，领用、借用、归还、交接命令先调用 AMS，再把 AMS 快照回写到新系统；审批、业务记录和操作履历仍由新系统保存。资产新增、编辑、导入和清单替换等目录写入仍保持只读锁定。
+资产位置只保存叶子节点短名称，例如 `19幢5楼`，不保存 `杭州公司 / 19幢5楼` 这类完整路径。位置目录树仍保留完整层级用于管理和选择；提交完整路径时系统会自动转换为唯一叶子短名称，未知位置或同名歧义位置会被拒绝。
 
 `ECP_TENANT_ID` 是可选租户白名单；配置后 Java 会拒绝其他租户的有效令牌，不配置则按 ECP 会话本身解析用户与权限。`ECP_SDK_PERMISSION_SNAPSHOT_SIGNING_SECRET` 只在显式开启 `ECP_SDK_PERMISSION_ENABLED=true`、需要 SDK 签名快照权限切面时提供。默认生产模式使用 Java 后端基于 ECP session context 的 Bearer 权限守卫。
 
@@ -169,14 +154,8 @@ Vue 标准化迁移已完成。首页、资产、入库、领用退库、借用�
 DATABASE_PASSWORD='...' \
 ECP_APP_SECRET='...' \
 ASSET_PORTAL_SYSTEM_CONFIG_ENCRYPTION_KEY='...' \
-LEGACY_ASSET_SYNC_ENABLED=true \
-LEGACY_ASSET_SYNC_READ_ONLY=true \
-LEGACY_ASSET_OPERATION_PROXY_ENABLED=true \
-LEGACY_ASSET_SYNC_APP_ID='...' \
-LEGACY_ASSET_SYNC_APP_SECRET='...' \
-LEGACY_ASSET_SYNC_USERNAME='' \
-LEGACY_ASSET_SYNC_REQUEST_INTERVAL='250ms' \
-LEGACY_ASSET_SYNC_BOOTSTRAP_ENABLED=false \
+LEGACY_ASSET_SYNC_ENABLED=false \
+LEGACY_ASSET_OPERATION_PROXY_ENABLED=false \
 bash scripts/setup-server.sh
 ```
 

@@ -143,10 +143,18 @@ public class SelfServiceAssetScopeService {
             case "assetIds" -> selectorValues.contains(asset.path("id").asText(""))
                 || selectorValues.contains(asset.path("assetCode").asText(""));
             case "categories" -> selectorValues.contains(asset.path("category").asText(""));
-            case "locations" -> selectorValues.contains(asset.path("location").asText(""));
+            case "locations" -> matchesLocation(asset.path("location").asText(""), selectorValues);
             case "tags" -> asset.path("tags").isArray() && values(asset.get("tags")).stream().anyMatch(selectorValues::contains);
             default -> false;
         };
+    }
+
+    private boolean matchesLocation(String location, Set<String> selectorValues) {
+        String leaf = PortalReferenceCatalog.leafName(location);
+        if (leaf.isEmpty()) return false;
+        return selectorValues.stream()
+            .map(PortalReferenceCatalog::leafName)
+            .anyMatch(leaf::equals);
     }
 
     private boolean matchesAudience(RequestIdentityService.Identity identity, String type, Set<String> values) {

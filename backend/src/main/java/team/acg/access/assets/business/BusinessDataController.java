@@ -647,9 +647,12 @@ public class BusinessDataController {
         String field = REQUEST_LOCATION_FIELDS.get(requestType == null ? "" : requestType.trim());
         if (field == null || details == null || !details.isObject()) return;
         String location = details.path(field).asText("").trim();
-        if (!location.isEmpty() && !referenceCatalog.locations().contains(location)) {
+        if (location.isEmpty()) return;
+        var resolved = referenceCatalog.resolveLocation(location);
+        if (resolved.isEmpty()) {
             throw new IllegalArgumentException("Request location is not present in the server catalog: " + location);
         }
+        if (details instanceof ObjectNode object) object.put(field, resolved.get());
     }
 
     private void validateSnapshot(String type, ArrayNode items) {

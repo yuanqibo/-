@@ -4,9 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import team.acg.access.assets.asset.AssetRepository;
+import team.acg.access.assets.store.PortalReferenceCatalog;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -20,7 +22,7 @@ import static org.mockito.Mockito.when;
 class LegacyAssetSyncWriterTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final AssetRepository assets = mock(AssetRepository.class);
-    private final LegacyAssetSyncWriter writer = new LegacyAssetSyncWriter(assets, mapper);
+    private final LegacyAssetSyncWriter writer = new LegacyAssetSyncWriter(assets, mapper, null);
     private final Instant syncedAt = Instant.parse("2026-08-24T02:00:00Z");
 
     @Test
@@ -251,6 +253,21 @@ class LegacyAssetSyncWriterTest {
         assertThat(deleted.path("assetCode").asText()).isEqualTo("PC-007");
         assertThat(deleted.path("legacyAssetCode").asText()).isEqualTo("PC-007");
         assertThat(deleted.path("lifecycle").toString()).isEqualTo("[\"existing-operation\"]");
+    }
+
+    @Test
+    void resolvesLegacyLeafLocationToCatalogPathBeforePersisting() {
+        PortalReferenceCatalog catalog = mock(PortalReferenceCatalog.class);
+        when(catalog.resolveLocation("19幢5楼")).thenReturn(Optional.of("19幢5楼"));
+        var resolvingWriter = new LegacyAssetSyncWriter(assets, mapper, catalog);
+        when(assets.find("legacy-asset-15")).thenReturn(null);
+
+        resolvingWriter.upsert(mapper.createObjectNode().put("assetId", 15).put("assetStatus", 1)
+            .put("placeName", "19幢5楼"), syncedAt);
+
+        var captured = org.mockito.ArgumentCaptor.forClass(JsonNode.class);
+        verify(assets).upsertFromSync(captured.capture(), eq(syncedAt));
+        assertThat(captured.getValue().path("location").asText()).isEqualTo("19幢5楼");
     }
 
     private record StatusCase(int assetStatus, int useStatus, String expectedStatus) {}

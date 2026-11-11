@@ -37,6 +37,22 @@ class AssetCodeGeneratorTest {
         assertThat(code).isEqualTo("ASSET-00001");
     }
 
+    @Test
+    void usesLocationLeafNameForGeneratedLocationCode() throws Exception {
+        JsonNode rules = mapper.readTree("{\"selectedFields\":[\"locationCode\"],\"serialLength\":5}");
+        JsonNode locations = mapper.readTree("[{\"id\":\"loc-hz\",\"name\":\"杭州公司\",\"children\":[{\"id\":\"loc-5\",\"name\":\"19幢5楼\",\"code\":\"05\",\"enabled\":true,\"children\":[]}]}]");
+        Map<String, JsonNode> values = Map.of(
+            "assetPortalAssetCodeRuleSettingsV1", rules,
+            "assetLocationTree", locations
+        );
+        values.forEach((key, value) -> when(repository.find(key))
+            .thenReturn(Optional.of(new AppStoreRepository.StoreValue(value, Instant.EPOCH))));
+
+        String code = generator.nextCode(mapper.readTree("{\"location\":\"19幢5楼\"}"), Set.of());
+
+        assertThat(code).isEqualTo("0500001");
+    }
+
     private void configureCategory(boolean enabled) throws Exception {
         JsonNode rules = mapper.readTree("{\"selectedFields\":[\"categoryCode\"],\"serialLength\":5}");
         JsonNode categories = mapper.readTree("[{\"id\":\"cat-it\",\"name\":\"IT设备\",\"code\":\"01\",\"enabled\":" + enabled + ",\"children\":[]}]");

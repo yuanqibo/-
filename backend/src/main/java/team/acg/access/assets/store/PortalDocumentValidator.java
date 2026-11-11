@@ -55,11 +55,13 @@ public class PortalDocumentValidator {
     private void validateTree(String key, JsonNode tree) {
         Set<String> ids = new HashSet<>();
         Set<String> references = new HashSet<>();
-        int count = visitNodes(key, tree, 1, ids, references, "");
+        Set<String> names = new HashSet<>();
+        int count = visitNodes(key, tree, 1, ids, references, names, "");
         if (count > MAX_TREE_NODES) throw new IllegalArgumentException(key + " exceeds the node limit");
     }
 
     private int visitNodes(String key, JsonNode nodes, int depth, Set<String> ids, Set<String> references,
+                           Set<String> names,
                            String parentPath) {
         if (!nodes.isArray()) throw new IllegalArgumentException(key + " must be an array");
         if (depth > MAX_TREE_DEPTH) throw new IllegalArgumentException(key + " exceeds the depth limit");
@@ -69,6 +71,9 @@ public class PortalDocumentValidator {
             String id = required(node, "id", 191);
             String name = required(node, "name", 255);
             if (!ids.add(id)) throw new IllegalArgumentException(key + " contains duplicate id: " + id);
+            if ("assetLocationTree".equals(key) && !names.add(name)) {
+                throw new IllegalArgumentException(key + " contains duplicate name: " + name);
+            }
             String reference = "assetLocationTree".equals(key) && !parentPath.isBlank()
                 ? parentPath + " / " + name : name;
             if (!references.add(reference)) {
@@ -77,7 +82,7 @@ public class PortalDocumentValidator {
             count++;
             JsonNode children = node.get("children");
             if (children != null && !children.isNull()) {
-                count += visitNodes(key, children, depth + 1, ids, references,
+                count += visitNodes(key, children, depth + 1, ids, references, names,
                     "assetLocationTree".equals(key) ? reference : "");
             }
             if (count > MAX_TREE_NODES) return count;
