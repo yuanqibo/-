@@ -606,7 +606,7 @@ public class AssetService {
         boolean assigned = !owner.isBlank() && !"未分配".equals(owner);
         if (assigned) requiredText(asset, "ownerSubject", 191);
         asset.put("owner", assigned ? owner : "未分配");
-        asset.put("status", "维修中".equals(condition) ? "维修中" : assigned ? "领用" : "空闲");
+        asset.put("status", Set.of("故障", "维修", "维修中").contains(condition) ? "维修中" : assigned ? "领用" : "空闲");
         ArrayNode lifecycle = mapper.createArrayNode();
         String operationTime = operationTimestamp();
         lifecycle.add(mapper.createArrayNode().add(operationTime).add("资产入库").add("通过新增资产表单录入"));

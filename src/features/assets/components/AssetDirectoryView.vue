@@ -397,7 +397,7 @@ const formAdministrators = computed(() => Array.from(new Set([
   editForm.custodian,
   ...(authorizedAdministrators.value.length ? [] : [user.value?.name])
 ].filter(Boolean) as string[])))
-const assetConditions = ['正常', '全新', '良好', '维修中', '待验收']
+const assetConditions = ['正常', '故障', '维修']
 const purchaseMethods = [...ASSET_PURCHASE_METHOD_OPTIONS]
 const uniqueStrings = (values: unknown[]): string[] => Array.from(new Set(values
   .map((value) => String(value || '').trim())
@@ -1062,7 +1062,7 @@ const submitCreate = async (): Promise<void> => {
     ...createDraft,
     type: createDraft.category,
     owner: ownerSelected ? String(createDraft.owner || '') : '未分配',
-    status: createDraft.condition === '维修中' ? '维修中' : ownerSelected ? '领用' : '空闲',
+    status: ['故障', '维修', '维修中'].includes(createDraft.condition ?? '') ? '维修中' : ownerSelected ? '领用' : '空闲',
     receiveDate: ownerSelected ? createDraft.receiveDate : ''
   }
   if (!String(payload.id || '').trim()) delete payload.id

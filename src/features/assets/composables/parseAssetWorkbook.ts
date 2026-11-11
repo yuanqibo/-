@@ -159,9 +159,9 @@ const rowDraft = (headers: string[], values: string[], rowNumber: number, mode: 
     purchaseDate: normalizeDate(raw.purchaseDate || ''),
     receiveDate: normalizeDate(raw.receiveDate || ''),
     warrantyDate: normalizeDate(raw.warrantyDate || '') || '未设置',
-    condition: raw.condition === '故障' ? '维修中' : raw.condition || '正常',
+    condition: raw.condition === '维修中' ? '维修' : raw.condition || '正常',
     owner: raw.owner || (raw.ownerSubject ? '待服务端解析' : '未分配'),
-    status: raw.condition === '故障' || raw.condition === '维修中' ? '维修中' : raw.owner || raw.ownerSubject || raw.receiveDate ? '领用' : '空闲',
+    status: ['故障', '维修', '维修中'].includes(raw.condition) ? '维修中' : raw.owner || raw.ownerSubject || raw.receiveDate ? '领用' : '空闲',
     type: raw.category
   } : {
     ...raw,
