@@ -18923,12 +18923,6 @@ td .asset-code-text {
   --asset-action-height: 30px;
 }
 
-/* Location and category settings use longer labels than the asset list,
-   so the shared 80px action width leaves no breathing room for the text. */
-.standard-assets-page .location-settings-toolbar {
-  --asset-action-width: 112px;
-}
-
 .standard-assets-page .asset-list-actions > .table-action,
 .standard-assets-page .asset-list-actions > .el-dropdown,
 .standard-assets-page .location-settings-toolbar .asset-list-actions > .table-action,
@@ -18966,6 +18960,14 @@ td .asset-code-text {
   flex: 0 0 var(--asset-action-width);
   width: var(--asset-action-width);
   min-width: var(--asset-action-width);
+}
+
+/* The create button stays at the shared 80px width because the panel title
+   already names the object. Import/export has a longer label and needs 104px. */
+.standard-assets-page .location-settings-toolbar .asset-list-actions > .el-dropdown {
+  flex-basis: 104px;
+  width: 104px;
+  min-width: 104px;
 }
 
 .standard-assets-page .stocktake-view .table-wrap td:last-child .btn {
