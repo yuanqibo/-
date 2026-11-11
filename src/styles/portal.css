@@ -3529,8 +3529,8 @@ button.asset-code-rule-field-name {
 }
 
 .first-template-actions .btn.primary {
-  background: #3da0df;
-  border-color: #3da0df;
+  background: #1296db;
+  border-color: #1296db;
 }
 
 .asset-label-template-stepper button,
@@ -4781,8 +4781,14 @@ button.asset-code-rule-field-name {
 
 .btn.primary {
   color: white;
-  background: var(--primary);
-  border-color: var(--primary);
+  background: #1296db;
+  border-color: #1296db;
+}
+
+.btn.primary:hover,
+.btn.primary:focus-visible {
+  background: #087ec0;
+  border-color: #087ec0;
 }
 
 .btn.ghost {
@@ -16009,7 +16015,8 @@ body.is-resizing-column * {
 
 .default-label-editor-actions .btn.primary {
   min-width: 118px;
-  background: #3f63e8;
+  background: #1296db;
+  border-color: #1296db;
 }
 
 .asset-label-preview-panel {
