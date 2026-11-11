@@ -16690,7 +16690,7 @@ body.is-resizing-column * {
   gap: 10px;
   min-height: 40px;
   min-width: 0;
-  align-items: center;
+  align-items: start;
 }
 
 .asset-create-dialog .asset-form-grid .field.wide,
@@ -16835,7 +16835,7 @@ body.is-resizing-column * {
 
 /* Compact reference layout for the new asset form. */
 .asset-create-dialog {
-  width: min(1050px, calc(100vw - 32px)) !important;
+  width: min(1240px, calc(100vw - 32px)) !important;
   max-height: calc(100vh - 32px);
   margin-top: 16px;
   margin-bottom: 16px;
