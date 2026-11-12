@@ -7,10 +7,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import team.acg.access.assets.ecp.EcpDirectoryUserService;
 
 import java.io.IOException;
 import java.net.URI;
@@ -21,9 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -37,7 +33,6 @@ public class FeishuStocktakeNotifier {
     private final ObjectMapper mapper;
     private final FeishuStocktakeProperties properties;
     private final FeishuH5Properties h5Properties;
-    private final ObjectProvider<EcpDirectoryUserService> directoryUsers;
     private final String publicBaseUrl;
     private final HttpClient http;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
@@ -51,12 +46,10 @@ public class FeishuStocktakeNotifier {
     FeishuStocktakeNotifier(ObjectMapper mapper,
                             FeishuStocktakeProperties properties,
                             FeishuH5Properties h5Properties,
-                            ObjectProvider<EcpDirectoryUserService> directoryUsers,
                             @Value("${asset-portal.public-base-url:}") String publicBaseUrl) {
         this.mapper = mapper;
         this.properties = properties;
         this.h5Properties = h5Properties;
-        this.directoryUsers = directoryUsers;
         this.publicBaseUrl = trimTrailingSlash(text(publicBaseUrl));
         this.http = HttpClient.newBuilder()
             .connectTimeout(requestTimeout())
@@ -80,11 +73,15 @@ public class FeishuStocktakeNotifier {
         }
     }
 
+    public boolean enabled() {
+        return configured();
+    }
+
     void notifyCreated(Notification notification) {
         if (!configured()) return;
-        List<String> emails = resolveEmails(notification);
+        List<String> emails = notification.emails();
         if (emails.isEmpty()) {
-            log.info("Feishu stocktake notification skipped: no resolvable recipients, stocktake={}",
+            log.info("Feishu stocktake notification skipped: no resolvable recipient emails, stocktake={}",
                 notification.stocktakeName());
             return;
         }
@@ -114,49 +111,6 @@ public class FeishuStocktakeNotifier {
             }
         }
         return new DeliveryResult(sent, failures.size(), List.copyOf(failures));
-    }
-
-    private List<String> resolveEmails(Notification notification) {
-        EcpDirectoryUserService directory = directoryUsers.getIfAvailable();
-        if (directory == null) {
-            log.warn("Feishu stocktake notification skipped: ECP directory service is unavailable");
-            return List.of();
-        }
-        LinkedHashSet<String> emails = new LinkedHashSet<>();
-        addEmails(directory, emails, notification.managers());
-        addEmails(directory, emails, notification.reviewers());
-        addEmails(directory, emails, notification.employees());
-        return List.copyOf(emails);
-    }
-
-    private void addEmails(EcpDirectoryUserService directory, LinkedHashSet<String> emails, List<Recipient> recipients) {
-        for (Recipient recipient : recipients) {
-            if (emails.size() >= MAX_RECIPIENTS) return;
-            String email = resolveEmail(directory, recipient);
-            if (validEmail(email)) emails.add(email.toLowerCase(Locale.ROOT));
-        }
-    }
-
-    private String resolveEmail(EcpDirectoryUserService directory, Recipient recipient) {
-        String subject = text(recipient.subject());
-        if (!subject.isEmpty()) {
-            try {
-                String email = text(directory.requireBySubject(subject).email());
-                if (!email.isEmpty()) return email;
-            } catch (RuntimeException error) {
-                log.debug("Feishu stocktake recipient subject did not resolve: subject={}", subject);
-            }
-        }
-        String name = text(recipient.name());
-        if (!name.isEmpty()) {
-            try {
-                EcpDirectoryUserService.DirectoryParty party = directory.requireByNames(List.of(name)).get(name);
-                if (party != null) return text(party.email());
-            } catch (RuntimeException error) {
-                log.debug("Feishu stocktake recipient name did not resolve uniquely: name={}", name);
-            }
-        }
-        return "";
     }
 
     private void sendCard(String token, String email, String card) {
@@ -355,17 +309,11 @@ public class FeishuStocktakeNotifier {
         executor.shutdownNow();
     }
 
-    public record Notification(String stocktakeName, String type, String plannedStart,
-                               List<Recipient> managers, List<Recipient> reviewers,
-                               List<Recipient> employees) {
+    public record Notification(String stocktakeName, String type, String plannedStart, List<String> emails) {
         public Notification {
-            managers = managers == null ? List.of() : List.copyOf(managers);
-            reviewers = reviewers == null ? List.of() : List.copyOf(reviewers);
-            employees = employees == null ? List.of() : List.copyOf(employees);
+            emails = emails == null ? List.of() : List.copyOf(emails);
         }
     }
-
-    public record Recipient(String subject, String name) {}
 
     record DeliveryResult(int sent, int failed, List<String> failures) {}
 

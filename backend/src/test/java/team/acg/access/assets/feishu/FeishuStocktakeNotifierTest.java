@@ -6,9 +6,6 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.support.DefaultListableBeanFactory;
-import team.acg.access.assets.ecp.EcpDirectoryUserService;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -61,9 +58,7 @@ class FeishuStocktakeNotifierTest {
     void sendsOneInteractiveCardPerRecipient() throws Exception {
         FeishuStocktakeNotifier.DeliveryResult result = notifier.deliver(
             new FeishuStocktakeNotifier.Notification("2026 Q4 盘点", "NORMAL", "2026-11-20",
-                List.of(new FeishuStocktakeNotifier.Recipient("s1", "张三")),
-                List.of(new FeishuStocktakeNotifier.Recipient("s2", "李四")),
-                List.of()),
+                List.of("zhang@example.com", "li@example.com")),
             List.of("zhang@example.com", "li@example.com"));
 
         assertThat(result.sent()).isEqualTo(2);
@@ -84,8 +79,7 @@ class FeishuStocktakeNotifierTest {
     void reportsFailureWithoutThrowing() {
         messageCode = 999;
         FeishuStocktakeNotifier.DeliveryResult result = notifier.deliver(
-            new FeishuStocktakeNotifier.Notification("盘点", "NORMAL", "",
-                List.of(), List.of(), List.of()),
+            new FeishuStocktakeNotifier.Notification("盘点", "NORMAL", "", List.of("zhang@example.com")),
             List.of("zhang@example.com"));
 
         assertThat(result.sent()).isZero();
@@ -98,8 +92,7 @@ class FeishuStocktakeNotifierTest {
         FeishuStocktakeNotifier disabled = notifier(properties(false));
         try {
             FeishuStocktakeNotifier.DeliveryResult result = disabled.deliver(
-                new FeishuStocktakeNotifier.Notification("盘点", "NORMAL", "",
-                    List.of(), List.of(), List.of()),
+                new FeishuStocktakeNotifier.Notification("盘点", "NORMAL", "", List.of("zhang@example.com")),
                 List.of("zhang@example.com"));
             assertThat(result.sent()).isZero();
             assertThat(messageBodies).isEmpty();
@@ -118,9 +111,7 @@ class FeishuStocktakeNotifierTest {
     }
 
     private FeishuStocktakeNotifier notifier(FeishuStocktakeProperties properties) {
-        DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
-        ObjectProvider<EcpDirectoryUserService> directory = beanFactory.getBeanProvider(EcpDirectoryUserService.class);
-        return new FeishuStocktakeNotifier(mapper, properties, new FeishuH5Properties(), directory,
+        return new FeishuStocktakeNotifier(mapper, properties, new FeishuH5Properties(),
             "https://asset.acg.team");
     }
 }

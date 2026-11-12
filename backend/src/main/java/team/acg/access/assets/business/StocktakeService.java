@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -14,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import team.acg.access.assets.asset.AssetService;
 import team.acg.access.assets.asset.AssetScanMatcher;
 import team.acg.access.assets.auth.RequestIdentityService;
+import team.acg.access.assets.ecp.EcpDirectoryUserService;
 import team.acg.access.assets.feishu.FeishuStocktakeNotifier;
 import team.acg.access.assets.store.PortalReferenceCatalog;
 
@@ -32,6 +35,7 @@ import java.util.function.Function;
 /** Domain rules for the stocktake lifecycle described by the operation manual. */
 @Service
 public class StocktakeService {
+    private static final Logger log = LoggerFactory.getLogger(StocktakeService.class);
     private static final int MAX_NAME = 128;
     private static final int MAX_NOTE = 4_000;
     private static final Set<String> RESULTS = Set.of("FOUND", "SUSPECT", "LOSS");
@@ -46,13 +50,16 @@ public class StocktakeService {
     private final ObjectMapper mapper;
     private final AssetService assetService;
     private final ObjectProvider<FeishuStocktakeNotifier> stocktakeNotifier;
+    private final ObjectProvider<EcpDirectoryUserService> directoryUsers;
 
     public StocktakeService(BusinessDataRepository repository, ObjectMapper mapper, AssetService assetService,
-                            ObjectProvider<FeishuStocktakeNotifier> stocktakeNotifier) {
+                            ObjectProvider<FeishuStocktakeNotifier> stocktakeNotifier,
+                            ObjectProvider<EcpDirectoryUserService> directoryUsers) {
         this.repository = repository;
         this.mapper = mapper;
         this.assetService = assetService;
         this.stocktakeNotifier = stocktakeNotifier;
+        this.directoryUsers = directoryUsers;
     }
 
     @Transactional
@@ -117,36 +124,77 @@ public class StocktakeService {
         item.put("total", rows.isEmpty() && command.total() != null && command.total() > 0 ? command.total() : rows.size());
         recalculate(item);
         validateSize(item);
+        FeishuStocktakeNotifier notifier = stocktakeNotifier.getIfAvailable();
+        FeishuStocktakeNotifier.Notification notification = notifier != null && notifier.enabled()
+            ? stocktakeNotification(item, rows, type, settings) : null;
         repository.create("stocktakes", mapper.createArrayNode().add(item));
-        notifyAfterCommit(stocktakeNotification(item, rows, type, settings));
+        if (notification != null) notifyAfterCommit(notifier, notification);
         return item;
     }
 
     private FeishuStocktakeNotifier.Notification stocktakeNotification(ObjectNode item, ArrayNode rows, String type,
                                                                         JsonNode settings) {
-        List<FeishuStocktakeNotifier.Recipient> managers = List.of(
-            new FeishuStocktakeNotifier.Recipient(item.path("managerSubject").asText(), item.path("manager").asText()));
-        List<FeishuStocktakeNotifier.Recipient> reviewers = List.of(
-            new FeishuStocktakeNotifier.Recipient(item.path("reviewerSubject").asText(), item.path("reviewer").asText()));
-        List<FeishuStocktakeNotifier.Recipient> employees = new ArrayList<>();
+        List<NotificationRecipient> recipients = new ArrayList<>();
+        recipients.add(new NotificationRecipient(item.path("managerSubject").asText(), item.path("manager").asText()));
+        recipients.add(new NotificationRecipient(item.path("reviewerSubject").asText(), item.path("reviewer").asText()));
         if ("EMPLOYEE".equals(type) && settings.path("remindEmployee").asBoolean(false)) {
-            Map<String, FeishuStocktakeNotifier.Recipient> unique = new LinkedHashMap<>();
+            Map<String, NotificationRecipient> unique = new LinkedHashMap<>();
             rows.forEach(row -> {
                 String subject = text(row.path("ownerSubject").asText());
                 String owner = text(row.path("owner").asText());
-                if (subject.isBlank() && owner.isBlank()) return;
-                unique.putIfAbsent(subject.isBlank() ? "name:" + owner : "subject:" + subject,
-                    new FeishuStocktakeNotifier.Recipient(subject, owner));
+                if (subject.isBlank()) return;
+                unique.putIfAbsent("subject:" + subject, new NotificationRecipient(subject, owner));
             });
-            employees.addAll(unique.values());
+            recipients.addAll(unique.values());
         }
         return new FeishuStocktakeNotifier.Notification(item.path("name").asText(), type,
-            item.path("plannedStart").asText(), managers, reviewers, employees);
+            item.path("plannedStart").asText(), resolveEmails(recipients));
     }
 
-    private void notifyAfterCommit(FeishuStocktakeNotifier.Notification notification) {
-        FeishuStocktakeNotifier notifier = stocktakeNotifier.getIfAvailable();
-        if (notifier == null) return;
+    private List<String> resolveEmails(List<NotificationRecipient> recipients) {
+        EcpDirectoryUserService directory = directoryUsers.getIfAvailable();
+        if (directory == null) return List.of();
+        Set<String> emails = new LinkedHashSet<>();
+        for (NotificationRecipient recipient : recipients) {
+            String email = resolveEmail(directory, recipient);
+            if (validEmail(email)) emails.add(email.toLowerCase(Locale.ROOT));
+        }
+        if (emails.isEmpty()) {
+            log.info("No Feishu stocktake recipient emails resolved: recipientCount={}", recipients.size());
+        }
+        return List.copyOf(emails);
+    }
+
+    private String resolveEmail(EcpDirectoryUserService directory, NotificationRecipient recipient) {
+        String subject = text(recipient.subject());
+        if (!subject.isEmpty()) {
+            try {
+                String email = text(directory.requireBySubject(subject).email());
+                if (!email.isEmpty()) return email;
+            } catch (RuntimeException error) {
+                log.debug("Stocktake recipient subject did not resolve: subject={}", subject);
+            }
+        }
+        String name = text(recipient.name());
+        if (!name.isEmpty()) {
+            try {
+                EcpDirectoryUserService.DirectoryParty party = directory.requireByNames(List.of(name)).get(name);
+                if (party != null) return text(party.email());
+            } catch (RuntimeException error) {
+                log.debug("Stocktake recipient name did not resolve uniquely: name={}", name);
+            }
+        }
+        return "";
+    }
+
+    private boolean validEmail(String value) {
+        String email = text(value);
+        int at = email.indexOf('@');
+        int dot = email.lastIndexOf('.');
+        return at > 0 && dot > at + 1 && dot < email.length() - 1 && !email.contains(" ");
+    }
+
+    private void notifyAfterCommit(FeishuStocktakeNotifier notifier, FeishuStocktakeNotifier.Notification notification) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -158,6 +206,8 @@ public class StocktakeService {
             notifier.notifyCreatedAsync(notification);
         }
     }
+
+    private record NotificationRecipient(String subject, String name) {}
 
     /** Limits employee self-service reads to the assets assigned to the current employee. */
     public JsonNode visibleForEmployee(JsonNode document, RequestIdentityService.Identity actor) {
