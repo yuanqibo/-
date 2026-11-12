@@ -201,7 +201,7 @@ watch(historyOpen, (open) => {
           <el-tooltip content="刷新系统对接" placement="top">
             <el-button :icon="Refresh" circle :loading="state.loading" aria-label="刷新系统对接" @click="loadIntegrations" />
           </el-tooltip>
-          <button v-if="permissions.has('asset:integration:create')" class="btn primary" type="button" @click="open()">新增连接</button>
+          <button v-if="permissions.has('asset:integration:create')" class="btn primary compact" type="button" @click="open()">新增连接</button>
         </div>
       </div>
 

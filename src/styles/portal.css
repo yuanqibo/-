@@ -4797,6 +4797,12 @@ button.asset-code-rule-field-name {
   border-color: #bfdbfe;
 }
 
+.btn.compact {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
 .grid {
   display: grid;
   gap: 16px;
@@ -5011,6 +5017,11 @@ button.asset-code-rule-field-name {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.legacy-sync-actions .el-button.is-circle {
+  width: 28px;
+  height: 28px;
 }
 
 .integration-table {
