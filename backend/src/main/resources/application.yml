@@ -101,6 +101,13 @@ asset-portal:
     app-secret: ${FEISHU_H5_APP_SECRET:}
     open-api-base-url: ${FEISHU_H5_OPEN_API_BASE_URL:https://open.feishu.cn}
     request-timeout: ${FEISHU_H5_REQUEST_TIMEOUT:10s}
+  feishu-stocktake:
+    enabled: ${FEISHU_STOCKTAKE_NOTIFY_ENABLED:false}
+    app-id: ${FEISHU_STOCKTAKE_NOTIFY_APP_ID:}
+    app-secret: ${FEISHU_STOCKTAKE_NOTIFY_APP_SECRET:}
+    open-api-base-url: ${FEISHU_STOCKTAKE_NOTIFY_OPEN_API_BASE_URL:https://open.feishu.cn}
+    request-timeout: ${FEISHU_STOCKTAKE_NOTIFY_REQUEST_TIMEOUT:10s}
+    path: ${FEISHU_STOCKTAKE_NOTIFY_PATH:/assets/stocktake}
   store:
     max-keys-per-request: ${STORE_MAX_KEYS_PER_REQUEST:100}
     max-value-bytes: ${STORE_MAX_VALUE_BYTES:10485760}

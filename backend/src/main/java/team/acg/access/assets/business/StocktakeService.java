@@ -4,19 +4,24 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 import team.acg.access.assets.asset.AssetService;
 import team.acg.access.assets.asset.AssetScanMatcher;
 import team.acg.access.assets.auth.RequestIdentityService;
+import team.acg.access.assets.feishu.FeishuStocktakeNotifier;
 import team.acg.access.assets.store.PortalReferenceCatalog;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -40,11 +45,14 @@ public class StocktakeService {
     private final BusinessDataRepository repository;
     private final ObjectMapper mapper;
     private final AssetService assetService;
+    private final ObjectProvider<FeishuStocktakeNotifier> stocktakeNotifier;
 
-    public StocktakeService(BusinessDataRepository repository, ObjectMapper mapper, AssetService assetService) {
+    public StocktakeService(BusinessDataRepository repository, ObjectMapper mapper, AssetService assetService,
+                            ObjectProvider<FeishuStocktakeNotifier> stocktakeNotifier) {
         this.repository = repository;
         this.mapper = mapper;
         this.assetService = assetService;
+        this.stocktakeNotifier = stocktakeNotifier;
     }
 
     @Transactional
@@ -110,7 +118,45 @@ public class StocktakeService {
         recalculate(item);
         validateSize(item);
         repository.create("stocktakes", mapper.createArrayNode().add(item));
+        notifyAfterCommit(stocktakeNotification(item, rows, type, settings));
         return item;
+    }
+
+    private FeishuStocktakeNotifier.Notification stocktakeNotification(ObjectNode item, ArrayNode rows, String type,
+                                                                        JsonNode settings) {
+        List<FeishuStocktakeNotifier.Recipient> managers = List.of(
+            new FeishuStocktakeNotifier.Recipient(item.path("managerSubject").asText(), item.path("manager").asText()));
+        List<FeishuStocktakeNotifier.Recipient> reviewers = List.of(
+            new FeishuStocktakeNotifier.Recipient(item.path("reviewerSubject").asText(), item.path("reviewer").asText()));
+        List<FeishuStocktakeNotifier.Recipient> employees = new ArrayList<>();
+        if ("EMPLOYEE".equals(type) && settings.path("remindEmployee").asBoolean(false)) {
+            Map<String, FeishuStocktakeNotifier.Recipient> unique = new LinkedHashMap<>();
+            rows.forEach(row -> {
+                String subject = text(row.path("ownerSubject").asText());
+                String owner = text(row.path("owner").asText());
+                if (subject.isBlank() && owner.isBlank()) return;
+                unique.putIfAbsent(subject.isBlank() ? "name:" + owner : "subject:" + subject,
+                    new FeishuStocktakeNotifier.Recipient(subject, owner));
+            });
+            employees.addAll(unique.values());
+        }
+        return new FeishuStocktakeNotifier.Notification(item.path("name").asText(), type,
+            item.path("plannedStart").asText(), managers, reviewers, employees);
+    }
+
+    private void notifyAfterCommit(FeishuStocktakeNotifier.Notification notification) {
+        FeishuStocktakeNotifier notifier = stocktakeNotifier.getIfAvailable();
+        if (notifier == null) return;
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notifier.notifyCreatedAsync(notification);
+                }
+            });
+        } else {
+            notifier.notifyCreatedAsync(notification);
+        }
     }
 
     /** Limits employee self-service reads to the assets assigned to the current employee. */
