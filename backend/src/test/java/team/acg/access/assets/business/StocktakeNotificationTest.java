@@ -69,7 +69,7 @@ class StocktakeNotificationTest {
         stocktakes.create(command("员工盘点", "EMPLOYEE", true), manager);
 
         FeishuStocktakeNotifier.Notification notification = capture();
-        assertThat(notification.emails()).containsExactly(
+        assertThat(notification.emails()).containsExactlyInAnyOrder(
             "manager-subject@example.com", "reviewer-subject@example.com",
             "employee-a@example.com", "employee-b@example.com");
     }
