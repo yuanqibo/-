@@ -219,7 +219,9 @@ const syncOaStatusFor = async (item: ApprovalAwareDisposal & { readonly id: stri
   try {
     const updated = await syncOaStatus(item.id)
     const current = updated.find((row) => row.id === item.id)
-    if (current?.oaStatus === 2) restoreDisposedAssets(item.assets.map((line) => line.assetId))()
+    // OA already rejected the order; apply the restored rows locally instead of
+    // invoking the returned rollback, which would put them back into disposal.
+    if (current?.oaStatus === 2) restoreDisposedAssets(item.assets.map((line) => line.assetId))
     if (current?.oaSyncError) ElMessage.error(current.oaSyncError)
     else if (current?.oaStatus === 2) ElMessage.success('OA 已驳回，处置单已取消，资产已恢复原状态')
     else if (current?.oaStatus === 1) ElMessage.success('OA 已通过，处置单状态已更新')

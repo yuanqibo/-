@@ -787,9 +787,20 @@ const cancelMobileDisposal = async (item: { readonly id: string; readonly assets
   const confirmed = await ElMessageBox.confirm(`确认取消处置单“${item.id}”吗？`, '取消处置', { confirmButtonText: '确认取消', cancelButtonText: '取消', type: 'warning' }).then(() => true).catch(() => false)
   if (!confirmed) return
   const assetIds = item.assets.filter((line) => line.status !== '已取消').map((line) => line.assetId)
-  const rollback = patchAssets(assetIds, { status: '空闲', legacyStatusDisplay: '空闲', owner: '未分配', ownerSubject: '', department: '', email: '' })
+  const rollbacks = assetIds.map((assetId) => {
+    const asset = assets.value.find((row) => row.id === assetId)
+    const restoredStatus = String(asset?.disposalPreviousStatus || '空闲')
+    return patchAssets([assetId], {
+      status: restoredStatus,
+      legacyStatusDisplay: restoredStatus,
+      owner: '未分配',
+      ownerSubject: '',
+      department: '',
+      email: ''
+    })
+  })
   try { await cancelDisposal(item.id, [], '移动端取消处置'); void loadDisposals(true); ElMessage.success('处置已取消') }
-  catch (error) { rollback(); ElMessage.error(error instanceof Error ? error.message : '取消处置失败') }
+  catch (error) { rollbacks.forEach((rollback) => rollback()); ElMessage.error(error instanceof Error ? error.message : '取消处置失败') }
 }
 const openDecision = (item: ApprovalRecord, nextDecision: ApprovalDecision): void => {
   if (!canReview.value || isOaApproval(item)) return
