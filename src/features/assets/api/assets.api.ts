@@ -101,12 +101,18 @@ export const replaceAssets = async (items: AssetDraft[]): Promise<AssetRecord[]>
 }
 
 export const runAssetCommand = async (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): Promise<AssetRecord[]> => {
-  const updated = (await apiRequest<AssetListResponse>(`/api/assets/commands/${encodeURIComponent(action)}`, {
-    method: 'POST',
-    body: { assetIds, fields }
-  })).items || []
+  // Invalidate before the write too: a list read started while the command is
+  // in flight must not reuse the pre-command catalog for the full 15s TTL.
   invalidateAssetDataCache()
-  return updated
+  try {
+    const updated = (await apiRequest<AssetListResponse>(`/api/assets/commands/${encodeURIComponent(action)}`, {
+      method: 'POST',
+      body: { assetIds, fields }
+    })).items || []
+    return updated
+  } finally {
+    invalidateAssetDataCache()
+  }
 }
 
 export const fetchBusinessData = (refresh = false): Promise<BusinessDataResponse> =>

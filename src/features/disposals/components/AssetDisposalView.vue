@@ -14,7 +14,7 @@ import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 const route = useRoute()
 const router = useRouter()
 const { user } = usePortalSession()
-const { load: loadAssets } = useAssets()
+const { assets, load: loadAssets, patchAssets } = useAssets()
 const { items, loading, errorMessage, load, complete, cancel, syncOaStatus, confirmReturn } = useDisposals()
 const query = ref('')
 const createOpen = ref(false)
@@ -94,7 +94,7 @@ type ApprovalAwareDisposal = {
   readonly oaStatus?: number
   readonly approvalStatus?: string
   readonly releasedAt?: string
-  readonly assets: readonly { readonly status: string }[]
+  readonly assets: readonly { readonly assetId: string; readonly status: string }[]
 }
 const canComplete = (item: ApprovalAwareDisposal): boolean =>
   (item.approvalProvider !== 'OA' || item.oaStatus === 1)
@@ -116,17 +116,35 @@ const openCreate = (presetIds: string[] = []): void => {
 }
 const handleCreated = (created: DisposalRecord): void => { detailId.value = created.id }
 
-const completeOrder = async (item: { readonly id: string; readonly assets: readonly { readonly status: string }[] }): Promise<void> => {
+const restoreDisposedAssets = (assetIds: string[]): (() => void) => {
+  const rollbacks = assetIds.map((assetId) => {
+    const asset = assets.value.find((item) => item.id === assetId)
+    return patchAssets([assetId], {
+      status: String(asset?.disposalPreviousStatus || '空闲'),
+      legacyStatusDisplay: String(asset?.disposalPreviousStatus || '空闲'),
+      owner: '未分配',
+      ownerSubject: '',
+      department: '',
+      email: ''
+    })
+  })
+  return () => rollbacks.forEach((rollback) => rollback())
+}
+
+const completeOrder = async (item: { readonly id: string; readonly assets: readonly { readonly assetId: string; readonly status: string }[] }): Promise<void> => {
+  let rollback = (): void => undefined
   try {
     await ElMessageBox.confirm(`确认 ${item.assets.filter((line) => line.status === '待处置').length} 项资产已处理完成？`, '完成处置', {
       type: 'warning', confirmButtonText: '确认', cancelButtonText: '取消'
     })
     submitting.value = true
+    const assetIds = item.assets.filter((line) => line.status === '待处置').map((line) => line.assetId)
+    rollback = patchAssets(assetIds, { status: '已处置', legacyStatusDisplay: '已处置' })
     await complete(item.id)
-    await loadAssets(true)
     detailId.value = item.id
     ElMessage.success('处置单已完成')
   } catch (error) {
+    rollback()
     if (error !== 'cancel' && error !== 'close') ElMessage.error(error instanceof Error ? error.message : '完成处置失败')
   } finally { submitting.value = false }
 }
@@ -141,18 +159,20 @@ const performCancellation = async (item: CancellableDisposal, ids: string[], rea
   if (!ids.length) { ElMessage.warning('没有可取消的资产'); return }
   const cancellableCount = item.assets.filter((line) => line.status !== '已取消').length
   const entireOrder = ids.length === cancellableCount
+  let rollback = (): void => undefined
   try {
     await ElMessageBox.confirm(`将取消 ${ids.length} 项资产的处置并恢复原状态，是否继续？`, '取消处置', {
       type: 'warning', confirmButtonText: '确认', cancelButtonText: '取消'
     })
     submitting.value = true
+    rollback = restoreDisposedAssets(ids)
     await cancel(item.id, ids, reason)
-    await loadAssets(true)
     if (keepDetail) detailId.value = item.id
     cancelAssetIds.value = []
     cancelReason.value = ''
     ElMessage.success(entireOrder ? '整单处置已取消' : '所选资产已取消处置')
   } catch (error) {
+    rollback()
     if (error !== 'cancel' && error !== 'close') ElMessage.error(error instanceof Error ? error.message : '取消处置失败')
   } finally { submitting.value = false }
 }
@@ -176,6 +196,7 @@ const canSyncOa = (item: ApprovalAwareDisposal): boolean => item.approvalProvide
 
 const confirmReturnFor = async (item: ApprovalAwareDisposal & { readonly id: string }): Promise<void> => {
   const pendingCount = item.assets.filter((line) => line.status === '待处置').length
+  let rollback = (): void => undefined
   try {
     await ElMessageBox.confirm(
       `请确认 OA 流程已退回或驳回。该操作将把 ${pendingCount} 项处置中资产恢复原状态，并把处置单标记为已退回；OA 网关状态不会被改写。`,
@@ -183,11 +204,12 @@ const confirmReturnFor = async (item: ApprovalAwareDisposal & { readonly id: str
       { type: 'warning', confirmButtonText: '确认释放', cancelButtonText: '取消' }
     )
     submitting.value = true
+    rollback = restoreDisposedAssets(item.assets.map((line) => line.assetId))
     await confirmReturn(item.id, '人工确认 OA 已退回')
-    await loadAssets(true)
     detailId.value = item.id
     ElMessage.success('资产已恢复原状态，处置单已标记为已退回')
   } catch (error) {
+    rollback()
     if (error !== 'cancel' && error !== 'close') ElMessage.error(error instanceof Error ? error.message : '释放资产失败')
   } finally { submitting.value = false }
 }
@@ -197,7 +219,7 @@ const syncOaStatusFor = async (item: ApprovalAwareDisposal & { readonly id: stri
   try {
     const updated = await syncOaStatus(item.id)
     const current = updated.find((row) => row.id === item.id)
-    await loadAssets(true)
+    if (current?.oaStatus === 2) restoreDisposedAssets(item.assets.map((line) => line.assetId))()
     if (current?.oaSyncError) ElMessage.error(current.oaSyncError)
     else if (current?.oaStatus === 2) ElMessage.success('OA 已驳回，处置单已取消，资产已恢复原状态')
     else if (current?.oaStatus === 1) ElMessage.success('OA 已通过，处置单状态已更新')

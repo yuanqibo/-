@@ -1785,14 +1785,14 @@ test.describe('登录后门户质量回归', () => {
     await expect(editDialog.getByRole('heading', { name: '基本信息', exact: true })).toBeVisible()
     await expect(editDialog.locator('.el-form-item').filter({ hasText: '资产编码' }).locator('input')).toHaveValue('AST-0001')
     await expectUnifiedControlFrames(editDialog)
-    const editFieldWidths = await editDialog.locator('.asset-form-grid .el-form-item').evaluateAll((fields) => fields
+    const editFieldWidths = await editDialog.locator('.asset-form-grid .el-form-item:not(.wide)').evaluateAll((fields) => fields
       .filter((field) => {
         const rect = field.getBoundingClientRect()
         return rect.width > 0 && rect.height > 0
       })
       .map((field) => Math.round(field.getBoundingClientRect().width)))
     expect(Math.max(...editFieldWidths) - Math.min(...editFieldWidths), JSON.stringify(editFieldWidths)).toBeLessThanOrEqual(1)
-    const editControlWidths = await editDialog.locator('.asset-form-grid .el-form-item').evaluateAll((fields) => fields
+    const editControlWidths = await editDialog.locator('.asset-form-grid .el-form-item:not(.wide)').evaluateAll((fields) => fields
       .map((field) => field.querySelector<HTMLElement>('.el-input, .el-select, .el-autocomplete, .el-date-editor, .asset-unit-control, .el-textarea'))
       .filter((control): control is HTMLElement => Boolean(control))
       .map((control) => Math.round(control.getBoundingClientRect().width)))
@@ -2595,7 +2595,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     const purchaseMethodScope = stocktakeDialog.locator('.el-form-item').filter({ hasText: '购置方式' })
     await purchaseMethodScope.locator('.el-select__wrapper').click()
-    for (const purchaseMethod of ['采购', '租赁', '自购', '调拨入库']) {
+    for (const purchaseMethod of ['采购', '租赁', '自购', '调拨']) {
       await expect(page.getByRole('option', { name: purchaseMethod, exact: true })).toBeVisible()
     }
     for (const purchaseMethod of ['采购', '租赁', '自购']) {
@@ -2699,7 +2699,7 @@ test.describe('登录后门户质量回归', () => {
   test('资产设置表单保留新版结构和层级逻辑', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '密集设置表单在桌面项目执行')
     const state = await openApp(page, '/assets/settings/locations')
-    await page.getByRole('button', { name: '＋ 新增位置', exact: true }).click()
+    await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
     const locationDialog = page.getByRole('dialog', { name: '新增位置' })
     for (const label of ['位置名称', '上级位置', '位置编码', '资产编码开关']) {
       await expect(locationDialog.locator('.location-form-row').filter({ hasText: label })).toHaveCount(1)
@@ -2716,7 +2716,7 @@ test.describe('登录后门户质量回归', () => {
     expect(locationParent?.children).toEqual(expect.arrayContaining([expect.objectContaining({ name: '研发办公室', code: 'RD' })]))
 
     await page.goto('/assets/settings/categories')
-    await page.getByRole('button', { name: '＋ 新增分类', exact: true }).click()
+    await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
     const categoryDialog = page.getByRole('dialog', { name: '新增分类' })
     for (const label of ['分类编码', '分类名称', '上级分类', '使用期限', '计量单位', '资产编码开关']) {
       await expect(categoryDialog.locator('.location-form-row').filter({ hasText: label })).toHaveCount(1)
@@ -2863,7 +2863,7 @@ test.describe('登录后门户质量回归', () => {
     await page.goto('/assets/settings/locations')
     await expect(page.locator('.standard-portal-shell')).toBeVisible()
     await page.setViewportSize({ width: 393, height: 851 })
-    await page.getByRole('button', { name: '＋ 新增位置', exact: true }).click()
+    await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
     dialog = page.getByRole('dialog', { name: '新增位置' })
     await expect(dialog.locator('.location-form-row')).toHaveCount(4)
     const layout = await dialog.evaluate((element) => {

@@ -263,6 +263,7 @@ export type AssetCommand =
   | 'return'
   | 'borrow'
   | 'borrow-return'
+  | 'borrow-delay'
   | 'handover'
   | 'handover-sign'
   | 'handover-cancel'

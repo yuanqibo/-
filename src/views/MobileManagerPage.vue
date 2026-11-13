@@ -11,7 +11,6 @@ import { searchDirectoryPeople } from '../features/assets/api/assets.api'
 import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetCommand, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../features/assets/types/assets'
 import type { ApprovalDecision, ApprovalRecord } from '../features/approvals/types/approval'
 import { useDisposals } from '../features/disposals/composables/useDisposals'
-import type { DisposalRecord } from '../features/disposals/types/disposal'
 import { buildDashboardStatusRows } from '../features/dashboard/dashboard-status'
 import { extractScannedAssetCode, matchesAssetScan } from '../features/assets/composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
@@ -50,7 +49,7 @@ type ManagerHistoryState = {
 
 const props = defineProps<{ user: ManagerUser }>()
 const emit = defineEmits<{ switchToEmployee: [] }>()
-const { state, assets, disposedCount, operations, loadAssets, loadOperations, create, command } = useAssets()
+const { state, assets, disposedCount, operations, loadAssets, loadOperations, loadStore, create, command, patchAssets } = useAssets()
 const { rows: approvals, load: loadApprovals, decide } = useApprovals()
 const { items: disposals, load: loadDisposals, create: createDisposal, complete: completeDisposal, cancel: cancelDisposal } = useDisposals()
 const activeTab = ref<ManagerTab>('home')
@@ -332,7 +331,7 @@ const closeCurrentLayer = (): void => {
 }
 
 const loadManagerData = async (): Promise<void> => {
-  await Promise.all([loadAssets(true), loadOperations?.(true), loadApprovals()])
+  await Promise.all([loadAssets(true), loadOperations?.(true), loadStore?.(), loadApprovals()])
 }
 const openManagerTab = (tab: ManagerTab): void => {
   if (activeTab.value === tab && (tab !== 'workspace' || workspacePanel.value === 'menu')) return
@@ -697,15 +696,13 @@ const submitOperation = async (): Promise<void> => {
       receiverSubject: operationDraft.handoverType === 'public' ? '' : operationDraft.personSubject,
       handoverType: operationDraft.handoverType === 'public' ? '公共交接' : '员工交接', company: operationDraft.company, department: operationDraft.department
     })
-    const optimisticReturn = operation.value === 'return' || operation.value === 'borrow-return'
-    await command(operation.value as AssetCommand, [asset.id], fields, optimisticReturn ? {
+    await command(operation.value as AssetCommand, [asset.id], fields, {
       optimistic: true,
-      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '资产退库失败，已恢复原状态')
-    } : undefined)
+      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : `${operationLabel.value}失败，已恢复原状态`)
+    })
     operationAsset.value = null
-    // The return command updates the visible row immediately. Its AMS write
-    // and authoritative snapshot reconciliation continue in the background.
-    if (!optimisticReturn) await loadAssets(true)
+    // The visible row is updated locally; the authoritative write reconciles
+    // in the background without reloading the full asset catalog.
     ElMessage.success(`${operationLabel.value}已完成`)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : `${operationLabel.value}失败`)
@@ -746,7 +743,6 @@ const submitInbound = async (): Promise<void> => {
     })
     Object.assign(inboundDraft, newInboundDraft())
     inboundPeople.value = []
-    await loadAssets(true)
     ElMessage.success('资产已入库')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '资产入库失败')
@@ -764,29 +760,36 @@ const submitDisposal = async (): Promise<void> => {
     return
   }
   disposalSubmitting.value = true
+  let rollback = (): void => undefined
   try {
+    rollback = patchAssets([...selectedDisposalAssetIds.value], { status: '处置中', legacyStatusDisplay: '处置中' })
     await createDisposal({ disposalType: disposalDraft.disposalType, company: disposalDraft.company.trim() || props.user.company || '', operator: props.user.name || '', amount: disposalDraft.amount ? Number(disposalDraft.amount) : null, fee: disposalDraft.fee ? Number(disposalDraft.fee) : null, description: disposalDraft.description.trim(), returnDate: disposalDraft.disposalType === '退租' ? disposalDraft.returnDate : '', assetIds: selectedDisposalAssetIds.value })
     Object.assign(disposalDraft, { disposalType: '报废', company: '', amount: '', fee: '', description: '', returnDate: new Date().toISOString().slice(0, 10) })
     selectedDisposalAssetIds.value = []
-    await Promise.all([loadDisposals(true), loadAssets(true)])
+    void loadDisposals(true)
     ElMessage.success('处置单已提交')
   } catch (error) {
+    rollback()
     ElMessage.error(error instanceof Error ? error.message : '处置单提交失败')
   } finally {
     disposalSubmitting.value = false
   }
 }
-const completeMobileDisposal = async (item: Pick<DisposalRecord, 'id'>): Promise<void> => {
+const completeMobileDisposal = async (item: { readonly id: string; readonly assets: readonly { readonly assetId: string; readonly status: string }[] }): Promise<void> => {
   const confirmed = await ElMessageBox.confirm(`确认完成处置单“${item.id}”吗？`, '完成处置', { confirmButtonText: '确认完成', cancelButtonText: '取消', type: 'warning' }).then(() => true).catch(() => false)
   if (!confirmed) return
-  try { await completeDisposal(item.id); await Promise.all([loadDisposals(true), loadAssets(true)]); ElMessage.success('处置已完成') }
-  catch (error) { ElMessage.error(error instanceof Error ? error.message : '完成处置失败') }
+  const assetIds = item.assets.filter((line) => line.status === '待处置').map((line) => line.assetId)
+  const rollback = patchAssets(assetIds, { status: '已处置', legacyStatusDisplay: '已处置' })
+  try { await completeDisposal(item.id); void loadDisposals(true); ElMessage.success('处置已完成') }
+  catch (error) { rollback(); ElMessage.error(error instanceof Error ? error.message : '完成处置失败') }
 }
-const cancelMobileDisposal = async (item: Pick<DisposalRecord, 'id'>): Promise<void> => {
+const cancelMobileDisposal = async (item: { readonly id: string; readonly assets: readonly { readonly assetId: string; readonly status: string }[] }): Promise<void> => {
   const confirmed = await ElMessageBox.confirm(`确认取消处置单“${item.id}”吗？`, '取消处置', { confirmButtonText: '确认取消', cancelButtonText: '取消', type: 'warning' }).then(() => true).catch(() => false)
   if (!confirmed) return
-  try { await cancelDisposal(item.id, [], '移动端取消处置'); await Promise.all([loadDisposals(true), loadAssets(true)]); ElMessage.success('处置已取消') }
-  catch (error) { ElMessage.error(error instanceof Error ? error.message : '取消处置失败') }
+  const assetIds = item.assets.filter((line) => line.status !== '已取消').map((line) => line.assetId)
+  const rollback = patchAssets(assetIds, { status: '空闲', legacyStatusDisplay: '空闲', owner: '未分配', ownerSubject: '', department: '', email: '' })
+  try { await cancelDisposal(item.id, [], '移动端取消处置'); void loadDisposals(true); ElMessage.success('处置已取消') }
+  catch (error) { rollback(); ElMessage.error(error instanceof Error ? error.message : '取消处置失败') }
 }
 const openDecision = (item: ApprovalRecord, nextDecision: ApprovalDecision): void => {
   if (!canReview.value || isOaApproval(item)) return
@@ -808,7 +811,7 @@ const submitDecision = async (): Promise<void> => {
     await decide(decisionItem.value.id, decision.value, decisionReason.value.trim(), props.user.name || '')
     decisionItem.value = null
     decisionReason.value = ''
-    await loadAssets(true)
+    void loadAssets(true)
     ElMessage.success('审批已处理')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '审批处理失败')

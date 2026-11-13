@@ -1209,11 +1209,10 @@ const submitAction = async (): Promise<void> => {
       company: actionForm.company, department: actionForm.department, receiverEmail: actionForm.personEmail, email: actionForm.personEmail
     })
     const actionName = actionLabel(actionForm.action)
-    const optimisticFlow = ['receive', 'return', 'borrow-return', 'handover'].includes(actionForm.action)
-    await command(actionForm.action, assetIds, fields, optimisticFlow ? {
+    await command(actionForm.action, assetIds, fields, {
       optimistic: true,
       onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : `${actionName}失败，已恢复原状态`)
-    } : undefined)
+    })
     actionOpen.value = false
     selected.value = []
     await returnToAssetList()
@@ -1261,7 +1260,10 @@ const submitEdit = async (): Promise<void> => {
     const fields = Object.fromEntries(entries)
     if (editAction.value === 'edit') fields.type = editForm.category
     else fields.date = new Date().toISOString().slice(0, 10)
-    await command(editAction.value, editIds.value, fields)
+    await command(editAction.value, editIds.value, fields, {
+      optimistic: true,
+      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '修改资产失败，已恢复原状态')
+    })
     editOpen.value = false
     selected.value = []
     await returnToAssetList()
@@ -1273,7 +1275,14 @@ const submitEdit = async (): Promise<void> => {
 const removeAssets = async (items: AssetRecord[]): Promise<void> => {
   if (!items.length) { ElMessage.warning('请先选择资产'); return }
   await ElMessageBox.confirm(`确定删除选中的 ${items.length} 项资产吗？仅空闲资产可删除。`, '删除资产', { type: 'warning' })
-  try { await command('delete', items.map((item) => item.id), {}); selected.value = []; ElMessage.success('资产已删除') }
+  try {
+    await command('delete', items.map((item) => item.id), {}, {
+      optimistic: true,
+      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '删除资产失败，已恢复原状态')
+    })
+    selected.value = []
+    ElMessage.success('资产已删除')
+  }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '删除资产失败') }
 }
 
@@ -1392,7 +1401,10 @@ const submitImport = async (): Promise<void> => {
         operations[id] = Object.fromEntries(Object.entries(item).filter(([field, value]) => field !== 'id' && value !== '' && value !== undefined && value !== null))
         operations[id].date = new Date().toISOString().slice(0, 10)
       })
-      await command('update-import', ids, { operations })
+      await command('update-import', ids, { operations }, {
+        optimistic: true,
+        onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '更新导入失败，已恢复原状态')
+      })
     } else {
       await Promise.all(validImportRows.value.map(async (item) => {
         const id = String(item.id || '').trim()
@@ -1411,7 +1423,10 @@ const submitImport = async (): Promise<void> => {
           location: item.location, date: item.receiveDate, note: item.note || ''
         }
       }))
-      await command('receive-import', ids, { operations })
+      await command('receive-import', ids, { operations }, {
+        optimistic: true,
+        onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '批量领用失败，已恢复原状态')
+      })
     }
     selected.value = []
     importOpen.value = false
@@ -1727,6 +1742,9 @@ const terminateReceipt = async (item: AssetRecord): Promise<void> => {
     await command(isHandover ? 'handover-cancel' : 'receipt-cancel', [item.id], {
       date: new Date().toISOString().slice(0, 10),
       operationId: item.operationId
+    }, {
+      optimistic: true,
+      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '终止失败，已恢复原状态')
     })
     ElMessage.success(isHandover ? '交接单已撤回' : '待签收单已终止')
   } catch (error) {

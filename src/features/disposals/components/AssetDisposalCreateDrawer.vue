@@ -21,7 +21,7 @@ const emit = defineEmits<{
 
 const disposalTypes = ['退租', '报废', '捐赠', '变卖', '其他']
 const { user } = usePortalSession()
-const { assets, load: loadAssets } = useAssets()
+const { assets, load: loadAssets, patchAssets } = useAssets()
 const { create } = useDisposals()
 const assetPickerOpen = ref(false)
 const submitting = ref(false)
@@ -150,17 +150,19 @@ const submitCreate = async (): Promise<void> => {
     return
   }
   submitting.value = true
+  let rollback = (): void => undefined
   try {
+    rollback = patchAssets([...selectedSubmissionAssetIds.value], { status: '处置中', legacyStatusDisplay: '处置中' })
     const created = await create({
       ...form,
       returnDate: form.disposalType === '退租' ? form.returnDate : '',
       assetIds: [...selectedSubmissionAssetIds.value]
     })
     opened.value = false
-    await loadAssets(true)
     emit('created', created)
     ElMessage.success('处置单已提交')
   } catch (error) {
+    rollback()
     ElMessage.error(error instanceof Error ? error.message : '处置单提交失败')
   } finally {
     submitting.value = false

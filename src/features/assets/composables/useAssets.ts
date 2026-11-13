@@ -93,6 +93,67 @@ let autoRefreshTimer: number | null = null
 let autoRefreshConsumers = 0
 let autoRefreshInFlight = false
 let autoRefreshListenersAttached = false
+let assetMutationUnsubscribe: (() => void) | null = null
+
+const ASSET_MUTATION_CHANNEL = 'asset-portal:asset-data'
+const assetMutationListeners = new Set<() => void>()
+let assetMutationChannel: BroadcastChannel | null = null
+let storageListenerAttached = false
+
+type BroadcastChannelConstructor = typeof BroadcastChannel
+
+const browserBroadcastChannel = (): BroadcastChannelConstructor | null => {
+  if (typeof window === 'undefined') return null
+  const ctor = (window as Window & { BroadcastChannel?: BroadcastChannelConstructor }).BroadcastChannel
+  return typeof ctor === 'function' ? ctor : null
+}
+
+const ensureAssetMutationChannel = (): BroadcastChannel | null => {
+  if (assetMutationChannel) return assetMutationChannel
+  const Channel = browserBroadcastChannel()
+  if (!Channel) return null
+  assetMutationChannel = new Channel(ASSET_MUTATION_CHANNEL)
+  assetMutationChannel.onmessage = (event: MessageEvent) => {
+    const payload = event.data as { type?: string } | null
+    if (payload?.type !== 'assets-changed') return
+    assetMutationListeners.forEach((listener) => listener())
+  }
+  return assetMutationChannel
+}
+
+const notifyAssetMutationListeners = (): void => {
+  assetMutationListeners.forEach((listener) => listener())
+}
+
+const handleAssetMutationStorage = (event: StorageEvent): void => {
+  if (event.key !== ASSET_MUTATION_CHANNEL || !event.newValue) return
+  notifyAssetMutationListeners()
+}
+
+const publishAssetMutation = (assetIds: string[]): void => {
+  try {
+    ensureAssetMutationChannel()?.postMessage({ type: 'assets-changed', assetIds, at: Date.now() })
+    if (typeof window !== 'undefined') window.localStorage.setItem(ASSET_MUTATION_CHANNEL, String(Date.now()))
+  } catch {
+    // Cross-tab refresh is best-effort; the local state is already updated.
+  }
+}
+
+const subscribeAssetMutation = (listener: () => void): (() => void) => {
+  assetMutationListeners.add(listener)
+  ensureAssetMutationChannel()
+  if (!storageListenerAttached && typeof window !== 'undefined') {
+    window.addEventListener('storage', handleAssetMutationStorage)
+    storageListenerAttached = true
+  }
+  return () => {
+    assetMutationListeners.delete(listener)
+    if (assetMutationListeners.size === 0 && storageListenerAttached && typeof window !== 'undefined') {
+      window.removeEventListener('storage', handleAssetMutationStorage)
+      storageListenerAttached = false
+    }
+  }
+}
 
 type AssetCommandOptions = {
   /** Update the visible asset immediately while the authoritative write settles. */
@@ -122,6 +183,10 @@ const endRequest = (): void => {
 }
 
 const loadAssets = async (force = false, silent = false): Promise<void> => {
+  // A catalog read that overlaps an optimistic command would paint the old
+  // status back over the row. The command response updates the affected rows;
+  // the next refresh can load the authoritative catalog once it settles.
+  if (pendingOptimisticCommands > 0 && state.assetsLoaded) return
   if (state.assetsLoaded && !force) return
   if (assetsPending && !force) return assetsPending
   const requestVersion = ++assetsRequestVersion
@@ -244,6 +309,23 @@ const replaceAssets = (items: AssetRecord[]): void => {
   state.assets = Array.from(byId.values())
 }
 
+/**
+ * Applies an immediate local patch for operations owned by another feature
+ * (for example asset disposal) and returns a rollback that restores the rows
+ * if the authoritative request fails.
+ */
+const patchAssets = (assetIds: string[], patch: Record<string, unknown>): (() => void) => {
+  const selected = new Set(assetIds)
+  const previous = state.assets.filter((item) => selected.has(item.id)).map((item) => ({ ...item }))
+  if (!previous.length) return () => undefined
+  assetsRequestVersion += 1
+  replaceAssets(previous.map((item) => ({ ...item, ...patch })))
+  return () => {
+    assetsRequestVersion += 1
+    replaceAssets(previous)
+  }
+}
+
 const reloadOperations = async (): Promise<void> => {
   const requestVersion = ++operationsRequestVersion
   try {
@@ -294,9 +376,13 @@ const copy = async (sourceAssetId: string, draft: AssetDraft): Promise<AssetReco
 const commandRequiresSignature = (action: AssetCommand, fields: Record<string, unknown>): boolean => {
   const key = action === 'receive'
     ? 'assetReceive'
-    : action === 'handover' && fields.handoverType !== '公共交接'
-      ? 'assetHandover'
-      : ''
+    : action === 'borrow'
+      ? 'assetBorrow'
+      : action === 'handover'
+        && fields.handoverType !== '公共交接'
+        && fields.receiverSubject !== 'asset:public-area'
+        ? 'assetHandover'
+        : ''
   if (!key) return false
   const settings = state.store.assetPortalSelfServiceSettingsV9
   if (!settings || typeof settings !== 'object') return false
@@ -306,81 +392,242 @@ const commandRequiresSignature = (action: AssetCommand, fields: Record<string, u
   return Boolean(policy && typeof policy === 'object' && (policy as Record<string, unknown>).employeeSign === true)
 }
 
+const editableAssetFields = new Set([
+  'company', 'companyUnionId', 'department', 'departmentUnionId', 'name', 'category', 'type',
+  'custodian', 'brand', 'model', 'ownerCompany', 'location', 'price', 'purchaseDate',
+  'purchaseMethod', 'orderNo', 'unit', 'rent', 'note'
+])
+
+const receiptSnapshotFields = [
+  'owner', 'ownerSubject', 'company', 'companyUnionId', 'department', 'departmentUnionId',
+  'location', 'status', 'receiveDate', 'borrowDate', 'expectedReturnDate'
+] as const
+
+const snapshotKey = (field: string): string => `handoverPrevious${field.charAt(0).toUpperCase()}${field.slice(1)}`
+
+const receiptSnapshotPatch = (item: AssetRecord): Record<string, unknown> => Object.fromEntries(
+  receiptSnapshotFields.map((field) => [snapshotKey(field), String(item[field] ?? '')])
+)
+
+const receiptRestorePatch = (item: AssetRecord): Record<string, unknown> => {
+  const patch = Object.fromEntries(
+    receiptSnapshotFields
+      .filter((field) => item[snapshotKey(field)] !== undefined)
+      .map((field) => [field, String(item[snapshotKey(field)] ?? '')])
+  )
+  if (patch.status !== undefined) patch.legacyStatusDisplay = patch.status
+  return patch
+}
+
+const fieldText = (fields: Record<string, unknown>, key: string, current: unknown): string =>
+  fields[key] === undefined || fields[key] === null ? String(current ?? '') : String(fields[key] ?? '')
+
+const perAssetField = (fields: Record<string, unknown>, key: string, assetId: string): unknown => {
+  const values = fields[key]
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return undefined
+  return (values as Record<string, unknown>)[assetId]
+}
+
+const optimisticReceiveItem = (item: AssetRecord, fields: Record<string, unknown>): AssetRecord => {
+  const publicReceive = fields.publicReceive === true
+    || fields.receiveType === '公共领用'
+    || fields.receiverSubject === 'asset:public-area'
+  const requiresSignature = commandRequiresSignature('receive', fields)
+  const status = requiresSignature ? '领用待签字' : '领用'
+  return {
+    ...item,
+    ...(requiresSignature ? receiptSnapshotPatch(item) : {}),
+    status,
+    legacyStatusDisplay: status,
+    owner: publicReceive ? '公共领用' : fieldText(fields, 'receiver', item.owner),
+    ownerSubject: publicReceive ? 'asset:public-area' : fieldText(fields, 'receiverSubject', item.ownerSubject),
+    company: fieldText(fields, 'company', item.company),
+    companyUnionId: fieldText(fields, 'companyUnionId', item.companyUnionId),
+    department: fieldText(fields, 'department', item.department),
+    departmentUnionId: fieldText(fields, 'departmentUnionId', item.departmentUnionId),
+    location: fieldText(fields, 'location', item.location).trim() || item.location,
+    receiveDate: String(fields.date ?? ''),
+    receiveType: publicReceive ? '公共领用' : '个人领用',
+    publicReceive,
+    legacyUseType: publicReceive ? 2 : 1,
+    email: publicReceive ? '' : fieldText(fields, 'email', fieldText(fields, 'receiverEmail', item.email)),
+    note: fieldText(fields, 'note', item.note)
+  }
+}
+
+const optimisticBorrowItem = (item: AssetRecord, fields: Record<string, unknown>): AssetRecord => {
+  const requiresSignature = commandRequiresSignature('borrow', fields)
+  const status = requiresSignature ? '借用待签字' : '借用'
+  const expectedReturnDate = String(perAssetField(fields, 'expectedReturnDates', item.id)
+    ?? fields.expectedReturnDate
+    ?? item.expectedReturnDate
+    ?? '')
+  return {
+    ...item,
+    ...(requiresSignature ? receiptSnapshotPatch(item) : {}),
+    status,
+    legacyStatusDisplay: status,
+    owner: fieldText(fields, 'borrower', item.owner),
+    ownerSubject: fieldText(fields, 'borrowerSubject', item.ownerSubject),
+    company: fieldText(fields, 'company', item.company),
+    companyUnionId: fieldText(fields, 'companyUnionId', item.companyUnionId),
+    department: fieldText(fields, 'department', item.department),
+    departmentUnionId: fieldText(fields, 'departmentUnionId', item.departmentUnionId),
+    location: fieldText(fields, 'location', item.location).trim() || item.location,
+    borrowDate: String(fields.date ?? ''),
+    expectedReturnDate,
+    email: fieldText(fields, 'email', fieldText(fields, 'borrowerEmail', item.email)),
+    note: fieldText(fields, 'note', item.note)
+  }
+}
+
+const optimisticHandoverItem = (item: AssetRecord, fields: Record<string, unknown>): AssetRecord => {
+  const publicHandover = fields.handoverType === '公共交接' || fields.receiverSubject === 'asset:public-area'
+  const requiresSignature = !publicHandover && commandRequiresSignature('handover', fields)
+  const status = requiresSignature ? '交接待签字' : '领用'
+  return {
+    ...item,
+    ...(requiresSignature ? receiptSnapshotPatch(item) : {}),
+    status,
+    legacyStatusDisplay: status,
+    owner: publicHandover ? '公共区域' : fieldText(fields, 'receiver', item.owner),
+    ownerSubject: publicHandover ? 'asset:public-area' : fieldText(fields, 'receiverSubject', item.ownerSubject),
+    company: fieldText(fields, 'company', item.company),
+    companyUnionId: fieldText(fields, 'companyUnionId', item.companyUnionId),
+    department: fieldText(fields, 'department', item.department),
+    departmentUnionId: fieldText(fields, 'departmentUnionId', item.departmentUnionId),
+    location: fieldText(fields, 'location', item.location).trim() || item.location,
+    handoverDate: String(fields.date ?? ''),
+    handoverType: String(fields.handoverType || '员工交接')
+  }
+}
+
+const optimisticEditPatch = (fields: Record<string, unknown>): Record<string, unknown> => {
+  const patch = Object.fromEntries(
+    Object.entries(fields).filter(([key, value]) => editableAssetFields.has(key) && value !== undefined)
+  )
+  if (Object.prototype.hasOwnProperty.call(patch, 'category')) patch.type = patch.category
+  return patch
+}
+
 const optimisticCommandItems = (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): AssetRecord[] => {
-  if (!['receive', 'return', 'borrow-return', 'handover'].includes(action)) return []
+  if (action === 'delete') return []
   const selected = new Set(assetIds)
+  const items = state.assets.filter((item) => selected.has(item.id))
   const location = String(fields.location || '').trim()
   const date = String(fields.date || '').trim()
-  if (action === 'receive') {
-    const publicReceive = fields.publicReceive === true
-    const status = commandRequiresSignature(action, fields) ? '领用待签字' : '领用'
-    return state.assets
-      .filter((item) => selected.has(item.id))
-      .map((item) => ({
+  switch (action) {
+    case 'receive':
+      return items.map((item) => optimisticReceiveItem(item, fields))
+    case 'borrow':
+      return items.map((item) => optimisticBorrowItem(item, fields))
+    case 'handover':
+      return items.map((item) => optimisticHandoverItem(item, fields))
+    case 'return':
+      return items.map((item) => ({
         ...item,
-        status,
-        legacyStatusDisplay: status,
-        owner: publicReceive ? '公共领用' : String(fields.receiver || item.owner || ''),
-        ownerSubject: publicReceive ? 'asset:public-area' : String(fields.receiverSubject || item.ownerSubject || ''),
-        company: String(fields.company || item.company || ''),
-        department: String(fields.department || item.department || ''),
+        status: '空闲',
+        legacyStatusDisplay: '空闲',
+        owner: '未分配',
+        ownerSubject: '',
+        department: '',
+        email: '',
         location: location || item.location,
-        receiveDate: date,
-        receiveType: publicReceive ? '公共领用' : '个人领用',
-        publicReceive,
-        legacyUseType: publicReceive ? 2 : 1,
-        email: String(fields.email || item.email || ''),
-        note: String(fields.note || item.note || '')
+        receiveDate: '',
+        returnDate: date || item.returnDate
       }))
-  }
-  if (action === 'handover') {
-    const publicHandover = fields.handoverType === '公共交接'
-    const status = publicHandover || !commandRequiresSignature(action, fields) ? '领用' : '交接待签字'
-    return state.assets
-      .filter((item) => selected.has(item.id))
-      .map((item) => ({
+    case 'borrow-return':
+      return items.map((item) => ({
         ...item,
-        status,
-        legacyStatusDisplay: status,
-        owner: publicHandover ? '公共区域' : String(fields.receiver || item.owner || ''),
-        ownerSubject: publicHandover ? 'asset:public-area' : String(fields.receiverSubject || item.ownerSubject || ''),
-        company: String(fields.company || item.company || ''),
-        department: String(fields.department || item.department || ''),
+        status: '空闲',
+        legacyStatusDisplay: '空闲',
+        owner: '未分配',
+        ownerSubject: '',
+        department: '',
+        email: '',
         location: location || item.location,
-        handoverDate: date,
-        handoverType: String(fields.handoverType || '员工交接')
+        borrowDate: '',
+        expectedReturnDate: '',
+        returnDate: date || item.returnDate
       }))
+    case 'handover-sign':
+      return items.map((item) => ({ ...item, status: '领用', legacyStatusDisplay: '领用' }))
+    case 'handover-cancel':
+    case 'handover-reject':
+    case 'receipt-reject':
+    case 'receipt-cancel':
+      return items.map((item) => ({ ...item, ...receiptRestorePatch(item) }))
+    case 'receipt-sign':
+      return items.map((item) => {
+        const status = item.status === '借用待签字' ? '借用' : '领用'
+        return { ...item, status, legacyStatusDisplay: status }
+      })
+    case 'borrow-delay':
+      return items.map((item) => ({
+        ...item,
+        expectedReturnDate: String(fields.expectedReturnDate || item.expectedReturnDate || '')
+      }))
+    case 'repair-start':
+      return items.map((item) => ({
+        ...item,
+        status: '维修中',
+        legacyStatusDisplay: '维修中',
+        repairPreviousStatus: item.status,
+        repairStartedAt: date
+      }))
+    case 'repair-complete':
+      return items.map((item) => ({
+        ...item,
+        status: String(fields.restoreStatus || item.repairPreviousStatus || '空闲'),
+        legacyStatusDisplay: String(fields.restoreStatus || item.repairPreviousStatus || '空闲'),
+        repairPreviousStatus: undefined,
+        repairStartedAt: undefined
+      }))
+    case 'cancel-inbound':
+      return items.map((item) => ({ ...item, inboundStatus: '已取消' }))
+    case 'edit':
+    case 'batch-edit': {
+      const patch = optimisticEditPatch(fields)
+      return items.map((item) => ({ ...item, ...patch }))
+    }
+    case 'update-import': {
+      const operations = fields.operations
+      if (!operations || typeof operations !== 'object' || Array.isArray(operations)) return []
+      return items.map((item) => {
+        const perAsset = (operations as Record<string, unknown>)[item.id]
+        const patch = perAsset && typeof perAsset === 'object' && !Array.isArray(perAsset)
+          ? optimisticEditPatch(perAsset as Record<string, unknown>)
+          : {}
+        return { ...item, ...patch }
+      })
+    }
+    case 'receive-import': {
+      const operations = fields.operations
+      if (!operations || typeof operations !== 'object' || Array.isArray(operations)) return []
+      return items.map((item) => {
+        const perAsset = (operations as Record<string, unknown>)[item.id]
+        return perAsset && typeof perAsset === 'object' && !Array.isArray(perAsset)
+          ? optimisticReceiveItem(item, perAsset as Record<string, unknown>)
+          : item
+      })
+    }
+    default:
+      return []
   }
-  return state.assets
-    .filter((item) => selected.has(item.id))
-    .map((item) => ({
-      ...item,
-      status: '空闲',
-      // AMS fields take precedence in the status/owner renderers. Clear them
-      // too so the optimistic state is visible in every portal surface.
-      legacyStatusDisplay: '空闲',
-      owner: '未分配',
-      ownerSubject: '',
-      department: '',
-      location: location || item.location,
-      receiveDate: '',
-      borrowDate: '',
-      expectedReturnDate: '',
-      returnDate: date || item.returnDate
-    }))
 }
 
 const optimisticOperationType = (action: AssetCommand): AssetOperationRecord['type'] | null => {
   switch (action) {
     case 'receive': return 'RECEIVE'
     case 'return': return 'RETURN'
+    case 'borrow': return 'BORROW'
     case 'borrow-return': return 'BORROW_RETURN'
     case 'handover': return 'HANDOVER'
     default: return null
   }
 }
 
-const operationPrefix: Record<string, string> = { RECEIVE: 'LY', RETURN: 'TK', BORROW_RETURN: 'GH', HANDOVER: 'JJ' }
+const operationPrefix: Record<string, string> = { RECEIVE: 'LY', RETURN: 'TK', BORROW: 'JY', BORROW_RETURN: 'GH', HANDOVER: 'JJ' }
 
 /** Same shape as the server's 10-char operation suffix, kept only until the write settles. */
 const localOperationSuffix = (): string => {
@@ -390,55 +637,140 @@ const localOperationSuffix = (): string => {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase()
 }
 
-const optimisticOperationRecords = (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): AssetOperationRecord[] => {
+type OptimisticOperationMutation = {
+  added: AssetOperationRecord[]
+  updated: Array<{ id: string; previous: AssetOperationRecord; next: AssetOperationRecord }>
+}
+
+const optimisticOperationRecords = (action: AssetCommand, assetIds: string[], fields: Record<string, unknown>): OptimisticOperationMutation => {
   const type = optimisticOperationType(action)
-  if (!type) return []
-  const selected = new Set(assetIds)
-  const date = String(fields.date || new Date().toISOString().slice(0, 10))
-  const compactDate = date.replace(/\D/g, '').slice(0, 8)
-  const prefix = operationPrefix[type] || 'CZ'
+  if (type) {
+    const selected = new Set(assetIds)
+    const date = String(fields.date || new Date().toISOString().slice(0, 10))
+    const compactDate = date.replace(/\D/g, '').slice(0, 8)
+    const prefix = operationPrefix[type] || 'CZ'
+    const now = new Date().toISOString()
+    const publicReceive = action === 'receive' && (fields.publicReceive === true || fields.receiveType === '公共领用')
+    const publicHandover = action === 'handover' && (fields.handoverType === '公共交接' || fields.receiverSubject === 'asset:public-area')
+    const needsSignature = commandRequiresSignature(action, fields)
+    const keepsPreviousParty = action === 'return' || action === 'borrow-return'
+    const nextParty = publicReceive ? '公共领用'
+      : publicHandover ? '公共区域'
+        : action === 'borrow' ? String(fields.borrower || '') : String(fields.receiver || '')
+    const nextPartySubject = publicReceive || publicHandover ? 'asset:public-area'
+      : action === 'borrow' ? String(fields.borrowerSubject || '') : String(fields.receiverSubject || '')
+    const nextStatus = keepsPreviousParty ? '空闲'
+      : action === 'receive' ? (needsSignature ? '领用待签字' : '领用')
+        : action === 'borrow' ? (needsSignature ? '借用待签字' : '借用')
+          : needsSignature ? '交接待签字' : '领用'
+    const operationStatus = keepsPreviousParty ? '已完成'
+      : needsSignature ? '待签字'
+        : action === 'borrow' ? '待归还' : '已完成'
+    const added = state.assets
+      .filter((item) => selected.has(item.id))
+      .map((item) => ({
+        id: `${prefix}${compactDate}${localOperationSuffix()}`,
+        type,
+        assetId: item.id,
+        assetName: item.name,
+        assetCategory: item.category,
+        assetBrand: item.brand,
+        assetModel: item.model,
+        assetSn: item.sn,
+        assetPrice: item.price,
+        assetCode: item.assetCode || item.legacyAssetCode || '',
+        status: operationStatus,
+        initialStatus: operationStatus,
+        date,
+        createdAt: now,
+        operator: String(fields.operator || item.custodian || ''),
+        party: keepsPreviousParty ? String(item.owner || '') : nextParty || String(item.owner || ''),
+        partySubject: keepsPreviousParty ? String(item.ownerSubject || '') : nextPartySubject || String(item.ownerSubject || ''),
+        company: keepsPreviousParty ? String(item.company || '') : String(fields.company || item.company || ''),
+        department: keepsPreviousParty ? String(item.department || '') : String(fields.department || item.department || ''),
+        location: String(fields.location || item.location || ''),
+        note: String(fields.note || ''),
+        expectedReturnDate: action === 'borrow'
+          ? String(perAssetField(fields, 'expectedReturnDates', item.id) ?? item.expectedReturnDate ?? '')
+          : keepsPreviousParty ? '' : String(item.expectedReturnDate || ''),
+        assetStatusBefore: String(item.status || ''),
+        assetStatusAfter: nextStatus,
+        previousParty: String(item.owner || ''),
+        previousPartySubject: String(item.ownerSubject || ''),
+        previousCompany: String(item.company || ''),
+        previousDepartment: String(item.department || ''),
+        previousLocation: String(item.location || '')
+      })) as AssetOperationRecord[]
+    return { added, updated: [] }
+  }
+
+  const updated: OptimisticOperationMutation['updated'] = []
   const now = new Date().toISOString()
-  const publicReceive = action === 'receive' && fields.publicReceive === true
-  const publicHandover = action === 'handover' && fields.handoverType === '公共交接'
-  const needsSignature = commandRequiresSignature(action, fields)
-  const operationStatus = needsSignature ? '待签字' : '已完成'
-  const keepsPreviousParty = action === 'return' || action === 'borrow-return'
-  const nextParty = publicReceive ? '公共领用' : publicHandover ? '公共区域' : String(fields.receiver || '')
-  const nextPartySubject = publicReceive || publicHandover ? 'asset:public-area' : String(fields.receiverSubject || '')
-  const nextStatus = needsSignature ? (action === 'receive' ? '领用待签字' : '交接待签字') : '领用'
-  return state.assets
-    .filter((item) => selected.has(item.id))
-    .map((item) => ({
-      id: `${prefix}${compactDate}${localOperationSuffix()}`,
-      type,
-      assetId: item.id,
-      assetName: item.name,
-      assetCategory: item.category,
-      assetBrand: item.brand,
-      assetModel: item.model,
-      assetSn: item.sn,
-      assetPrice: item.price,
-      assetCode: item.assetCode || item.legacyAssetCode || '',
-      status: operationStatus,
-      initialStatus: operationStatus,
-      date,
-      createdAt: now,
-      operator: String(fields.operator || item.custodian || ''),
-      party: keepsPreviousParty ? String(item.owner || '') : nextParty || String(item.owner || ''),
-      partySubject: keepsPreviousParty ? String(item.ownerSubject || '') : nextPartySubject || String(item.ownerSubject || ''),
-      company: keepsPreviousParty ? String(item.company || '') : String(fields.company || item.company || ''),
-      department: keepsPreviousParty ? String(item.department || '') : String(fields.department || item.department || ''),
-      location: String(fields.location || item.location || ''),
-      note: String(fields.note || ''),
-      expectedReturnDate: keepsPreviousParty ? '' : String(item.expectedReturnDate || ''),
-      assetStatusBefore: String(item.status || ''),
-      assetStatusAfter: keepsPreviousParty ? '空闲' : nextStatus,
-      previousParty: String(item.owner || ''),
-      previousPartySubject: String(item.ownerSubject || ''),
-      previousCompany: String(item.company || ''),
-      previousDepartment: String(item.department || ''),
-      previousLocation: String(item.location || '')
-    })) as AssetOperationRecord[]
+  const operationId = String(fields.operationId || '')
+  const patchLatest = (match: (record: AssetOperationRecord) => boolean, patch: (record: AssetOperationRecord) => Record<string, unknown>): void => {
+    const record = state.operations.find(match)
+    if (!record) return
+    updated.push({ id: record.id, previous: { ...record }, next: { ...record, ...patch(record) } })
+  }
+  for (const assetId of assetIds) {
+    switch (action) {
+      case 'receipt-sign':
+        patchLatest((record) => record.assetId === assetId && record.status === '待签字' && record.type !== 'HANDOVER',
+          (record) => ({ status: record.type === 'BORROW' ? '待归还' : '已签字', signedAt: now }))
+        break
+      case 'receipt-reject':
+        patchLatest((record) => record.assetId === assetId && record.status === '待签字' && record.type !== 'HANDOVER',
+          () => ({ status: '已打回', rejectedAt: now, rejectionReason: String(fields.reason || '') }))
+        break
+      case 'receipt-cancel':
+        patchLatest((record) => record.assetId === assetId && record.status === '待签字' && record.type !== 'HANDOVER'
+          && (!operationId || record.id === operationId),
+        () => ({ status: '已终止', cancelledAt: now }))
+        break
+      case 'handover-sign':
+        patchLatest((record) => record.assetId === assetId && record.type === 'HANDOVER' && record.status === '待签字',
+          () => ({ status: '已完成', signedAt: now }))
+        break
+      case 'handover-cancel':
+        patchLatest((record) => record.assetId === assetId && record.type === 'HANDOVER' && record.status === '待签字'
+          && (!operationId || record.id === operationId),
+        () => ({ status: '已取消', cancelledAt: now }))
+        break
+      case 'handover-reject':
+        patchLatest((record) => record.assetId === assetId && record.type === 'HANDOVER' && record.status === '待签字'
+          && (!operationId || record.id === operationId),
+        () => ({ status: '已打回', rejectedAt: now, rejectionReason: String(fields.reason || '') }))
+        break
+      case 'borrow-delay':
+        patchLatest((record) => record.assetId === assetId && record.type === 'BORROW' && record.status === '待归还',
+          () => ({ expectedReturnDate: String(fields.expectedReturnDate || '') }))
+        break
+      case 'cancel-inbound':
+        patchLatest((record) => record.assetId === assetId && record.type === 'INBOUND' && record.status === '已完成',
+          () => ({ status: '已取消', cancelledAt: now }))
+        break
+      default:
+        break
+    }
+  }
+  return { added: [], updated }
+}
+
+const applyOptimisticOperationMutation = (mutation: OptimisticOperationMutation): void => {
+  if (mutation.added.length) state.operations = [...mutation.added, ...state.operations]
+  if (!mutation.updated.length) return
+  const nextById = new Map(mutation.updated.map((entry) => [entry.id, entry.next]))
+  state.operations = state.operations.map((record) => nextById.get(record.id) || record)
+}
+
+const rollbackOptimisticOperationMutation = (mutation: OptimisticOperationMutation): void => {
+  if (mutation.added.length) {
+    const ids = new Set(mutation.added.map((record) => record.id))
+    state.operations = state.operations.filter((record) => !ids.has(record.id))
+  }
+  if (!mutation.updated.length) return
+  const previousById = new Map(mutation.updated.map((entry) => [entry.id, entry.previous]))
+  state.operations = state.operations.map((record) => previousById.get(record.id) || record)
 }
 
 const removeOperations = (records: AssetOperationRecord[]): void => {
@@ -454,14 +786,24 @@ const command = async (
   options: AssetCommandOptions = {}
 ): Promise<void> => {
   const commandVersion = ++nextCommandVersion
+  // Discard catalog reads that started before this write; the optimistic row
+  // below is newer than any response those requests can still deliver.
+  assetsRequestVersion += 1
   assetIds.forEach((id) => commandVersions.set(id, commandVersion))
   const previous = options.optimistic
     ? state.assets.filter((item) => assetIds.includes(item.id)).map((item) => ({ ...item }))
     : []
-  const optimisticOperations = options.optimistic ? optimisticOperationRecords(action, assetIds, fields) : []
+  const optimisticOperations = options.optimistic
+    ? optimisticOperationRecords(action, assetIds, fields)
+    : { added: [], updated: [] }
   const optimistic = options.optimistic ? optimisticCommandItems(action, assetIds, fields) : []
-  if (optimisticOperations.length) state.operations = [...optimisticOperations, ...state.operations]
-  if (optimistic.length) replaceAssets(optimistic)
+  if (options.optimistic) applyOptimisticOperationMutation(optimisticOperations)
+  if (action === 'delete' && options.optimistic) {
+    const removed = new Set(assetIds)
+    state.assets = state.assets.filter((item) => !removed.has(item.id))
+  } else if (optimistic.length) {
+    replaceAssets(optimistic)
+  }
   if (options.optimistic) pendingOptimisticCommands += 1
 
   const request = (async (): Promise<void> => {
@@ -471,15 +813,17 @@ const command = async (
       // slow AMS response from reverting a later user action.
       const current = assetIds.every((id) => commandVersions.get(id) === commandVersion)
       if (!current) {
-        removeOperations(optimisticOperations)
+        removeOperations(optimisticOperations.added)
         return
       }
-      if (action === 'delete' || action === 'cancel-inbound') {
+      assetsRequestVersion += 1
+      if (action === 'delete') {
         const removed = new Set(assetIds)
         state.assets = state.assets.filter((item) => !removed.has(item.id))
       } else {
         replaceAssets(items)
       }
+      publishAssetMutation(assetIds)
 
       // The command response contains every affected asset. Do not block the
       // operation completion on reloading the full catalog; that request also
@@ -498,8 +842,11 @@ const command = async (
   // response when it completes.
   void request.catch((error: unknown) => {
     const current = assetIds.every((id) => commandVersions.get(id) === commandVersion)
-    if (current && previous.length) replaceAssets(previous)
-    removeOperations(optimisticOperations)
+    if (current && previous.length) {
+      assetsRequestVersion += 1
+      replaceAssets(previous)
+    }
+    rollbackOptimisticOperationMutation(optimisticOperations)
     options.onError?.(error)
   })
 }
@@ -581,6 +928,17 @@ const refreshAssetData = async (): Promise<void> => {
   }
 }
 
+/** Lightweight refresh used when another tab reports an asset mutation. */
+const refreshAssetSnapshot = async (): Promise<void> => {
+  if (autoRefreshInFlight || pendingOptimisticCommands > 0 || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+  autoRefreshInFlight = true
+  try {
+    await loadAssets(true, true)
+  } finally {
+    autoRefreshInFlight = false
+  }
+}
+
 const stopAutoRefresh = (): void => {
   if (autoRefreshTimer !== null) {
     clearInterval(autoRefreshTimer)
@@ -591,10 +949,15 @@ const stopAutoRefresh = (): void => {
     window.removeEventListener('focus', handleWindowFocus)
     autoRefreshListenersAttached = false
   }
+  assetMutationUnsubscribe?.()
+  assetMutationUnsubscribe = null
+  assetMutationChannel?.close()
+  assetMutationChannel = null
 }
 
 const startAutoRefresh = (): void => {
   if (autoRefreshTimer !== null || typeof window === 'undefined') return
+  assetMutationUnsubscribe = subscribeAssetMutation(() => { void refreshAssetSnapshot() })
   autoRefreshTimer = window.setInterval(() => { void refreshAssetData() }, AUTO_REFRESH_INTERVAL_MS)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   window.addEventListener('focus', handleWindowFocus)
@@ -658,6 +1021,7 @@ export const useAssets = (options: { autoRefresh?: boolean } = {}) => {
     importMany,
     replaceAll,
     command,
+    patchAssets,
     saveCatalogValue,
     saveCodeRules,
     saveLabels,

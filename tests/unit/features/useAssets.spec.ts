@@ -100,6 +100,132 @@ describe('useAssets', () => {
     expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-2', 'OP-1'])
   })
 
+  it('shows a borrow immediately and tracks the borrow operation', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('borrow', ['AST-1'], {
+      borrower: '李四', borrowerSubject: 'user:lisi', location: '杭州公司 / 五楼',
+      date: '2026-11-13', expectedReturnDate: '2026-12-01', operator: '管理员'
+    }, { optimistic: true })
+
+    expect(assets.assets.value[0]).toMatchObject({
+      status: '借用', owner: '李四', ownerSubject: 'user:lisi', expectedReturnDate: '2026-12-01'
+    })
+    expect(assets.operations.value[0]).toMatchObject({ type: 'BORROW', status: '待归还', party: '李四' })
+
+    request.resolve([{ ...asset('AST-1', '笔记本', '借用'), owner: '李四', ownerSubject: 'user:lisi' }])
+    await flushPromises()
+  })
+
+  it('extends a borrow immediately in both the asset and the operation history', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [{ ...asset('AST-1', '笔记本', '借用'), owner: '李四', expectedReturnDate: '2026-12-01' }], disposedCount: 0 })
+    api.fetchAssetOperations.mockResolvedValueOnce([{ id: 'JY202611130000000001', type: 'BORROW', assetId: 'AST-1', status: '待归还', expectedReturnDate: '2026-12-01' }])
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('borrow-delay', ['AST-1'], { expectedReturnDate: '2026-12-31' }, { optimistic: true })
+
+    expect(assets.assets.value[0].expectedReturnDate).toBe('2026-12-31')
+    expect(assets.operations.value[0].expectedReturnDate).toBe('2026-12-31')
+    request.resolve([])
+    await flushPromises()
+  })
+
+  it('completes a signature immediately and moves the pending operation forward', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [{ ...asset('AST-1', '笔记本', '领用待签字'), owner: '王五' }], disposedCount: 0 })
+    api.fetchAssetOperations.mockResolvedValueOnce([{ id: 'LY202611130000000001', type: 'RECEIVE', assetId: 'AST-1', status: '待签字' }])
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('receipt-sign', ['AST-1'], { signatureImage: 'data:image/png;base64,AA==' }, { optimistic: true })
+
+    expect(assets.assets.value[0].status).toBe('领用')
+    expect(assets.operations.value[0]).toMatchObject({ type: 'RECEIVE', status: '已签字' })
+    request.resolve([{ ...asset('AST-1', '笔记本', '领用'), owner: '王五' }])
+    await flushPromises()
+  })
+
+  it('restores the pre-receipt asset and operation when a signature is rejected', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [{
+      ...asset('AST-1', '笔记本', '领用待签字'),
+      owner: '王五', ownerSubject: 'user:wangwu', location: '杭州公司 / 五楼',
+      handoverPreviousStatus: '空闲', handoverPreviousOwner: '未分配', handoverPreviousOwnerSubject: '',
+      handoverPreviousLocation: '仓库'
+    }], disposedCount: 0 })
+    api.fetchAssetOperations.mockResolvedValueOnce([{ id: 'LY202611130000000001', type: 'RECEIVE', assetId: 'AST-1', status: '待签字' }])
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('receipt-reject', ['AST-1'], { reason: '信息有误', operationId: 'LY202611130000000001' }, { optimistic: true })
+
+    expect(assets.assets.value[0]).toMatchObject({ status: '空闲', owner: '未分配', location: '仓库' })
+    expect(assets.operations.value[0]).toMatchObject({ status: '已打回', rejectionReason: '信息有误' })
+    request.resolve([])
+    await flushPromises()
+  })
+
+  it('applies edits and removes a deleted row immediately', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
+    const assets = useAssets()
+    await assets.load(true)
+    api.runAssetCommand.mockResolvedValueOnce([{ ...asset('AST-1', '新名称', '空闲'), category: '办公设备', location: '五楼' }])
+
+    await assets.command('edit', ['AST-1'], { name: '新名称', category: '办公设备', type: '办公设备', location: '五楼' }, { optimistic: true })
+    expect(assets.assets.value[0]).toMatchObject({ name: '新名称', category: '办公设备', location: '五楼' })
+
+    api.runAssetCommand.mockResolvedValueOnce([])
+    await assets.command('delete', ['AST-1'], {}, { optimistic: true })
+    expect(assets.assets.value).toHaveLength(0)
+    await flushPromises()
+  })
+
+  it('keeps a cancelled inbound asset in the catalog and updates its inbound order', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
+    api.fetchAssetOperations.mockResolvedValueOnce([{ id: 'ZCRK202611130000000001', type: 'INBOUND', assetId: 'AST-1', status: '已完成' }])
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('cancel-inbound', ['AST-1'], { operator: '管理员' }, { optimistic: true })
+
+    expect(assets.assets.value).toHaveLength(1)
+    expect(assets.assets.value[0].inboundStatus).toBe('已取消')
+    expect(assets.operations.value[0].status).toBe('已取消')
+    request.resolve([{ ...asset('AST-1', '笔记本', '空闲'), inboundStatus: '已取消' }])
+    await flushPromises()
+  })
+
+  it('rolls back an optimistic edit when the authoritative write fails', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+    const errors: unknown[] = []
+
+    await assets.command('edit', ['AST-1'], { name: '临时名称', location: '五楼' }, {
+      optimistic: true,
+      onError: (error) => errors.push(error)
+    })
+    expect(assets.assets.value[0]).toMatchObject({ name: '临时名称', location: '五楼' })
+
+    request.reject(new Error('保存失败'))
+    await flushPromises()
+    expect(assets.assets.value[0]).toMatchObject({ name: '笔记本', location: '仓库' })
+    expect(errors).toHaveLength(1)
+  })
+
   it('shows a return immediately and rolls it back when the authoritative write fails', async () => {
     api.fetchAssetCatalog.mockResolvedValueOnce({ items: [{ ...asset('AST-1', '笔记本', '领用'), legacyStatusDisplay: '领用中', owner: '张三' }], disposedCount: 0 })
     const assets = useAssets()
@@ -118,6 +244,29 @@ describe('useAssets', () => {
     await flushPromises()
     expect(assets.assets.value[0]).toMatchObject({ status: '领用', legacyStatusDisplay: '领用中', owner: '张三' })
     expect(errors).toHaveLength(1)
+  })
+
+  it('does not let a catalog read during an optimistic return overwrite the visible row', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [{ ...asset('AST-1', '笔记本', '领用'), legacyStatusDisplay: '领用中', owner: '张三' }],
+      disposedCount: 0
+    })
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('return', ['AST-1'], { location: '杭州公司', date: '2026-11-13' }, { optimistic: true })
+    expect(assets.assets.value[0].status).toBe('空闲')
+
+    const readsBefore = api.fetchAssetCatalog.mock.calls.length
+    await assets.loadAssets(true)
+    expect(api.fetchAssetCatalog.mock.calls.length).toBe(readsBefore)
+    expect(assets.assets.value[0].status).toBe('空闲')
+
+    request.resolve([{ ...asset('AST-1', '笔记本', '空闲'), owner: '未分配' }])
+    await flushPromises()
+    expect(assets.assets.value[0].status).toBe('空闲')
   })
 
   it('shows a receive and its ledger row immediately while the write is pending', async () => {
