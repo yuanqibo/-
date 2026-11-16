@@ -89,11 +89,19 @@ let storePending: Promise<void> | null = null
 // The asset list is edited by explicit commands and refreshed after every
 // write, so the background poll only needs to pick up changes made elsewhere.
 const AUTO_REFRESH_INTERVAL_MS = 30_000
+// A catalog read can return a snapshot created before a completed command.
+// Keep the local row authoritative for a short window so that a refresh
+// cannot paint the old status back over it.
+const LOCAL_MUTATION_GRACE_MS = 15_000
 let autoRefreshTimer: number | null = null
 let autoRefreshConsumers = 0
 let autoRefreshInFlight = false
 let autoRefreshListenersAttached = false
 let assetMutationUnsubscribe: (() => void) | null = null
+let lastCatalogLoadedAt = 0
+let lastLocalMutationAt = 0
+const localMutationUntil = new Map<string, number>()
+const localDeletionUntil = new Map<string, number>()
 
 const ASSET_MUTATION_CHANNEL = 'asset-portal:asset-data'
 const assetMutationListeners = new Set<() => void>()
@@ -137,6 +145,45 @@ const publishAssetMutation = (assetIds: string[]): void => {
   } catch {
     // Cross-tab refresh is best-effort; the local state is already updated.
   }
+}
+
+const markLocalMutation = (assetIds: string[]): void => {
+  const until = Date.now() + LOCAL_MUTATION_GRACE_MS
+  lastLocalMutationAt = Date.now()
+  assetIds.forEach((id) => localMutationUntil.set(id, until))
+}
+
+const markLocalDeletion = (assetIds: string[]): void => {
+  const until = Date.now() + LOCAL_MUTATION_GRACE_MS
+  assetIds.forEach((id) => localDeletionUntil.set(id, until))
+}
+
+const clearLocalDeletion = (assetIds: string[]): void => {
+  assetIds.forEach((id) => localDeletionUntil.delete(id))
+}
+
+const isLocallyMutated = (assetId: string): boolean => {
+  const until = localMutationUntil.get(assetId)
+  if (!until) return false
+  if (until > Date.now()) return true
+  localMutationUntil.delete(assetId)
+  return false
+}
+
+const isLocallyDeleted = (assetId: string): boolean => {
+  const until = localDeletionUntil.get(assetId)
+  if (!until) return false
+  if (until > Date.now()) return true
+  localDeletionUntil.delete(assetId)
+  return false
+}
+
+/** Clears process-local overrides; useful for isolated tests. */
+export const resetAssetLocalOverrides = (): void => {
+  localMutationUntil.clear()
+  localDeletionUntil.clear()
+  lastLocalMutationAt = 0
+  lastCatalogLoadedAt = 0
 }
 
 const subscribeAssetMutation = (listener: () => void): (() => void) => {
@@ -199,9 +246,10 @@ const loadAssets = async (force = false, silent = false): Promise<void> => {
     try {
       const catalog = await fetchAssetCatalog(force)
       if (requestVersion === assetsRequestVersion) {
-        updateAssetState(asAssetRecords(catalog.items))
+        updateAssetState(asAssetRecords(catalog.items).filter((item) => !isLocallyDeleted(item.id)))
         state.disposedCount = Math.max(0, Number(catalog.disposedCount || 0))
         state.assetsLoaded = true
+        lastCatalogLoadedAt = Date.now()
         syncInitialized()
       }
     } catch (error) {
@@ -294,6 +342,9 @@ const updateAssetState = (items: AssetRecord[]): void => {
   state.assets = items.map((item) => {
     const current = currentById.get(item.id)
     if (!current) return item
+    // A local command (including its optimistic rollback) is newer than a
+    // catalog read that raced with it. Do not let the old snapshot win.
+    if (isLocallyMutated(item.id)) return current
     Object.assign(current, item)
     return current
   })
@@ -319,6 +370,7 @@ const patchAssets = (assetIds: string[], patch: Record<string, unknown>): (() =>
   const previous = state.assets.filter((item) => selected.has(item.id)).map((item) => ({ ...item }))
   if (!previous.length) return () => undefined
   assetsRequestVersion += 1
+  markLocalMutation(assetIds)
   replaceAssets(previous.map((item) => ({ ...item, ...patch })))
   return () => {
     assetsRequestVersion += 1
@@ -798,7 +850,9 @@ const command = async (
     : { added: [], updated: [] }
   const optimistic = options.optimistic ? optimisticCommandItems(action, assetIds, fields) : []
   if (options.optimistic) applyOptimisticOperationMutation(optimisticOperations)
+  if (options.optimistic) markLocalMutation(assetIds)
   if (action === 'delete' && options.optimistic) {
+    markLocalDeletion(assetIds)
     const removed = new Set(assetIds)
     state.assets = state.assets.filter((item) => !removed.has(item.id))
   } else if (optimistic.length) {
@@ -814,6 +868,7 @@ const command = async (
       const current = assetIds.every((id) => commandVersions.get(id) === commandVersion)
       if (!current) {
         removeOperations(optimisticOperations.added)
+        clearLocalDeletion(assetIds)
         return
       }
       assetsRequestVersion += 1
@@ -846,6 +901,7 @@ const command = async (
       assetsRequestVersion += 1
       replaceAssets(previous)
     }
+    clearLocalDeletion(assetIds)
     rollbackOptimisticOperationMutation(optimisticOperations)
     options.onError?.(error)
   })
@@ -916,13 +972,23 @@ const settleStocktake = async (stocktakeId: string): Promise<void> => {
   await loadAssets(true)
 }
 
-const refreshAssetData = async (): Promise<void> => {
+const refreshAssetData = async (force = true): Promise<void> => {
   if (autoRefreshInFlight || pendingOptimisticCommands > 0 || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+  // Activation and focus happen frequently while an operator is working. Do
+  // not start a full catalog read when the local snapshot is already recent,
+  // or immediately after a local command; the 30s interval still reconciles
+  // external changes.
+  if (!force && (Date.now() - lastLocalMutationAt < LOCAL_MUTATION_GRACE_MS
+    || Date.now() - lastCatalogLoadedAt < AUTO_REFRESH_INTERVAL_MS)) return
   autoRefreshInFlight = true
   try {
     // A background refresh must always bypass the short read cache. This is
     // what lets a web tab see changes submitted from Feishu, and vice versa.
-    await Promise.all([loadAssets(true, true), loadOperations(true, true), loadBusiness(true, true)])
+    await Promise.all([
+      loadAssets(true, true),
+      loadOperations(true, true),
+      loadBusiness(true, true)
+    ])
   } finally {
     autoRefreshInFlight = false
   }
@@ -965,11 +1031,11 @@ const startAutoRefresh = (): void => {
 }
 
 function handleVisibilityChange(): void {
-  if (document.visibilityState === 'visible') void refreshAssetData()
+  if (document.visibilityState === 'visible') void refreshAssetData(false)
 }
 
 function handleWindowFocus(): void {
-  void refreshAssetData()
+  void refreshAssetData(false)
 }
 
 const registerAutoRefresh = (): void => {
@@ -991,7 +1057,7 @@ export const useAssets = (options: { autoRefresh?: boolean } = {}) => {
       if (registered) return
       registered = true
       registerAutoRefresh()
-      if (state.assetsLoaded || state.operationsLoaded || state.businessLoaded) void refreshAssetData()
+      if (state.assetsLoaded || state.operationsLoaded || state.businessLoaded) void refreshAssetData(false)
     }
     const deactivate = (): void => {
       if (!registered) return

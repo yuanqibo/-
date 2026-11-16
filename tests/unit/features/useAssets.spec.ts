@@ -20,10 +20,11 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../../../src/features/assets/api/assets.api', () => api)
 
-import { useAssets } from '../../../src/features/assets/composables/useAssets'
+import { resetAssetLocalOverrides, useAssets } from '../../../src/features/assets/composables/useAssets'
 
 describe('useAssets', () => {
   beforeEach(() => {
+    resetAssetLocalOverrides()
     Object.values(api).forEach((mock) => mock.mockReset())
     api.fetchAssetCatalog.mockResolvedValue({ items: [asset('AST-1', '笔记本')], disposedCount: 0 })
     api.fetchAssetOperations.mockResolvedValue([])
@@ -351,5 +352,39 @@ describe('useAssets', () => {
 
     expect(assets.assets.value[0].status).toBe('领用')
     expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-1'])
+  })
+
+  it('does not let a stale catalog refresh overwrite a just-committed command', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
+    const assets = useAssets()
+    await assets.load(true)
+    api.runAssetCommand.mockResolvedValueOnce([{ ...asset('AST-1', '笔记本', '领用'), owner: '张三', location: '五楼' }])
+
+    await assets.command('receive', ['AST-1'], { receiver: '张三', location: '五楼' }, { optimistic: true })
+    await flushPromises()
+    expect(assets.assets.value[0]).toMatchObject({ status: '领用', owner: '张三' })
+
+    // Simulate the full catalog read that used to arrive a few seconds later
+    // from the page activation/focus refresh.
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
+    await assets.loadAssets(true)
+
+    expect(assets.assets.value[0]).toMatchObject({ status: '领用', owner: '张三', location: '五楼' })
+  })
+
+  it('does not re-add a just-deleted asset from a stale catalog refresh', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
+    const assets = useAssets()
+    await assets.load(true)
+    api.runAssetCommand.mockResolvedValueOnce([])
+
+    await assets.command('delete', ['AST-1'], {}, { optimistic: true })
+    await flushPromises()
+    expect(assets.assets.value).toHaveLength(0)
+
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
+    await assets.loadAssets(true)
+
+    expect(assets.assets.value).toHaveLength(0)
   })
 })
