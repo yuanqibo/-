@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { PictureFilled } from '@element-plus/icons-vue'
 import { displayAssetCode, type AssetRecord } from '../../assets/types/assets'
+import { useHistoryOverlay } from '../../../shared/useHistoryOverlay'
 
-defineProps<{
+const props = defineProps<{
   asset: AssetRecord | null
   assignmentDate: string
   assignmentDateLabel: string
@@ -14,6 +15,12 @@ const emit = defineEmits<{
   close: []
   request: [action: 'return' | 'handover', asset: AssetRecord]
 }>()
+
+useHistoryOverlay({
+  key: 'employee-asset-detail',
+  isOpen: () => Boolean(props.asset),
+  close: () => emit('close')
+})
 
 const text = (value: unknown): string => String(value ?? '').trim() || '-'
 const modelLabel = (asset: AssetRecord): string => [asset.brand, asset.model].filter(Boolean).join(' ') || '-'

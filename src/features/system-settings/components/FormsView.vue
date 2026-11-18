@@ -4,11 +4,13 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useSystemSettings } from '../composables/useSystemSettings'
 import type { SystemFormDefinition } from '../types/system-settings'
 import { usePortalSession } from '../../../core/auth/portal-session'
+import { useHistoryOverlay } from '../../../shared/useHistoryOverlay'
 
 const { state, forms, loadForms, saveForm, removeForm } = useSystemSettings()
 const { user } = usePortalSession()
 const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const dialogOpen = ref(false); const submitting = ref(false)
+useHistoryOverlay({ key: 'system-form-dialog', isOpen: () => dialogOpen.value, close: () => { dialogOpen.value = false } })
 const form = reactive({ id: '', code: '', name: '', description: '', enabled: true, schemaText: '{\n  "type": "object",\n  "properties": {}\n}', version: 0 })
 const open = (item?: SystemFormDefinition): void => { Object.assign(form, item ? { ...item, schemaText: JSON.stringify(item.schema || {}, null, 2) } : { id: '', code: '', name: '', description: '', enabled: true, schemaText: '{\n  "type": "object",\n  "properties": {}\n}', version: 0 }); dialogOpen.value = true }
 const submit = async (): Promise<void> => { let schema: Record<string, unknown>; try { schema = JSON.parse(form.schemaText) } catch { ElMessage.warning('JSON Schema 格式错误'); return } submitting.value = true; try { await saveForm({ id: form.id || undefined, code: form.code, name: form.name, description: form.description, enabled: form.enabled, schema, version: form.version }); dialogOpen.value = false; ElMessage.success('表单已保存') } catch (error) { ElMessage.error(error instanceof Error ? error.message : '保存失败') } finally { submitting.value = false } }

@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import manualMarkdown from '../../../docs/系统操作手册_审阅稿.md?raw'
+import { useHistoryOverlay } from '../../shared/useHistoryOverlay'
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
+useHistoryOverlay({
+  key: 'system-manual',
+  isOpen: () => props.modelValue,
+  close: () => emit('update:modelValue', false)
+})
 const manualBody = ref<HTMLElement>()
 
 const slug = (value: string): string => value

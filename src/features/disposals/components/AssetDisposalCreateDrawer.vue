@@ -8,6 +8,7 @@ import { displayAssetCode, type AssetRecord } from '../../assets/types/assets'
 import { useDisposals } from '../composables/useDisposals'
 import type { DisposalDraft, DisposalRecord } from '../types/disposal'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
+import { useHistoryOverlay } from '../../../shared/useHistoryOverlay'
 
 const props = withDefaults(defineProps<{
   modelValue: boolean
@@ -24,6 +25,11 @@ const { user } = usePortalSession()
 const { assets, load: loadAssets, patchAssets } = useAssets()
 const { create } = useDisposals()
 const assetPickerOpen = ref(false)
+useHistoryOverlay({
+  key: 'disposal-asset-picker',
+  isOpen: () => assetPickerOpen.value,
+  close: () => { assetPickerOpen.value = false }
+})
 const submitting = ref(false)
 const selectedAssetIds = ref<string[]>([])
 const selectedAssetRowIds = ref<string[]>([])

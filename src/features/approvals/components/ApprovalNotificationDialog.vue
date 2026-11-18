@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { Close } from '@element-plus/icons-vue'
 import type { ApprovalRecord } from '../types/approval'
+import { useHistoryOverlay } from '../../../shared/useHistoryOverlay'
 
 const props = defineProps<{
   modelValue: boolean
@@ -12,6 +13,12 @@ const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   select: [item: ApprovalRecord]
 }>()
+
+useHistoryOverlay({
+  key: 'approval-notification',
+  isOpen: () => props.modelValue,
+  close: () => emit('update:modelValue', false)
+})
 
 const activeTab = ref<'approval' | 'todo'>('approval')
 const open = computed({

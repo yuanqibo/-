@@ -13,6 +13,7 @@ import { fetchRequestOperators, type RequestOperator } from '../api/approvals.ap
 import { useApprovals } from '../composables/useApprovals'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../../assets/composables/feishuScan'
+import { useHistoryOverlay } from '../../../shared/useHistoryOverlay'
 
 type ReceiverSuggestion = DirectoryPerson & { value: string }
 type DeviceRequestItem = { name: string; specification: string; quantity: number }
@@ -59,6 +60,12 @@ const mobileReceiverLoading = ref(false)
 const mobileReceiverError = ref(false)
 let mobileReceiverSearchVersion = 0
 const requestSignatureOpen = ref(false)
+useHistoryOverlay({
+  key: 'asset-request-signature',
+  enabled: () => !props.mobile,
+  isOpen: () => requestSignatureOpen.value,
+  close: () => { requestSignatureOpen.value = false }
+})
 const mobileScanBusy = ref(false)
 const requestSignatureImage = ref('')
 const requestOperators = ref<RequestOperator[]>([])

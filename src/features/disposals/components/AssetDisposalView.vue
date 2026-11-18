@@ -10,6 +10,7 @@ import { useDisposals } from '../composables/useDisposals'
 import type { DisposalRecord } from '../types/disposal'
 import AssetDisposalCreateDrawer from './AssetDisposalCreateDrawer.vue'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
+import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 
 const route = useRoute()
 const router = useRouter()
@@ -84,6 +85,10 @@ const filteredRows = computed(() => {
     [item.id, item.status, item.disposalType, item.company, item.operator, item.description], query.value))
 })
 const detailCurrent = computed(() => items.value.find((item) => item.id === detailId.value) || null)
+useHistoryOverlays([
+  { key: 'disposal-create', isOpen: () => createOpen.value, close: () => { createOpen.value = false } },
+  { key: 'disposal-detail', isOpen: () => Boolean(detailCurrent.value), close: () => { detailId.value = '' } }
+])
 const cancellableLines = computed(() => detailCurrent.value?.assets.filter((line) => line.status !== '已取消') || [])
 
 const statusClass = (status: string): string => ({

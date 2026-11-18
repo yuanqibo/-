@@ -7,6 +7,7 @@ import AssetQrGraphic from './AssetQrGraphic.vue'
 import { buildCatalogWorkbook, mergeCatalogRows, parseCatalogWorkbook } from '../composables/catalogWorkbook'
 import { useAssets } from '../composables/useAssets'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
+import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 import type { CatalogNode } from '../types/assets'
 
 const route = useRoute()
@@ -24,6 +25,10 @@ const editNodeId = ref('')
 const catalogForm = reactive({ name: '', code: '', unit: '', usefulLife: '', enabled: true })
 const templateDialog = ref(false)
 const templateForm = reactive({ key: '', name: '' })
+useHistoryOverlays([
+  { key: 'asset-settings-catalog', isOpen: () => catalogDialog.value, close: () => { catalogDialog.value = false } },
+  { key: 'asset-settings-template', isOpen: () => templateDialog.value, close: () => { templateDialog.value = false } }
+])
 const catalogQuery = ref('')
 const labelLogoInput = ref<HTMLInputElement>()
 const togglingNodeIds = ref<Set<string>>(new Set())

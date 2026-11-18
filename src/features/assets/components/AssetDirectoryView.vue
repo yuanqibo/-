@@ -12,6 +12,7 @@ import { ASSET_PURCHASE_METHOD_OPTIONS, displayAssetCode, displayAssetOwner, dis
 import { legacyLifecycleActor, operationEventActor, operationEventTime, parseLifecycleEvent, type AssetLifecycleEvent } from '../utils/assetLifecycle'
 import { hasPortalPermission } from '../../../authz/permission-aliases'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
+import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 import type { AssetOrderPrintKind } from './AssetOrderPrintPreview.vue'
 import type { RequestOperator } from '../../approvals/api/approvals.api'
 
@@ -141,6 +142,21 @@ const pickerSelection = ref<AssetRecord[]>([])
 const exportLink = ref<HTMLAnchorElement>()
 const exportUrl = ref('')
 const actionSelectedIds = ref<string[]>([])
+
+useHistoryOverlays([
+  { key: 'asset-detail', isOpen: () => Boolean(detail.value), close: () => { detail.value = null } },
+  { key: 'asset-advanced', isOpen: () => advancedOpen.value, close: () => { advancedOpen.value = false } },
+  { key: 'asset-picker', isOpen: () => pickerOpen.value, close: () => { pickerOpen.value = false } },
+  { key: 'asset-create', isOpen: () => createOpen.value, close: () => { createOpen.value = false } },
+  { key: 'asset-template', isOpen: () => templateOpen.value, close: () => { templateOpen.value = false } },
+  { key: 'asset-edit', isOpen: () => editOpen.value, close: () => { editOpen.value = false } },
+  { key: 'asset-admin-status', isOpen: () => adminStatusOpen.value, close: () => { adminStatusOpen.value = false } },
+  { key: 'asset-action', isOpen: () => actionOpen.value, close: () => { actionOpen.value = false } },
+  { key: 'asset-import', isOpen: () => importOpen.value, close: () => { importOpen.value = false } },
+  { key: 'asset-print', isOpen: () => printOpen.value, close: () => { printOpen.value = false } },
+  { key: 'asset-order-print', isOpen: () => orderPrintOpen.value, close: () => { orderPrintOpen.value = false } },
+  { key: 'asset-disposal', isOpen: () => disposalOpen.value, close: () => { disposalOpen.value = false } }
+])
 
 const viewClass = computed(() => {
   if (props.mode === 'list') return 'asset-list-page asset-directory-view'

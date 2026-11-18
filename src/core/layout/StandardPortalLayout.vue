@@ -216,8 +216,9 @@ const openNotifications = (): void => {
 }
 
 const openApprovalRequest = (item: ApprovalRecord): void => {
-  approvalNotificationOpen.value = false
-  void router.push({ path: '/requests', query: { request: item.id } })
+  void router.push({ path: '/requests', query: { request: item.id } }).finally(() => {
+    approvalNotificationOpen.value = false
+  })
 }
 
 const refreshApprovalNotifications = async (): Promise<void> => {
@@ -414,6 +415,8 @@ onDeactivated(() => {
   layoutActive.value = false
   stopApprovalRefresh()
   stopStocktakeRefresh()
+  approvalNotificationOpen.value = false
+  systemManualOpen.value = false
   document.body.classList.remove('standard-vue-route', 'employee-terminal-view')
 })
 

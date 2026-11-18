@@ -2,11 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { CACHEABLE_PORTAL_PAGE_NAMES } from './core/routing/standard-routes'
 import { router } from './router'
+import { useMessageBoxHistory } from './shared/useMessageBoxHistory'
 
 const routerReady = ref(false)
 const showBootstrapFeedback = ref(false)
 const BOOTSTRAP_FEEDBACK_DELAY_MS = 1200
 let bootstrapFeedbackTimer: number | null = null
+
+useMessageBoxHistory()
 
 void router.isReady().then(() => { routerReady.value = true })
 const routeComponentReady = computed(() => routerReady.value && router.currentRoute.value.matched.length > 0)

@@ -7,6 +7,7 @@ import { fetchLegacyAssetSyncHistory, fetchLegacyAssetSyncRunItems, fetchLegacyA
 import { useSystemSettings } from '../composables/useSystemSettings'
 import type { LegacyAssetSyncRun, LegacyAssetSyncRunItem, LegacyAssetSyncStatus, SystemIntegration } from '../types/system-settings'
 import { usePortalSession } from '../../../core/auth/portal-session'
+import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 
 const { state, integrations, loadIntegrations, saveIntegration } = useSystemSettings()
 const { user } = usePortalSession()
@@ -15,6 +16,12 @@ const dialogOpen = ref(false)
 const historyOpen = ref(false)
 const itemDetailsOpen = ref(false)
 const sourceDataOpen = ref(false)
+useHistoryOverlays([
+  { key: 'integration-edit', isOpen: () => dialogOpen.value, close: () => { dialogOpen.value = false } },
+  { key: 'integration-history', isOpen: () => historyOpen.value, close: () => { historyOpen.value = false } },
+  { key: 'integration-item-details', isOpen: () => itemDetailsOpen.value, close: () => { itemDetailsOpen.value = false } },
+  { key: 'integration-source-data', isOpen: () => sourceDataOpen.value, close: () => { sourceDataOpen.value = false } }
+])
 const submitting = ref(false)
 const historyPage = ref(1)
 const historyPageSize = ref(10)

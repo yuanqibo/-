@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { Close } from '@element-plus/icons-vue'
 import type { OrganizationMember } from '../types/organization-directory'
+import { useHistoryOverlay } from '../../../shared/useHistoryOverlay'
 
 const props = defineProps<{
   modelValue: boolean
@@ -11,6 +12,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
 }>()
+
+useHistoryOverlay({
+  key: 'organization-member-detail',
+  isOpen: () => props.modelValue,
+  close: () => emit('update:modelValue', false)
+})
 
 type DetailField = {
   label: string

@@ -11,6 +11,7 @@ import { displayAssetCode, type AssetRecord } from '../../assets/types/assets'
 import { useApprovals } from '../composables/useApprovals'
 import type { ApprovalDecision, ApprovalRecord } from '../types/approval'
 import AssetRequestDialog from './AssetRequestDialog.vue'
+import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 
 const { state, rows, load, decide } = useApprovals()
 const { assets, store, loadAssets, loadStore } = useAssets()
@@ -29,6 +30,11 @@ const submitting = ref(false)
 const requestType = ref('资产领用')
 const requestAssetId = ref('')
 const decisionForm = reactive<{ decision: ApprovalDecision; reason: string }>({ decision: 'approve', reason: '' })
+useHistoryOverlays([
+  { key: 'approval-detail', isOpen: () => Boolean(detail.value), close: () => { detail.value = null } },
+  { key: 'approval-decision', isOpen: () => decisionOpen.value, close: () => { decisionOpen.value = false } },
+  { key: 'approval-request', isOpen: () => requestOpen.value, close: () => { requestOpen.value = false } }
+])
 const employeeAdvancedDraft = reactive({ type: '', startDate: '', endDate: '' })
 const employeeAdvancedApplied = reactive({ type: '', startDate: '', endDate: '' })
 const permissions = computed(() => new Set(user.value?.permissionCodes || []))

@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AppRouteLayout from './components/AppRouteLayout.vue'
+import { releaseAllHistoryOverlays } from './shared/useHistoryOverlay'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -49,7 +50,8 @@ export const isEcpLoginPath = (path: string): boolean => {
 // Mobile users enter through the same application URL as desktop users. Keep
 // the ECP login endpoints untouched, but send portal pages to the mobile shell
 // before a desktop workspace can consume the narrow viewport.
-router.beforeEach((to) => {
+router.beforeEach((to, from) => {
+  if (to.path !== from.path) releaseAllHistoryOverlays()
   if (!isMobileViewport() || to.path === MOBILE_WORKSPACE_PATH || isEcpLoginPath(to.path) || to.path === '/no-permission') return true
   return { name: 'mobile-workspace', replace: true }
 })

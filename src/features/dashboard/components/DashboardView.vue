@@ -9,6 +9,7 @@ import { displayAssetCode, isClaimedAssetStatus, isOffboardedAssetOwner, type As
 import { buildDashboardStatusRows } from '../dashboard-status'
 import AssetRequestDialog from '../../approvals/components/AssetRequestDialog.vue'
 import EmployeeAssetDetailDrawer from './EmployeeAssetDetailDrawer.vue'
+import { useHistoryOverlay } from '../../../shared/useHistoryOverlay'
 
 type DistributionMode = 'organization' | 'location'
 type CategoryMetricMode = 'count' | 'amount'
@@ -32,6 +33,7 @@ const distributionMode = ref<DistributionMode>('organization')
 const categoryMetricMode = ref<CategoryMetricMode>('count')
 const statusScope = ref('')
 const requestOpen = ref(false)
+useHistoryOverlay({ key: 'dashboard-request', isOpen: () => requestOpen.value, close: () => { requestOpen.value = false } })
 const requestType = ref('资产退还')
 const requestAssetId = ref('')
 const employeeAssetDetail = ref<AssetRecord | null>(null)

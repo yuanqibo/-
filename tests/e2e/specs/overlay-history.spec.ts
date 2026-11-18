@@ -1,0 +1,170 @@
+import { expect, test } from '@playwright/test'
+import { assets, installApiMocks } from '../fixtures/api'
+
+test.describe('桌面弹窗历史返回', () => {
+  test('浏览器后退先关闭盘点详情抽屉并留在资产盘点页', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
+
+    await installApiMocks(page)
+    await page.goto('/assets/stocktake')
+    await expect(page.locator('.stocktake-list-table')).toContainText('季度盘点')
+
+    await page.getByRole('button', { name: '季度盘点', exact: true }).click()
+    const drawer = page.locator('.stocktake-detail-drawer:visible')
+    await expect(drawer).toBeVisible()
+    const url = page.url()
+
+    await page.evaluate(() => window.history.back())
+
+    await expect(drawer).toBeHidden()
+    expect(page.url()).toBe(url)
+    await expect(page.locator('.stocktake-list-table')).toBeVisible()
+  })
+
+  test('浏览器后退先关闭流程资产状态调整弹窗并留在资产列表页', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
+    const pending = {
+      ...assets[0],
+      id: 'AST-HISTORY-ADMIN',
+      assetCode: '010600101',
+      name: '返回关闭弹窗测试电脑',
+      status: '领用待签字',
+      owner: '待签收人',
+      ownerSubject: 'sub-pending'
+    }
+    await installApiMocks(page, { assets: [pending] })
+
+    await page.goto('/assets')
+    await page.getByLabel(`选择${pending.id}`).check()
+    await page.locator('.asset-list-actions').getByRole('button', { name: '操作', exact: true }).click()
+    await page.getByText('状态调整（流程资产）', { exact: true }).click()
+
+    const dialog = page.getByRole('dialog', { name: '流程资产状态调整' })
+    await expect(dialog).toBeVisible()
+    const url = page.url()
+
+    await page.evaluate(() => window.history.back())
+
+    await expect(dialog).toBeHidden()
+    expect(page.url()).toBe(url)
+    await expect(page.locator('.asset-list-page')).toBeVisible()
+  })
+
+  test('浏览器后退先关闭资产详情抽屉并留在资产列表页', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
+
+    await installApiMocks(page)
+    await page.goto('/assets')
+    const table = page.locator('.asset-list-table')
+    await expect(table).toContainText('AST-0001')
+    await table.locator('button.asset-code-text').first().click()
+
+    const drawer = page.getByRole('dialog', { name: '资产详情' })
+    await expect(drawer).toBeVisible()
+    const url = page.url()
+
+    await page.evaluate(() => window.history.back())
+
+    await expect(drawer).toBeHidden()
+    expect(page.url()).toBe(url)
+    await expect(table).toBeVisible()
+  })
+
+  test('浏览器后退先关闭审批详情抽屉并留在审批页', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
+
+    await installApiMocks(page)
+    await page.goto('/requests')
+    const row = page.locator('.approval-workspace tbody tr').filter({ hasText: 'REQ-001' })
+    await row.getByRole('button', { name: 'REQ-001', exact: true }).click()
+
+    const drawer = page.locator('.approval-detail-drawer:visible')
+    await expect(drawer).toBeVisible()
+    const url = page.url()
+
+    await page.evaluate(() => window.history.back())
+
+    await expect(drawer).toBeHidden()
+    expect(page.url()).toBe(url)
+    await expect(page.locator('.approval-workspace')).toBeVisible()
+  })
+
+  test('浏览器后退先关闭新增盘点单弹窗并留在盘点页', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
+
+    await installApiMocks(page)
+    await page.goto('/assets/stocktake')
+    await page.getByRole('button', { name: '新建盘点', exact: true }).click()
+
+    const dialog = page.getByRole('dialog', { name: '新增盘点单' })
+    await expect(dialog).toBeVisible()
+    const url = page.url()
+
+    await page.evaluate(() => window.history.back())
+
+    await expect(dialog).toBeHidden()
+    expect(page.url()).toBe(url)
+    await expect(page.locator('.stocktake-list-table')).toBeVisible()
+  })
+
+  test('浏览器后退先关闭审批处理弹窗，再关闭审批详情抽屉', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
+
+    await installApiMocks(page)
+    await page.goto('/requests')
+    const row = page.locator('.approval-workspace tbody tr').filter({ hasText: 'REQ-001' })
+    await row.getByRole('button', { name: '同意', exact: true }).click()
+
+    const decision = page.getByRole('dialog', { name: '通过审批' })
+    const drawer = page.locator('.approval-detail-drawer:visible')
+    await expect(decision).toBeVisible()
+    const url = page.url()
+
+    await page.evaluate(() => window.history.back())
+    await expect(decision).toBeHidden()
+    await expect(drawer).toBeVisible()
+    expect(page.url()).toBe(url)
+
+    await page.evaluate(() => window.history.back())
+    await expect(drawer).toBeHidden()
+    expect(page.url()).toBe(url)
+    await expect(page.locator('.approval-workspace')).toBeVisible()
+  })
+
+  test('浏览器后退先关闭消息通知弹窗并留在当前页', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
+
+    await installApiMocks(page)
+    await page.goto('/')
+    const bell = page.getByRole('button', { name: '审批消息，1 条待处理', exact: true })
+    await expect(bell).toBeVisible()
+    await bell.click()
+
+    const dialog = page.getByRole('dialog', { name: '消息通知' })
+    await expect(dialog).toBeVisible()
+    const url = page.url()
+
+    await page.evaluate(() => window.history.back())
+    await expect(dialog).toBeHidden()
+    expect(page.url()).toBe(url)
+    await expect(page.locator('.standard-portal-shell')).toBeVisible()
+  })
+
+  test('浏览器后退先关闭命令式确认框并留在当前页', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
+
+    await installApiMocks(page)
+    await page.goto('/assets/settings/locations')
+    const row = page.locator('.location-settings-table tbody tr').filter({ hasText: '杭州仓库' })
+    await row.getByRole('button', { name: '删除', exact: true }).click()
+
+    const messageBox = page.locator('.el-message-box')
+    await expect(messageBox).toBeVisible()
+    const url = page.url()
+
+    await page.evaluate(() => window.history.back())
+    await expect(messageBox).toBeHidden()
+    expect(page.url()).toBe(url)
+    await expect(page.locator('.location-settings-table')).toBeVisible()
+  })
+})

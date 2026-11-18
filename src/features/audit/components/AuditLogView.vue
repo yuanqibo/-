@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { exportAuditLogs, fetchAuditLogs } from '../api/audit.api'
 import type { AuditLogItem, AuditLogQuery, AuditLogStats } from '../types/audit'
+import { useHistoryOverlay } from '../../../shared/useHistoryOverlay'
 
 const loading = ref(false)
 const exporting = ref(false)
@@ -21,6 +22,7 @@ const operatorFilter = ref('')
 const keywordFilter = ref('')
 const resultFilter = ref<'all' | 'success' | 'failed'>('all')
 const detailOpen = ref(false)
+useHistoryOverlay({ key: 'audit-log-detail', isOpen: () => detailOpen.value, close: () => { detailOpen.value = false } })
 const selected = ref<AuditLogItem | null>(null)
 const AUTO_REFRESH_MS = 10_000
 let refreshTimer: number | undefined

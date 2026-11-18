@@ -5,6 +5,7 @@ import { ArrowLeft } from '@element-plus/icons-vue'
 import SignaturePad from '../../../shared/components/SignaturePad.vue'
 import { useAssets } from '../../assets/composables/useAssets'
 import type { AssetOperationRecord } from '../../assets/types/assets'
+import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 
 type SignatureTab = '待签字' | '已签字' | '已驳回'
 
@@ -19,6 +20,11 @@ const rejectOpen = ref(false)
 const signatureImage = ref('')
 const rejectionReason = ref('')
 const submitting = ref(false)
+useHistoryOverlays([
+  { key: 'signature-detail', isOpen: () => Boolean(detail.value), close: () => { detail.value = null } },
+  { key: 'signature-sign', isOpen: () => signOpen.value, close: () => { signOpen.value = false } },
+  { key: 'signature-reject', isOpen: () => rejectOpen.value, close: () => { rejectOpen.value = false } }
+], { enabled: () => !props.mobile })
 
 const receiptTypes = new Set(['RECEIVE', 'BORROW', 'HANDOVER'])
 const receiptRows = computed(() => operations.value.filter((item) => receiptTypes.has(item.type) && (

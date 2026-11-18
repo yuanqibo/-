@@ -9,6 +9,7 @@ import { extractScannedAssetCode, matchesAssetScan } from '../composables/assetS
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../composables/feishuScan'
 import { fetchStocktakeManagers } from '../api/assets.api'
 import { getStocktakeOrganizationConsole } from '../../organization/api/organization-directory.api'
+import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 import type { OrganizationNode } from '../../organization/types/organization-directory'
 import { ASSET_PURCHASE_METHOD_OPTIONS } from '../types/assets'
 import type { BusinessRecord, CatalogNode, DirectoryPerson, StocktakeCategoryScope, StocktakeItem, StocktakeLocationScope, StocktakeOrganizationScope, StocktakeScope } from '../types/assets'
@@ -230,6 +231,13 @@ const mobileDoneTaskCount = computed(() => filteredRows.value.filter((item) => s
 const allVisibleTasksSelected = computed(() => visibleTaskRows.value.length > 0
   && visibleTaskRows.value.every((item) => selectedTaskIds.value.includes(item.id)))
 const detail = computed<BusinessRecord | null>(() => rows.value.find(item => item.id === detailId.value) || null)
+useHistoryOverlays([
+  { key: 'stocktake-detail', enabled: () => !isEmployeeWorkspace.value, isOpen: () => Boolean(detail.value), close: () => { detailId.value = '' } },
+  { key: 'stocktake-advanced', isOpen: () => advancedOpen.value, close: () => { advancedOpen.value = false } },
+  { key: 'stocktake-detail-advanced', isOpen: () => detailAdvancedOpen.value, close: () => { detailAdvancedOpen.value = false } },
+  { key: 'stocktake-create', isOpen: () => createOpen.value, close: () => { createOpen.value = false } },
+  { key: 'stocktake-count', isOpen: () => countOpen.value, close: () => { countOpen.value = false } }
+], { enabled: () => !props.mobile })
 function employeeSubjectMatches(value: unknown): boolean {
   const subject = String(value || '').trim()
   return Boolean(subject) && [user.value?.directorySubject, user.value?.externalSubject].some((candidate) => String(candidate || '').trim() === subject)
