@@ -739,42 +739,42 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
                 <template #default="{ item }"><div class="handover-receiver-option"><strong>{{ item.name }}</strong><span>{{ [item.account, item.department].filter(Boolean).join(' · ') }}</span></div></template>
               </el-autocomplete>
             </el-form-item>
-            <el-form-item label="接收公司"><el-input :model-value="form.receiverCompany" readonly placeholder="选择接收人后自动带出" /></el-form-item>
-            <el-form-item label="接收部门"><el-input :model-value="form.receiverDepartment" readonly placeholder="选择接收人后自动带出" /></el-form-item>
+            <el-form-item label="接收公司"><el-input :model-value="form.receiverCompany" disabled placeholder="选择接收人后自动带出" /></el-form-item>
+            <el-form-item label="接收部门"><el-input :model-value="form.receiverDepartment" disabled placeholder="选择接收人后自动带出" /></el-form-item>
             <el-form-item label="接收位置" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" placeholder="选择接收位置" /></el-form-item>
             <el-form-item label="交接日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
             <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
           </template>
           <template v-else-if="isSelfReturn">
-            <el-form-item label="退库人"><el-input :model-value="user?.name || ''" readonly /></el-form-item>
-            <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" readonly /></el-form-item>
-            <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" readonly /></el-form-item>
+            <el-form-item label="退库人"><el-input :model-value="user?.name || ''" disabled /></el-form-item>
+            <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" disabled /></el-form-item>
+            <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" disabled /></el-form-item>
             <el-form-item label="退库后位置" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" placeholder="选择退库后位置" /></el-form-item>
             <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
             <el-form-item label="退库日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
           </template>
           <template v-else-if="isSelfGiveBack">
-            <el-form-item label="归还人"><el-input :model-value="user?.name || ''" readonly /></el-form-item>
-            <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" readonly /></el-form-item>
-            <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" readonly /></el-form-item>
+            <el-form-item label="归还人"><el-input :model-value="user?.name || ''" disabled /></el-form-item>
+            <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" disabled /></el-form-item>
+            <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" disabled /></el-form-item>
             <el-form-item label="归还后位置" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" placeholder="选择归还后位置" /></el-form-item>
             <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
             <el-form-item label="归还日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
           </template>
           <template v-else-if="isSelfBorrow">
-            <el-form-item label="借用人"><el-input :model-value="user?.name || ''" readonly /></el-form-item>
-            <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" readonly /></el-form-item>
-            <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" readonly /></el-form-item>
+            <el-form-item label="借用人"><el-input :model-value="user?.name || ''" disabled /></el-form-item>
+            <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" disabled /></el-form-item>
+            <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" disabled /></el-form-item>
             <el-form-item :label="mobile ? '所在位置' : '借用后位置'" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" :placeholder="mobile ? '请选择' : '选择借用后位置'" /></el-form-item>
             <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
             <el-form-item label="借用日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" :editable="true" style="width: 100%" /></el-form-item>
             <el-form-item label="预计归还日期" required><el-date-picker v-model="form.expectedReturnDate" :disabled-date="(date: Date) => date.getTime() < new Date(`${form.date}T00:00:00`).getTime()" value-format="YYYY-MM-DD" :editable="true" style="width: 100%" /></el-form-item>
           </template>
           <template v-else>
-            <el-form-item label="领用人"><el-input :model-value="user?.name || ''" readonly /></el-form-item>
-            <el-form-item v-if="!mobile" label="领用类型"><el-input model-value="个人领用" readonly /></el-form-item>
-            <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" readonly /></el-form-item>
-            <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" readonly /></el-form-item>
+            <el-form-item label="领用人"><el-input :model-value="user?.name || ''" disabled /></el-form-item>
+            <el-form-item v-if="!mobile" label="领用类型"><el-input model-value="个人领用" disabled /></el-form-item>
+            <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" disabled /></el-form-item>
+            <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" disabled /></el-form-item>
             <el-form-item :label="mobile ? '所在位置' : '领用后位置'" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" :placeholder="mobile ? '请选择' : '选择领用后位置'" /></el-form-item>
             <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
             <el-form-item label="领用日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
@@ -825,9 +825,9 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
 
     <el-form v-else-if="isDeviceRequest" label-position="top" class="device-request-form">
       <div class="handover-request-fields">
-        <el-form-item label="申领人"><el-input :model-value="user?.name || ''" readonly /></el-form-item>
-        <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" readonly /></el-form-item>
-        <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" readonly /></el-form-item>
+        <el-form-item label="申领人"><el-input :model-value="user?.name || ''" disabled /></el-form-item>
+        <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" disabled /></el-form-item>
+        <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" disabled /></el-form-item>
         <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
         <el-form-item label="申请日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
       </div>
