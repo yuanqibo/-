@@ -86,6 +86,10 @@ public class AssetActionNotificationService {
         }
         List<String> emails = resolveEmails(recipients);
         if (emails.isEmpty() && !spec.adminRecipient()) {
+            Recipient intended = recipients.isEmpty() ? new Recipient("", "", "") : recipients.get(0);
+            log.warn("Feishu action notification recipient unresolved; falling back to administrators: "
+                    + "action={}, order={}, subject={}, name={}",
+                action, orderId, intended.subject(), intended.name());
             emails = resolveEmails(adminRecipients(operator));
         }
         if (emails.isEmpty()) {
@@ -190,16 +194,15 @@ public class AssetActionNotificationService {
         EcpDirectoryUserService directory = directoryUsers.getIfAvailable();
         Set<String> emails = new LinkedHashSet<>();
         for (Recipient recipient : recipients) {
-            String email = validEmail(recipient.email()) ? recipient.email() : resolveEmail(directory, recipient);
+            String email = resolveEmail(directory, recipient);
             if (validEmail(email)) emails.add(email.toLowerCase(Locale.ROOT));
         }
         return List.copyOf(emails);
     }
 
     private String resolveEmail(EcpDirectoryUserService directory, Recipient recipient) {
-        if (directory == null) return "";
         String subject = text(recipient.subject());
-        if (!subject.isEmpty()) {
+        if (directory != null && !subject.isEmpty()) {
             try {
                 String email = text(directory.requireBySubject(subject).email());
                 if (validEmail(email)) return email;
@@ -207,6 +210,9 @@ public class AssetActionNotificationService {
                 log.debug("Action notification subject did not resolve: subject={}", subject);
             }
         }
+        String email = text(recipient.email());
+        if (validEmail(email)) return email;
+        if (directory == null) return "";
         String name = text(recipient.name());
         if (!name.isEmpty()) {
             try {

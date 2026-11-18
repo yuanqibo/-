@@ -3,11 +3,13 @@ package team.acg.access.assets.approval;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import team.acg.access.assets.asset.AssetPartyResolver;
 import team.acg.access.assets.asset.AssetService;
+import team.acg.access.assets.feishu.AssetActionNotificationService;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -22,12 +24,21 @@ public class ApprovedAssetRequestExecutor {
     private final AssetService assetService;
     private final AssetPartyResolver assetPartyResolver;
     private final ObjectMapper mapper;
+    private final AssetActionNotificationService actionNotifications;
 
+    @Autowired
     public ApprovedAssetRequestExecutor(AssetService assetService, AssetPartyResolver assetPartyResolver,
-                                        ObjectMapper mapper) {
+                                        ObjectMapper mapper,
+                                        AssetActionNotificationService actionNotifications) {
         this.assetService = assetService;
         this.assetPartyResolver = assetPartyResolver;
         this.mapper = mapper;
+        this.actionNotifications = actionNotifications;
+    }
+
+    ApprovedAssetRequestExecutor(AssetService assetService, AssetPartyResolver assetPartyResolver,
+                                 ObjectMapper mapper) {
+        this(assetService, assetPartyResolver, mapper, null);
     }
 
     public boolean supports(String requestType) {
@@ -101,7 +112,10 @@ public class ApprovedAssetRequestExecutor {
         // authenticated ECP session. Only handover targets originate in request input
         // and therefore require a second directory lookup before asset assignment.
         if ("handover".equals(action)) assetPartyResolver.normalizeCommand(action, fields);
-        assetService.execute(action, assetIds, fields);
+        List<JsonNode> items = assetService.execute(action, assetIds, fields);
+        if ("handover".equals(action) && actionNotifications != null) {
+            actionNotifications.notifyCommand(action, fields, assetIds, items, null);
+        }
     }
 
     /**

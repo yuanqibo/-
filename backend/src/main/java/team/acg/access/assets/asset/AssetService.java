@@ -731,6 +731,13 @@ public class AssetService {
                 String location = requiredField(fields, "location");
                 snapshotReceipt(asset);
                 copyText(fields, asset, "company", "companyUnionId", "department", "departmentUnionId", "note");
+                if (AssetPartyResolver.PUBLIC_AREA_SUBJECT.equals(receiverSubject)) {
+                    asset.put("email", "");
+                    asset.put("employeeCode", "");
+                } else {
+                    asset.put("email", fields.path("email").asText(""));
+                    asset.put("employeeCode", fields.path("employeeCode").asText(""));
+                }
                 asset.put("location", location);
                 asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);
                 clearLegacyOwnerState(asset);

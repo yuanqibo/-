@@ -1,6 +1,7 @@
 package team.acg.access.assets.feishu;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -124,7 +125,7 @@ class AssetActionNotificationEndToEndTest {
 
         command("handover", "A-HANDOVER", """
             {"receiver":"王五","receiverSubject":"receiver-sub","location":"总部","date":"2026-11-18",
-             "operator":"资产管理员","handoverType":"员工交接"}
+             "operator":"资产管理员","handoverType":"员工交接","email":"wang@example.com"}
             """);
 
         FeishuActionNotifier.Notification handover = last();
@@ -132,6 +133,8 @@ class AssetActionNotificationEndToEndTest {
         assertThat(handover.emails()).containsExactly("wang@example.com");
         assertThat(handover.content()).contains("资产交接").contains("JJ");
         assertThat(handover.actionPath()).isEqualTo("/assets/handover");
+        assertThat(storedAsset("A-HANDOVER").path("email").asText()).isEqualTo("wang@example.com");
+        assertThat(storedOperation("A-HANDOVER").path("email").asText()).isEqualTo("wang@example.com");
 
         sent.clear();
         command("handover-sign", "A-HANDOVER", """
@@ -234,6 +237,19 @@ class AssetActionNotificationEndToEndTest {
         asset.set("lifecycle", mapper.createArrayNode());
         jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
             id, status, asset.toString(), 1L, Timestamp.from(Instant.now()));
+    }
+
+    private JsonNode storedAsset(String id) throws Exception {
+        String document = jdbc.queryForObject(
+            "SELECT document FROM asset_record WHERE asset_id = ?", String.class, id);
+        return mapper.readTree(document);
+    }
+
+    private JsonNode storedOperation(String assetId) throws Exception {
+        String document = jdbc.queryForObject(
+            "SELECT document FROM asset_operation_record WHERE asset_id = ? AND operation_type = 'HANDOVER'",
+            String.class, assetId);
+        return mapper.readTree(document);
     }
 
     private static String name(String subject) {

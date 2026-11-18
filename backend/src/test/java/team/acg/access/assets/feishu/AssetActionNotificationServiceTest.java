@@ -101,6 +101,28 @@ class AssetActionNotificationServiceTest {
     }
 
     @Test
+    void prefersHandoverReceiverSubjectOverAStaleEmail() {
+        when(directory.requireBySubject("receiver-sub")).thenReturn(party("receiver-sub", "王五",
+            "wang@example.com"));
+        when(operations.findLatest("asset-1", "HANDOVER", Set.of("待签字", "已完成")))
+            .thenReturn(operation("JJ20261118001"));
+        ObjectNode fields = mapper.createObjectNode()
+            .put("operator", "资产管理员")
+            .put("receiver", "王五")
+            .put("receiverSubject", "receiver-sub")
+            .put("email", "old-owner@example.com");
+
+        service.notifyCommand("handover", fields, List.of("asset-1"),
+            List.of(mapper.createObjectNode().put("id", "asset-1").put("assetCode", "ACG-001")), admin);
+
+        ArgumentCaptor<FeishuActionNotifier.Notification> captor =
+            ArgumentCaptor.forClass(FeishuActionNotifier.Notification.class);
+        verify(notifier).sendAsync(captor.capture());
+        assertThat(captor.getValue().title()).isEqualTo("交接提醒");
+        assertThat(captor.getValue().emails()).containsExactly("wang@example.com");
+    }
+
+    @Test
     void skipsReceiveAndDisposal() {
         service.notifyCommand("receive", mapper.createObjectNode(), List.of("asset-1"),
             List.of(mapper.createObjectNode().put("id", "asset-1")), admin);
