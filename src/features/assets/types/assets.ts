@@ -271,6 +271,7 @@ export type AssetCommand =
   | 'receipt-sign'
   | 'receipt-reject'
   | 'receipt-cancel'
+  | 'admin-status'
   | 'delete'
   | 'edit'
   | 'batch-edit'

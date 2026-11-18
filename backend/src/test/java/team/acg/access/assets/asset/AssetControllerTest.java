@@ -478,6 +478,116 @@ class AssetControllerTest {
     }
 
     @Test
+    void administratorCanRecoverAssetsBlockedByPendingSignature() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-ADMIN-STATUS","name":"流程资产","category":"电脑","location":"总部",
+              "owner":"原使用人","ownerSubject":"user-old","company":"原公司","department":"原部门"}}
+            """))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/assets/commands/handover").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-STATUS"],"fields":{"receiver":"新使用人","receiverSubject":"user-new",
+              "location":"总部","handoverType":"员工交接","date":"2026-07-10"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("交接待签字"));
+
+        mvc.perform(post("/api/assets/commands/admin-status").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-STATUS"],"fields":{"targetStatus":"领用","note":"交接流程由管理员回收","operator":"管理员"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("领用"))
+            .andExpect(jsonPath("$.items[0].owner").value("新使用人"))
+            .andExpect(jsonPath("$.items[0].ownerSubject").value("user-new"))
+            .andExpect(jsonPath("$.items[0].handoverPreviousOwner").doesNotExist());
+
+        mvc.perform(post("/api/assets/commands/handover").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-STATUS"],"fields":{"receiver":"最终使用人","receiverSubject":"user-final",
+              "location":"总部","handoverType":"员工交接","date":"2026-07-11"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("交接待签字"));
+
+        mvc.perform(post("/api/assets/commands/admin-status").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-STATUS"],"fields":{"targetStatus":"空闲","note":"交接卡住，管理员处理","operator":"管理员"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("空闲"))
+            .andExpect(jsonPath("$.items[0].owner").value("未分配"))
+            .andExpect(jsonPath("$.items[0].ownerSubject").value(""))
+            .andExpect(jsonPath("$.items[0].handoverPreviousOwner").doesNotExist());
+
+        mvc.perform(get("/api/asset-operations").param("type", "HANDOVER"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("已终止"))
+            .andExpect(jsonPath("$.items[0].cancellationReason").value("交接卡住，管理员处理"));
+
+        mvc.perform(post("/api/assets/commands/admin-status").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-STATUS"],"fields":{"targetStatus":"空闲","operator":"管理员"}}
+            """))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void administratorCanMoveReceiveAndBorrowSignatureBlockedAssetsToAnotherUsageState() throws Exception {
+        var signSettings = mapper.createObjectNode();
+        signSettings.set("assetReceive", mapper.createObjectNode().put("employeeSign", true));
+        signSettings.set("assetBorrow", mapper.createObjectNode().put("employeeSign", true));
+        var settings = mapper.createObjectNode();
+        settings.set("signSettings", signSettings);
+        storeRepository.saveAll(Map.of("assetPortalSelfServiceSettingsV9", settings));
+
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-ADMIN-RECEIVE","name":"待签领用资产","category":"电脑","location":"总部"}}
+            """)).andExpect(status().isOk());
+        mvc.perform(post("/api/assets/commands/receive").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-RECEIVE"],"fields":{"receiver":"李雷","receiverSubject":"user-1",
+              "location":"总部","date":"2026-07-10"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("领用待签字"));
+
+        mvc.perform(post("/api/assets/commands/admin-status").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-RECEIVE"],"fields":{"targetStatus":"借用","note":"领用流程卡住","operator":"管理员","date":"2026-07-12","expectedReturnDate":"2026-08-12"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("借用"))
+            .andExpect(jsonPath("$.items[0].owner").value("李雷"))
+            .andExpect(jsonPath("$.items[0].ownerSubject").value("user-1"))
+            .andExpect(jsonPath("$.items[0].receiveDate").value(""))
+            .andExpect(jsonPath("$.items[0].borrowDate").value("2026-07-12"))
+            .andExpect(jsonPath("$.items[0].expectedReturnDate").value("2026-08-12"));
+        mvc.perform(get("/api/asset-operations").param("type", "RECEIVE"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("已终止"))
+            .andExpect(jsonPath("$.items[0].cancellationReason").value("领用流程卡住"));
+
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-ADMIN-BORROW","name":"待签借用资产","category":"电脑","location":"总部"}}
+            """)).andExpect(status().isOk());
+        mvc.perform(post("/api/assets/commands/borrow").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-BORROW"],"fields":{"borrower":"韩梅梅","borrowerSubject":"user-2",
+              "location":"总部","date":"2026-07-10","expectedReturnDate":"2026-07-20"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("借用待签字"));
+
+        mvc.perform(post("/api/assets/commands/admin-status").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-BORROW"],"fields":{"targetStatus":"领用","note":"借用流程卡住","operator":"管理员","date":"2026-07-12"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("领用"))
+            .andExpect(jsonPath("$.items[0].owner").value("韩梅梅"))
+            .andExpect(jsonPath("$.items[0].ownerSubject").value("user-2"))
+            .andExpect(jsonPath("$.items[0].borrowDate").value(""))
+            .andExpect(jsonPath("$.items[0].expectedReturnDate").value(""));
+        mvc.perform(get("/api/asset-operations").param("type", "BORROW"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("已终止"))
+            .andExpect(jsonPath("$.items[0].cancellationReason").value("借用流程卡住"));
+    }
+
+    @Test
     void cancellingAStaleHandoverClosesOnlyTheOrderAndCatalogReplacementCannotCreateAnother() throws Exception {
         mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
             {"item":{"id":"PC-HANDOVER-STALE","name":"交接资产","category":"电脑","location":"总部",

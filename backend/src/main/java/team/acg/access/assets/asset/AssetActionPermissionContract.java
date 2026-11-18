@@ -17,6 +17,7 @@ final class AssetActionPermissionContract {
         Map.entry("receipt-sign", Set.of("asset:receive_return:sign")),
         Map.entry("receipt-reject", Set.of("asset:receive_return:sign")),
         Map.entry("receipt-cancel", Set.of("asset:receive_return:cancel")),
+        Map.entry("admin-status", Set.of("asset:item:update")),
         Map.entry("cancel-inbound", Set.of("asset:inbound:cancel")),
         Map.entry("borrow-delay", Set.of("asset:borrow_return:extend")),
         Map.entry("repair-start", Set.of("asset:repair:create")),

@@ -158,7 +158,9 @@ const setup = (table: HTMLTableElement, state: ResizeState): void => {
       ? configured
       : (header.getBoundingClientRect().width || Number.parseFloat(columns[index]?.style.width || '') || 120)
     state.defaults[id] ||= isAssetSelectionColumn ? ASSET_SELECTION_COLUMN_WIDTH : clamp(state, header, measured)
-    const width = isAssetSelectionColumn ? ASSET_SELECTION_COLUMN_WIDTH : (state.widths[id] || state.defaults[id])
+    const width = isAssetSelectionColumn
+      ? ASSET_SELECTION_COLUMN_WIDTH
+      : clamp(state, header, state.widths[id] || state.defaults[id])
     if (columns[index]) columns[index].style.width = `${width}px`
     if (!hasSelectionControl) attachHandle(table, state, header, index, id)
     header.querySelector<HTMLButtonElement>(':scope > .column-resize-handle')?.setAttribute('aria-valuenow', String(width))

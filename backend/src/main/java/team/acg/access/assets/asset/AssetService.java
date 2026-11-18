@@ -725,6 +725,7 @@ public class AssetService {
                 requiredField(fields, "reason");
                 cancelPendingHandover(asset, fields, true);
             }
+            case "admin-status" -> applyAdminStatus(asset, fields);
             case "receipt-sign" -> completeReceipt(asset, fields);
             case "receipt-reject" -> rejectReceipt(asset, fields, false);
             case "receipt-cancel" -> rejectReceipt(asset, fields, true);
@@ -1164,6 +1165,76 @@ public class AssetService {
         clearReceiptSnapshot(asset);
     }
 
+    /**
+     * Administrator recovery for a signature-blocked asset. The pending
+     * operation is terminated first, then the requested target status is
+     * applied without replaying the original workflow.
+     */
+    private void applyAdminStatus(ObjectNode asset, JsonNode fields) {
+        String previousStatus = asset.path("status").asText();
+        if (!PENDING_SIGNATURE_STATUSES.contains(previousStatus)) {
+            throw new IllegalArgumentException(
+                "Only assets waiting for employee signature can be adjusted by an administrator: "
+                    + asset.path("id").asText());
+        }
+        String targetStatus = fields.path("targetStatus").asText("").trim();
+        if (!Set.of("空闲", "领用", "借用").contains(targetStatus)) {
+            throw new IllegalArgumentException("Unsupported administrator status: " + targetStatus);
+        }
+        String operator = requiredField(fields, "operator");
+        String note = requiredField(fields, "note");
+        String owner = asset.path("owner").asText("").trim();
+        String ownerSubject = asset.path("ownerSubject").asText("").trim();
+        if (!"空闲".equals(targetStatus) && (owner.isBlank() || ownerSubject.isBlank())) {
+            throw new IllegalArgumentException("资产缺少当前接收人，无法调整为" + targetStatus + "，请选择空闲");
+        }
+
+        terminatePendingSignature(asset, previousStatus, targetStatus, operator, note);
+
+        if ("空闲".equals(targetStatus)) {
+            asset.put("status", "空闲");
+            asset.put("owner", "未分配");
+            asset.put("ownerSubject", "");
+            normalizeUnassignedUsage(asset);
+        } else {
+            asset.put("owner", owner);
+            asset.put("ownerSubject", ownerSubject);
+            asset.put("status", targetStatus);
+            if ("领用".equals(targetStatus)) {
+                asset.put("receiveDate", date(fields.path("date").asText()));
+                asset.put("borrowDate", "");
+                asset.put("expectedReturnDate", "");
+            } else {
+                asset.put("borrowDate", date(fields.path("date").asText()));
+                asset.put("receiveDate", "");
+                asset.put("expectedReturnDate", date(requiredField(fields, "expectedReturnDate")));
+            }
+        }
+        clearReceiptSnapshot(asset);
+        clearStaleWorkflowFields(asset, targetStatus);
+        lifecycle(asset, fields, "管理员状态调整",
+            operator + " 将 " + asset.path("name").asText() + " 从 " + previousStatus + " 调整为 " + targetStatus
+                + (note.isBlank() ? "" : "：" + note));
+    }
+
+    private void terminatePendingSignature(ObjectNode asset, String previousStatus, String targetStatus,
+                                           String operator, String note) {
+        try {
+            operationRepository.updateLatest(asset.path("id").asText(), receiptType(previousStatus),
+                Set.of("待签字"), operation -> {
+                    operation.put("status", "已终止");
+                    operation.put("cancelledAt", operationTimestamp());
+                    operation.put("cancelledBy", operator);
+                    operation.put("cancellationReason", note.isBlank() ? "管理员调整资产状态" : note);
+                    operation.put("lastEventPreviousStatus", previousStatus);
+                    operation.put("lastEventStatus", targetStatus);
+                    operation.put("lastEventAt", operationTimestamp());
+                });
+        } catch (IllegalStateException ignored) {
+            // Legacy workflow rows can be missing a pending operation record.
+        }
+    }
+
     private ObjectNode pendingHandoverOperation(ObjectNode asset, JsonNode fields) {
         String operationId = fields.path("operationId").asText("").trim();
         ObjectNode operation = operationId.isBlank()
@@ -1485,9 +1556,9 @@ public class AssetService {
             case "借用", "借用中" -> Set.of("空闲", "闲置", "维修中", "审批中", "领用审批中", "交接审批中", "退库审批中", "交接待签字").contains(after);
             case "维修中" -> Set.of("空闲", "闲置", "领用", "借用", "借用中", "已报废").contains(after);
             case "审批中", "领用审批中", "交接审批中", "退库审批中" -> Set.of("空闲", "闲置", "领用", "借用", "借用中", "已报废").contains(after);
-            case "交接待签字" -> Set.of("领用", "借用", "借用中").contains(after);
-            case "领用待签字" -> Set.of("空闲", "闲置", "上架", "待验收", "领用").contains(after);
-            case "借用待签字" -> Set.of("空闲", "闲置", "上架", "待验收", "借用", "借用中").contains(after);
+            case "交接待签字" -> Set.of("空闲", "领用", "借用", "借用中").contains(after);
+            case "领用待签字" -> Set.of("空闲", "闲置", "上架", "待验收", "领用", "借用").contains(after);
+            case "借用待签字" -> Set.of("空闲", "闲置", "上架", "待验收", "领用", "借用", "借用中").contains(after);
             case "流程中", "状态待确认" -> Set.of("空闲", "领用", "借用", "借用中", "调拨中", "维修中", "处置中", "已处置").contains(after);
             case "处置中" -> Set.of("空闲", "已处置").contains(after);
             case "已处置" -> "空闲".equals(after);

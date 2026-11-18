@@ -1,0 +1,89 @@
+import { expect, test } from '@playwright/test'
+import { assets, installApiMocks } from '../fixtures/api'
+
+test('管理员可从交接流程行终止待签字并调整资产状态', async ({ page, isMobile }) => {
+  test.skip(Boolean(isMobile), '管理端流程资产调整在桌面项目执行')
+  const pending = {
+    ...assets[0],
+    id: 'AST-ADMIN-STATUS',
+    assetCode: '010600099',
+    name: '流程状态回归电脑',
+    status: '交接待签字',
+    owner: '新使用人',
+    ownerSubject: 'sub-new',
+    location: '研发办公室',
+    lifecycle: [['2026-11-18 09:00:00', '发起资产交接', '待新使用人签字']]
+  }
+  await installApiMocks(page, { assets: [pending] })
+  await page.route((url) => url.pathname === '/api/asset-operations', (route) => route.fulfill({
+    json: {
+      items: [{
+        id: 'JJ202611180001', type: 'HANDOVER', assetId: pending.id, status: '待签字', date: '2026-11-18',
+        operator: '管理员', party: '新使用人', company: '示例公司', department: '研发部', location: '研发办公室',
+        handoverType: '员工交接', previousParty: '原使用人', assetName: pending.name
+      }],
+      total: 1,
+      page: 1,
+      size: 500
+    }
+  }))
+  let submitted: Record<string, unknown> | null = null
+  await page.route((url) => url.pathname === '/api/assets/commands/admin-status', async (route) => {
+    submitted = route.request().postDataJSON() as Record<string, unknown>
+    await route.fulfill({ json: { items: [{ ...pending, status: '领用', owner: '新使用人', ownerSubject: 'sub-new' }] } })
+  })
+
+  await page.goto('/assets/handover')
+  await expect.poll(() => page.evaluate(() =>
+    (window as Window & { __ASSET_PORTAL_ECP_CONTEXT__?: { user?: { permissionCodes?: string[] } } })
+      .__ASSET_PORTAL_ECP_CONTEXT__?.user?.permissionCodes || []
+  )).toContain('asset:item:update')
+  const row = page.locator('.receive-return-table tbody tr').filter({ hasText: 'JJ202611180001' })
+  await expect(row).toContainText('待签字')
+  await row.getByRole('button', { name: '状态调整', exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: '流程资产状态调整' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText(pending.assetCode)
+  await expect(dialog).toContainText(pending.name)
+  await expect(dialog).toContainText('交接待签字')
+  await dialog.locator('.el-radio-button').filter({ hasText: '领用' }).click()
+  await dialog.locator('textarea').fill('交接长期未签字，管理员确认终止流程')
+  await dialog.getByRole('button', { name: '确认调整', exact: true }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.el-message').filter({ hasText: '已将 1 项资产调整为领用' })).toBeVisible()
+  expect(submitted).toMatchObject({
+    assetIds: [pending.id],
+    fields: { targetStatus: '领用', note: '交接长期未签字，管理员确认终止流程' }
+  })
+})
+
+test('管理员可从资产列表操作菜单进入流程资产状态调整', async ({ page, isMobile }) => {
+  test.skip(Boolean(isMobile), '管理端流程资产调整在桌面项目执行')
+  const pending = {
+    ...assets[0],
+    id: 'AST-ADMIN-LIST',
+    assetCode: '010600100',
+    name: '列表入口回归电脑',
+    status: '领用待签字',
+    owner: '待签收人',
+    ownerSubject: 'sub-pending'
+  }
+  await installApiMocks(page, { assets: [pending] })
+
+  await page.goto('/assets')
+  await page.getByLabel(`选择${pending.id}`).check()
+  await page.locator('.asset-list-actions').getByRole('button', { name: '操作', exact: true }).click()
+  await page.getByText('状态调整（流程资产）', { exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: '流程资产状态调整' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText(pending.assetCode)
+  await expect(dialog).toContainText('领用待签字')
+  await expect(dialog).toContainText('待签收人')
+  await dialog.locator('.el-radio-button').filter({ hasText: '借用' }).click()
+  await expect(dialog.getByLabel('预计归还日期')).toBeVisible()
+  await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(dialog).toBeHidden()
+})

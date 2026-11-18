@@ -85,6 +85,7 @@ final class AuditActionCatalog {
             case "borrow" -> "借用";
             case "borrow-return" -> "借用归还";
             case "handover" -> "交接";
+            case "admin-status" -> "管理员状态调整";
             case "inbound" -> "入库";
             case "disposal" -> "处置";
             case "cancel" -> "取消";

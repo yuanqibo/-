@@ -12592,6 +12592,8 @@ td .link {
 .receive-return-table td:last-child {
   position: sticky;
   right: 0;
+  width: 160px;
+  min-width: 160px;
   z-index: 1;
   background: #ffffff;
   box-shadow: -8px 0 14px rgba(15, 23, 42, 0.04);
@@ -17223,6 +17225,47 @@ body.is-resizing-column * {
   gap: 12px;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
+}
+
+.asset-admin-status-dialog .admin-status-body {
+  display: grid;
+  gap: 14px;
+}
+
+.admin-status-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-status-label {
+  min-width: 64px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.admin-status-field .el-date-editor {
+  width: 180px;
+}
+
+.admin-status-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.admin-status-reason {
+  display: grid;
+  gap: 8px;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.admin-status-reason em {
+  color: #d14343;
+  font-style: normal;
 }
 
 .handover-mode-row {
