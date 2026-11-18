@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { Download, RefreshLeft, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { exportAuditLogs, fetchAuditLogs } from '../api/audit.api'
 import type { AuditLogItem, AuditLogQuery, AuditLogStats } from '../types/audit'
 
@@ -196,7 +197,7 @@ onBeforeUnmount(() => {
         <p class="audit-log-subtitle">记录管理端资产、审批、盘点、处置、系统配置写操作以及登录/退出事件，成功与失败都会留痕；日志保留 30 天。</p>
       </div>
       <div class="audit-log-header-actions">
-        <el-button :icon="Download" :loading="exporting" :disabled="loading" @click="exportLogs">导出 CSV</el-button>
+        <el-button class="audit-export-button" :icon="Download" :loading="exporting" :disabled="loading" @click="exportLogs">导出 CSV</el-button>
       </div>
     </header>
 
@@ -273,7 +274,7 @@ onBeforeUnmount(() => {
           </template>
         </el-table-column>
         <el-table-column prop="action" label="操作" width="118" show-overflow-tooltip />
-        <el-table-column label="对象" width="180">
+        <el-table-column label="对象" min-width="180">
           <template #default="{ row }">
             <el-tooltip :content="targetLabel(row)" placement="top" :show-after="300" :disabled="targetLabel(row) === '-'">
               <span class="audit-cell-ellipsis">{{ targetLabel(row) }}</span>
@@ -300,18 +301,21 @@ onBeforeUnmount(() => {
     </div>
 
     <footer v-if="!errorMessage && total > 0" class="audit-pagination">
-      <el-pagination
-        background
-        small
-        layout="total, sizes, prev, pager, next"
-        :current-page="page"
-        :page-size="pageSize"
-        :page-sizes="[10, 20, 50, 100]"
-        :total="total"
-        :disabled="loading"
-        @current-change="changePage"
-        @size-change="changePageSize"
-      />
+      <el-config-provider :locale="zhCn">
+        <el-pagination
+          background
+          small
+          :pager-count="5"
+          layout="total, sizes, prev, pager, next"
+          :current-page="page"
+          :page-size="pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          :total="total"
+          :disabled="loading"
+          @current-change="changePage"
+          @size-change="changePageSize"
+        />
+      </el-config-provider>
     </footer>
 
     <el-drawer v-model="detailOpen" title="操作日志详情" size="520px">
@@ -360,8 +364,19 @@ onBeforeUnmount(() => {
 
 .audit-log-header-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.audit-export-button {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.audit-export-button :deep(.el-icon) {
+  font-size: 13px;
 }
 
 .audit-log-title {
@@ -412,6 +427,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   margin: 0;
 }
@@ -440,21 +456,24 @@ onBeforeUnmount(() => {
 }
 
 .audit-filter-date {
-  flex: 0 0 230px;
+  flex: 1 1 220px;
+  max-width: 280px;
 }
 
 .audit-filter-module,
 .audit-filter-result {
-  flex: 0 0 108px;
+  flex: 1 1 100px;
+  max-width: 140px;
 }
 
 .audit-filter-operator {
-  flex: 0 0 132px;
+  flex: 1 1 120px;
+  max-width: 170px;
 }
 
 .audit-filter-keyword {
-  flex: 1 1 160px;
-  min-width: 150px;
+  flex: 0 0 240px;
+  width: 240px;
 }
 
 .audit-filter-actions {
@@ -479,6 +498,16 @@ onBeforeUnmount(() => {
 
 .audit-filter-actions :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+
+.audit-filter-actions :deep(.el-button--primary) {
+  --el-button-bg-color: #1296db;
+  --el-button-border-color: #1296db;
+  --el-button-text-color: #ffffff;
+  --el-button-hover-bg-color: #087ec0;
+  --el-button-hover-border-color: #087ec0;
+  --el-button-active-bg-color: #087ec0;
+  --el-button-active-border-color: #087ec0;
 }
 
 .audit-table-wrap {
@@ -536,7 +565,31 @@ onBeforeUnmount(() => {
 
 .audit-pagination {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  min-height: 38px;
+}
+
+.audit-pagination :deep(.el-pagination) {
+  --el-pagination-font-size: 13px;
+  --el-pagination-button-width: 28px;
+  --el-pagination-button-height: 28px;
+  gap: 2px;
+}
+
+.audit-pagination :deep(.el-pagination .btn-prev),
+.audit-pagination :deep(.el-pagination .btn-next),
+.audit-pagination :deep(.el-pagination .el-pager li) {
+  min-width: 28px;
+  height: 28px;
+  margin: 0 1px;
+  font-size: 13px;
+}
+
+.audit-pagination :deep(.el-pagination__total),
+.audit-pagination :deep(.el-pagination__sizes) {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 
 .audit-detail-params {
