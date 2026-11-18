@@ -124,7 +124,12 @@ const isInstructionRow = (raw: Record<string, string>): boolean => {
   const text = Object.values(raw).join(' ')
   return text.includes('必填项') || text.includes('请勿填写') || text.includes('仅可') || text.includes('格式YYYY')
 }
-const isTemplateSample = (raw: Record<string, string>): boolean => !raw.id && raw.name === 'Thinkpad T430' && raw.category === '笔记本电脑' && raw.brand === 'Thinkpad' && raw.model === 'T430'
+const isTemplateSample = (raw: Record<string, string>): boolean => {
+  const category = (raw.category || '').replace(/\s*\/\s*/g, ' / ')
+  return !raw.id && raw.name === 'Thinkpad T430' &&
+    (category === '笔记本电脑' || category.endsWith(' / 笔记本电脑')) &&
+    raw.brand === 'Thinkpad' && raw.model === 'T430'
+}
 
 const rowDraft = (headers: string[], values: string[], rowNumber: number, mode: AssetImportMode): AssetImportRow => {
   const raw: Record<string, string> = {}

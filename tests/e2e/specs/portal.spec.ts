@@ -1,4 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import JSZip from 'jszip'
 import { assets, installApiMocks, type ApiMockOptions, type ApiMockState } from '../fixtures/api'
 
 const openApp = async (page: Page, path: string, options?: ApiMockOptions): Promise<ApiMockState> => {
@@ -1811,8 +1813,30 @@ test.describe('登录后门户质量回归', () => {
     await page.getByRole('menuitem', { name: '资产导入', exact: true }).click()
     const importDialog = page.getByRole('dialog', { name: '资产导入' })
     await expect(importDialog.getByText('上传表格', { exact: true })).toBeVisible()
-    await expect(importDialog.getByRole('link', { name: /资产导入模板\.xlsx/ })).toBeVisible()
+    await expect(importDialog.getByRole('button', { name: /资产导入模板\.xlsx/ })).toBeVisible()
     await expect(importDialog.getByText('最大数据行数不超过5000行；', { exact: true })).toBeVisible()
+  })
+
+  test('资产导入模板下载包含当前分类树的全部层级', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '资产导入模板下载在桌面项目执行')
+    await openApp(page, '/assets')
+    await page.getByRole('button', { name: '导入/导出', exact: true }).click()
+    await page.getByRole('menuitem', { name: '资产导入', exact: true }).click()
+    const importDialog = page.getByRole('dialog', { name: '资产导入' })
+    const downloadPromise = page.waitForEvent('download')
+    await importDialog.getByRole('button', { name: /资产导入模板\.xlsx/ }).click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename()).toBe('资产导入模板.xlsx')
+    const filePath = await download.path()
+    expect(filePath).toBeTruthy()
+    const zip = await JSZip.loadAsync(await readFile(filePath as string))
+    const sheet = await zip.file('xl/worksheets/sheet4.xml')?.async('string')
+    const workbook = await zip.file('xl/workbook.xml')?.async('string')
+
+    expect(sheet).toContain('IT设备')
+    expect(sheet).toContain('IT设备 / 笔记本电脑')
+    expect(sheet).toContain('IT设备 / 显示器')
+    expect(workbook).toContain('<definedName name="分类列表">\'系统选项\'!$C$2:$C$4</definedName>')
   })
 
   test('资产导入校验分类树中的父级分类并拦截未知分类', async ({ page, isMobile }) => {
@@ -1836,6 +1860,9 @@ test.describe('登录后门户质量回归', () => {
     await input.setInputFiles({ name: '手机分类.xls', mimeType: 'application/vnd.ms-excel', buffer: workbook('手机') })
     await expect(importDialog.locator('.asset-import-status')).toHaveText('可导入 1 条，错误 0 条。')
     await expect(importDialog.getByText('可导入', { exact: true })).toBeVisible()
+
+    await input.setInputFiles({ name: '手机分类路径.xls', mimeType: 'application/vnd.ms-excel', buffer: workbook('移动设备 / 手机 / 苹果手机') })
+    await expect(importDialog.locator('.asset-import-status')).toHaveText('可导入 1 条，错误 0 条。')
 
     await input.setInputFiles({ name: '未知分类.xls', mimeType: 'application/vnd.ms-excel', buffer: workbook('不存在的分类') })
     await expect(importDialog.locator('.asset-import-status')).toContainText('可导入 0 条，错误 1 条。')

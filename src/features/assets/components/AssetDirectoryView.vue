@@ -140,6 +140,7 @@ const importFileInput = ref<HTMLInputElement>()
 const importDragActive = ref(false)
 const importTemplateLink = ref<HTMLAnchorElement>()
 const importTemplateUrl = ref('')
+const assetImportTemplateLoading = ref(false)
 const pickerAction = ref<AssetCommand>('receive')
 const pickerSelection = ref<AssetRecord[]>([])
 const exportLink = ref<HTMLAnchorElement>()
@@ -1492,6 +1493,30 @@ const downloadImportTemplate = async (): Promise<void> => {
   importTemplateLink.value?.click()
   window.setTimeout(() => { URL.revokeObjectURL(importTemplateUrl.value); importTemplateUrl.value = '' }, 0)
 }
+const downloadAssetImportTemplate = async (): Promise<void> => {
+  if (assetImportTemplateLoading.value) return
+  assetImportTemplateLoading.value = true
+  let blobUrl = ''
+  try {
+    const { buildAssetImportTemplate } = await import('../composables/assetImportTemplate')
+    const blob = await buildAssetImportTemplate(store.value.assetCategoryTree || [])
+    blobUrl = URL.createObjectURL(blob)
+    importTemplateUrl.value = blobUrl
+  }
+  catch {
+    importTemplateUrl.value = '/assets/asset-import-template.xlsx'
+    ElMessage.warning('系统分类未能写入模板，已下载内置模板。请刷新页面后重新下载以获取最新分类。')
+  }
+  try {
+    await nextTick()
+    importTemplateLink.value?.click()
+  }
+  finally {
+    if (blobUrl) window.setTimeout(() => { URL.revokeObjectURL(blobUrl); if (importTemplateUrl.value === blobUrl) importTemplateUrl.value = '' }, 0)
+    else window.setTimeout(() => { importTemplateUrl.value = '' }, 0)
+    assetImportTemplateLoading.value = false
+  }
+}
 const openImport = (mode: AssetImportMode): void => {
   importMode.value = mode
   importRows.value = []
@@ -1513,6 +1538,11 @@ const validateImportRows = async (rows: AssetImportRow[]): Promise<AssetImportRo
     if (!row.draft) { validated.push(row); continue }
     const draft = row.draft
     const errors = [...row.errors]
+    if (draft.category) {
+      const originalCategory = String(draft.category)
+      draft.category = resolveManagedCatalogPath(store.value.assetCategoryTree || [], originalCategory)
+      if (String(draft.type || '') === originalCategory) draft.type = draft.category
+    }
     const id = String(draft.id || '').trim()
     const normalizedLocation = normalizeLocation(draft.location)
     if (normalizedLocation) draft.location = normalizedLocation
@@ -2471,7 +2501,7 @@ onBeforeUnmount(clearCreateValidationTimer)
     <el-dialog v-model="importOpen" :title="importTitle" width="min(820px, 94vw)" class="asset-dialog asset-import-dialog" append-to-body>
       <div class="asset-import-form">
         <label class="asset-upload-drop" :class="{ 'drag-over': importDragActive }" tabindex="0" @keydown.enter.prevent="importFileInput?.click()" @keydown.space.prevent="importFileInput?.click()" @dragenter.prevent="importDragActive = true" @dragover.prevent="importDragActive = true" @dragleave.prevent="importDragActive = false" @drop.prevent="dropImportFile"><input ref="importFileInput" type="file" accept=".xls,.xlsx" hidden @change="readImportFile"><span class="upload-cloud" aria-hidden="true">☁</span><strong>{{ importFileName ? '已选择表格' : '上传表格' }}</strong><span data-asset-upload-hint>{{ importFileName ? '点击或拖拽可重新选择文件' : '也可直接拖拽到此处上传(支持格式: xls、xlsx)' }}</span><span v-if="importFileName" class="asset-upload-file">{{ importFileName }} · {{ importFileSize }}</span></label>
-        <a v-if="importMode === 'asset'" class="asset-template-download" href="/assets/asset-import-template.xlsx" :download="importTemplateName">⇩ {{ importTemplateName }}</a>
+        <button v-if="importMode === 'asset'" type="button" class="asset-template-download" :disabled="assetImportTemplateLoading" @click="downloadAssetImportTemplate">⇩ {{ assetImportTemplateLoading ? '生成中…' : importTemplateName }}</button>
         <button v-else-if="importMode !== 'replace'" type="button" class="asset-template-download" @click="downloadImportTemplate">⇩ {{ importTemplateName }}</button>
         <a v-if="importTemplateUrl" ref="importTemplateLink" :href="importTemplateUrl" :download="importTemplateName" hidden>下载</a>
         <div v-if="parsing" class="asset-import-status">正在校验导入文件……</div>
