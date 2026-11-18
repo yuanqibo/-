@@ -108,6 +108,16 @@ asset-portal:
     open-api-base-url: ${FEISHU_STOCKTAKE_NOTIFY_OPEN_API_BASE_URL:https://open.feishu.cn}
     request-timeout: ${FEISHU_STOCKTAKE_NOTIFY_REQUEST_TIMEOUT:10s}
     path: ${FEISHU_STOCKTAKE_NOTIFY_PATH:/assets/stocktake}
+  feishu-action:
+    enabled: ${FEISHU_ACTION_NOTIFY_ENABLED:false}
+    app-id: ${FEISHU_ACTION_NOTIFY_APP_ID:}
+    app-secret: ${FEISHU_ACTION_NOTIFY_APP_SECRET:}
+    open-api-base-url: ${FEISHU_ACTION_NOTIFY_OPEN_API_BASE_URL:https://open.feishu.cn}
+    request-timeout: ${FEISHU_ACTION_NOTIFY_REQUEST_TIMEOUT:10s}
+    receive-return-path: ${FEISHU_ACTION_NOTIFY_RECEIVE_RETURN_PATH:/assets/receive-return}
+    borrow-return-path: ${FEISHU_ACTION_NOTIFY_BORROW_RETURN_PATH:/assets/borrow-return}
+    handover-path: ${FEISHU_ACTION_NOTIFY_HANDOVER_PATH:/assets/handover}
+    requests-path: ${FEISHU_ACTION_NOTIFY_REQUESTS_PATH:/requests}
   store:
     max-keys-per-request: ${STORE_MAX_KEYS_PER_REQUEST:100}
     max-value-bytes: ${STORE_MAX_VALUE_BYTES:10485760}

@@ -18,6 +18,7 @@ import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.asset.AssetService;
 import team.acg.access.assets.ecp.EcpRequestOperatorService;
 import team.acg.access.assets.ecp.EcpDirectoryUserService;
+import team.acg.access.assets.feishu.AssetActionNotificationService;
 import team.acg.access.assets.store.PortalReferenceCatalog;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
@@ -71,6 +72,7 @@ public class BusinessDataController {
     private final ObjectProvider<EcpRequestOperatorService> requestOperators;
     private final ObjectProvider<EcpDirectoryUserService> directoryUsers;
     private final StocktakeService stocktakeService;
+    private final AssetActionNotificationService actionNotifications;
 
     public BusinessDataController(BusinessDataRepository repository, ApprovalRequestRepository approvalRequests,
                                   ObjectMapper mapper,
@@ -85,7 +87,8 @@ public class BusinessDataController {
                                   PortalReferenceCatalog referenceCatalog,
                                   ObjectProvider<EcpRequestOperatorService> requestOperators,
                                   ObjectProvider<EcpDirectoryUserService> directoryUsers,
-                                  StocktakeService stocktakeService) {
+                                  StocktakeService stocktakeService,
+                                  AssetActionNotificationService actionNotifications) {
         this.repository = repository;
         this.approvalRequests = approvalRequests;
         this.mapper = mapper;
@@ -101,6 +104,7 @@ public class BusinessDataController {
         this.requestOperators = requestOperators;
         this.directoryUsers = directoryUsers;
         this.stocktakeService = stocktakeService;
+        this.actionNotifications = actionNotifications;
     }
 
     @GetMapping
@@ -311,6 +315,9 @@ public class BusinessDataController {
             }
         } else {
             created = approvalRequests.create(item);
+        }
+        if (actionNotifications != null) {
+            actionNotifications.notifyRequestCreated(item, identity.orElse(null));
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("item", item, "version", created.version()));
     }

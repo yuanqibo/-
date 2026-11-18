@@ -8,6 +8,8 @@ import com.idanchuang.ecp.sdk.spring.annotation.RequireAnyPermission;
 import com.idanchuang.ecp.sdk.spring.annotation.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
 import team.acg.access.assets.auth.RequestIdentityService;
+import team.acg.access.assets.feishu.AssetActionNotificationService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,13 +28,22 @@ public class AssetController {
     private final AssetCatalogReplacementService replacementService;
     private final RequestIdentityService identityService;
     private final AssetPartyResolver partyResolver;
+    private final AssetActionNotificationService actionNotifications;
 
     public AssetController(AssetService service, AssetCatalogReplacementService replacementService,
                            RequestIdentityService identityService, AssetPartyResolver partyResolver) {
+        this(service, replacementService, identityService, partyResolver, null);
+    }
+
+    @Autowired
+    public AssetController(AssetService service, AssetCatalogReplacementService replacementService,
+                           RequestIdentityService identityService, AssetPartyResolver partyResolver,
+                           AssetActionNotificationService actionNotifications) {
         this.service = service;
         this.replacementService = replacementService;
         this.identityService = identityService;
         this.partyResolver = partyResolver;
+        this.actionNotifications = actionNotifications;
     }
 
     @GetMapping
@@ -124,7 +135,12 @@ public class AssetController {
             fields.put("operatorSubject", identity.directorySubject());
         });
         partyResolver.normalizeCommand(action, fields);
-        return Map.of("items", AssetResponseCompactor.compact(service.execute(action, command.assetIds(), fields)));
+        List<JsonNode> items = service.execute(action, command.assetIds(), fields);
+        if (actionNotifications != null) {
+            actionNotifications.notifyCommand(action, fields, command.assetIds(), items,
+                identityService.current(request).orElse(null));
+        }
+        return Map.of("items", AssetResponseCompactor.compact(items));
     }
 
     private String text(String value) {
