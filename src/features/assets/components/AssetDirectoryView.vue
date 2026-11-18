@@ -9,6 +9,7 @@ import { buildManagedCatalogTree, flattenManagedCatalog, managedCatalogNames, no
 import type { AssetImportMode } from '../composables/parseAssetWorkbook'
 import { useAssets } from '../composables/useAssets'
 import { ASSET_PURCHASE_METHOD_OPTIONS, displayAssetCode, displayAssetOwner, displayAssetStatus, isOffboardedAssetOwner, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
+import { legacyLifecycleActor, operationEventActor, operationEventTime, parseLifecycleEvent, type AssetLifecycleEvent } from '../utils/assetLifecycle'
 import { hasPortalPermission } from '../../../authz/permission-aliases'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 import type { AssetOrderPrintKind } from './AssetOrderPrintPreview.vue'
@@ -531,7 +532,7 @@ const operationAsset = (record: AssetOperationRecord): AssetRecord => {
     department: String(record.department || current?.department || ''),
     company: String(record.company || current?.company || current?.ownerCompany || ''),
     location: String(record.location || current?.location || ''),
-    custodian: String(record.operator || current?.custodian || ''),
+    custodian: String(record.operator || ''),
     model: String(record.assetModel || current?.model || ''),
     brand: String(record.assetBrand || current?.brand || ''),
     sn: String(record.assetSn || current?.sn || ''),
@@ -588,7 +589,7 @@ const matchesReceiveFilters = (item: AssetRecord): boolean => matchesFlowQuery(i
   && equals(item.operationStatus || item.status, receiveAdvanced.status)
   && contains(item.operationId, receiveAdvanced.id)
   && dateInRange(item.operationDate, receiveAdvanced.dateRange)
-  && contains(item.operator || item.custodian, receiveAdvanced.handler)
+  && contains(item.operator, receiveAdvanced.handler)
   && contains(item.owner, receiveAdvanced.receiver)
   && contains(item.company, receiveAdvanced.company)
   && contains(item.department, receiveAdvanced.department)
@@ -605,7 +606,7 @@ const matchesReceiveFilters = (item: AssetRecord): boolean => matchesFlowQuery(i
 const matchesBorrowFilters = (item: AssetRecord): boolean => matchesFlowQuery(item)
   && equals(item.operationStatus || item.status, borrowAdvanced.status)
   && contains(item.operationId, borrowAdvanced.id)
-  && contains(item.operator || item.custodian, borrowAdvanced.handler)
+  && contains(item.operator, borrowAdvanced.handler)
   && contains(item.owner, borrowAdvanced.borrower)
   && dateInRange(item.operationDate, borrowAdvanced.borrowDateRange)
   && dateInRange(item.expectedReturnDate, borrowAdvanced.expectedReturnDateRange)
@@ -769,14 +770,13 @@ function formatOperationTime(value: unknown): string {
   return `${parsed.getFullYear()}-${padTimePart(parsed.getMonth() + 1)}-${padTimePart(parsed.getDate())} ${padTimePart(parsed.getHours())}:${padTimePart(parsed.getMinutes())}`
 }
 function formatHistoricalOperationTime(value: unknown): string {
-  if (isReliableOperationTime(value)) return formatOperationTime(value)
-  const now = new Date()
-  return `${now.getFullYear()}-${padTimePart(now.getMonth() + 1)}-${padTimePart(now.getDate())}`
+  const formatted = formatOperationTime(value)
+  return formatted === '-' ? '时间未知' : formatted
 }
 function operationDate(item: AssetRecord): string { return formatOperationTime(item.operationDate || item.receiveDate || item.borrowDate || item.purchaseDate) }
 const handoverCellValue = (item: AssetRecord, key: HandoverColumnKey): string => {
   const values: Partial<Record<HandoverColumnKey, unknown>> = {
-    operator: item.operator || item.custodian,
+    operator: item.operator || '',
     receiver: item.owner,
     receiverCompany: item.company,
     receiverDepartment: item.department,
@@ -1680,13 +1680,7 @@ const operationTypeForLifecycle = (action: string): AssetOperationRecord['type']
   return ''
 }
 const operationTimestampForLifecycle = (record: AssetOperationRecord, action: string): string => {
-  const eventTime = action.includes('打回')
-    ? record.rejectedAt
-    : action.includes('取消') || action.includes('终止')
-      ? record.cancelledAt
-      : action.includes('签收') || action.includes('签字')
-        ? record.signedAt
-        : undefined
+  const eventTime = operationEventTime(record, action)
   return formatHistoricalOperationTime(isReliableOperationTime(eventTime) ? eventTime : record.createdAt || eventTime)
 }
 type DetailOperationRow = {
@@ -1722,11 +1716,13 @@ const operationOrderLabel = (action: string, record?: AssetOperationRecord): str
   return '操作单号'
 }
 const isOperationFollowUp = (action: string): boolean => /签收|签字|打回|取消|终止|延期/.test(action)
+const isReceiptOrHandoverFollowUp = (action: string): boolean =>
+  /签收|签字|打回|交接/.test(action) && /签收|签字|打回|取消|终止/.test(action)
 const operationContent = (item: AssetRecord, record: AssetOperationRecord | undefined,
-                          action: string, description: unknown): string => {
+                          action: string, description: unknown, operatorOverride = ''): string => {
   const base = detailValue(description)
   const name = detailValue(record?.assetName || item.name) || '该资产'
-  const operator = detailValue(record?.operator || item.custodian) || '系统'
+  const operator = detailValue(operatorOverride) || detailValue(operationEventActor(record, action)) || '未提供操作人'
   const party = detailValue(record?.party || item.owner)
   const previousParty = detailValue(record?.previousParty)
   const company = detailValue(record?.company || item.company)
@@ -1810,56 +1806,62 @@ const operationContent = (item: AssetRecord, record: AssetOperationRecord | unde
   return parts.join('；') || fallback
 }
 const detailOperationRows = (item: AssetRecord): DetailOperationRow[] => {
-  const lifecycle = Array.isArray(item.lifecycle) ? item.lifecycle.filter((entry): entry is [string, string, string] => Array.isArray(entry)) : []
-  const history: Array<[string, string, string]> = lifecycle.length
-    ? lifecycle.map((entry) => [String(entry[0] || ''), String(entry[1] || ''), String(entry[2] || '')])
-    : [[item.purchaseDate || '', '资产入库', '资产进入资产台账']]
+  const lifecycle = Array.isArray(item.lifecycle)
+    ? item.lifecycle.map(parseLifecycleEvent).filter((entry): entry is AssetLifecycleEvent => entry !== null)
+    : []
+  const history: AssetLifecycleEvent[] = lifecycle.length
+    ? lifecycle
+    : [{ time: item.purchaseDate || '', action: '资产入库', description: '资产进入资产台账', operator: '', operatorSubject: '', operatorAccount: '' }]
   const candidates = operations.value
     .filter((record) => record.assetId === item.id)
     .sort((left, right) => String(left.createdAt || left.date).localeCompare(String(right.createdAt || right.date)))
-  const hasUsageHistory = history.some(([, action]) => /领用|借用|交接/.test(action))
-    || candidates.some((record) => ['RECEIVE', 'BORROW', 'HANDOVER'].includes(record.type))
-  if (!hasUsageHistory && detailValue(item.owner) && detailValue(item.owner) !== '未分配') {
-    const inferredAction = ['借用', '借用中'].includes(item.status) ? '资产借用' : '资产领用'
-    const inferredDate = item.receiveDate || item.borrowDate || item.purchaseDate || ''
-    history.push([inferredDate, inferredAction, `${item.owner} ${inferredAction.replace('资产', '')} ${item.name}`])
-  }
   const used = new Set<string>()
-  const rows: DetailOperationRow[] = history.map(([time, action, description], index) => {
+  const operationDay = (record: AssetOperationRecord, action: string): string => {
+    const value = String(operationEventTime(record, action) || '').trim()
+    return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : ''
+  }
+  const rows: DetailOperationRow[] = history.map((event, index) => {
+    const { time, action, description } = event
     const lifecycleTime = String(time || '').trim()
     const lifecycleDay = /^\d{4}-\d{2}-\d{2}/.test(lifecycleTime) ? lifecycleTime.slice(0, 10) : ''
     const legacyDate = /^\d{4}-\d{2}-\d{2}$/.test(lifecycleTime)
-    if (lifecycleDay) {
+    const followUp = isReceiptOrHandoverFollowUp(action)
+    if (lifecycleDay && (operationTypeForLifecycle(action) || followUp)) {
       const type = operationTypeForLifecycle(action)
-      const candidate = type
-        ? candidates.find((record) => !used.has(record.id) && record.type === type && (!record.date || record.date === lifecycleDay))
-          || candidates.find((record) => !used.has(record.id) && record.type === type)
-        : undefined
-      const followUpCandidate = isOperationFollowUp(action)
-        ? candidates.slice().reverse().find((record) => !type || record.type === type)
-          || candidates.slice().reverse().find((record) => ['RECEIVE', 'BORROW', 'HANDOVER'].includes(record.type))
-        : undefined
-      const matchedCandidate = candidate || followUpCandidate
+      const typed = type ? candidates.filter((record) => record.type === type) : []
+      const pool = typed.length
+        ? typed
+        : candidates.filter((record) => ['RECEIVE', 'BORROW', 'HANDOVER'].includes(record.type))
+      const matchedCandidate = followUp
+        ? pool.slice().reverse().find((record) => operationDay(record, action) === lifecycleDay)
+          || pool.slice().reverse().find((record) => record.date === lifecycleDay)
+          || pool.slice().reverse()[0]
+        : pool.find((record) => !used.has(record.id) && operationDay(record, action) === lifecycleDay)
+          || pool.find((record) => !used.has(record.id))
       if (matchedCandidate) {
-        if (!isOperationFollowUp(action)) used.add(matchedCandidate.id)
+        used.add(matchedCandidate.id)
+        const operator = event.operator || operationEventActor(matchedCandidate, action)
+          || legacyLifecycleActor(action, description) || '未提供操作人'
         return {
           time: operationTimestampForLifecycle(matchedCandidate, action),
-          operator: detailValue(matchedCandidate.operator) || detailValue(item.custodian) || '-',
+          operator,
           channel: detailValue(matchedCandidate.sourceType) || '网页',
           action,
-          content: operationContent(item, matchedCandidate, action, description),
+          content: operationContent(item, matchedCandidate, action, description, operator),
           precise: isReliableOperationTime(matchedCandidate.createdAt) || isReliableOperationTime(matchedCandidate.signedAt)
             || isReliableOperationTime(matchedCandidate.cancelledAt) || isReliableOperationTime(matchedCandidate.rejectedAt),
           order: index
         }
       }
     }
+    const lifecycleOperator = event.operator || legacyLifecycleActor(action, description)
+    const operator = lifecycleOperator || '未提供操作人'
     return {
       time: formatHistoricalOperationTime(time),
-      operator: detailValue(item.custodian) || '-',
-      channel: '网页',
+      operator,
+      channel: event.operator ? '网页' : '历史记录',
       action,
-      content: operationContent(item, undefined, action, description),
+      content: operationContent(item, undefined, action, description, lifecycleOperator),
       precise: !legacyDate && isReliableOperationTime(time),
       order: index
     }
@@ -1869,7 +1871,7 @@ const detailOperationRows = (item: AssetRecord): DetailOperationRow[] => {
     const action = operationActionLabel(record)
     rows.push({
       time: operationTimestampForLifecycle(record, action),
-      operator: detailValue(record.operator) || detailValue(item.custodian) || '-',
+      operator: operationEventActor(record, action) || '未提供操作人',
       channel: detailValue(record.sourceType) || '网页',
       action,
       content: operationContent(item, record, action, ''),

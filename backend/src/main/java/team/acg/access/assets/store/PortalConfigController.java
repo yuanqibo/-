@@ -73,7 +73,7 @@ public class PortalConfigController {
             ? Map.of(config.key(), value, "assetCategoryTreeVersion", TextNode.valueOf("server-" + Instant.now().toEpochMilli()))
             : Map.of(config.key(), value);
         Instant updatedAt = repository.saveAll(values);
-        int updatedAssets = assetService.applyReferenceChanges(referenceChange);
+        int updatedAssets = assetService.applyReferenceChanges(referenceChange, actor(servletRequest));
         return Map.of("ok", true, "domain", domain, "updatedAssets", updatedAssets, "updatedAt", updatedAt);
     }
 
@@ -127,6 +127,12 @@ public class PortalConfigController {
             throw new IllegalArgumentException("Portal configuration cannot be null");
         }
         return request.value();
+    }
+
+    private AssetService.Actor actor(HttpServletRequest request) {
+        return identityService.current(request)
+            .map(identity -> new AssetService.Actor(identity.name(), identity.account(), identity.directorySubject()))
+            .orElse(AssetService.Actor.SYSTEM);
     }
 
     private void requireCatalogPermissions(HttpServletRequest request, String key,

@@ -43,7 +43,9 @@ class PortalConfigReferenceIntegrationTest {
         mvc.perform(get("/api/assets"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].category").value("办公电脑"))
-            .andExpect(jsonPath("$.items[0].location").value("B区"));
+            .andExpect(jsonPath("$.items[0].location").value("B区"))
+            .andExpect(jsonPath("$.items[0].lifecycle[1][1]").value("基础数据联动"))
+            .andExpect(jsonPath("$.items[0].lifecycle[1][3]").value("系统"));
 
         mvc.perform(put("/api/config/catalog/locations").contentType(MediaType.APPLICATION_JSON).content("""
             {"value":[{"id":"loc-hq","name":"总部","children":[]}]}

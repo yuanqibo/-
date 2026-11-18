@@ -265,14 +265,15 @@ class AssetControllerTest {
             .andExpect(status().isOk());
 
         mvc.perform(post("/api/assets/commands/receive").contentType(MediaType.APPLICATION_JSON).content("""
-            {"assetIds":["PC-CMD"],"fields":{"receiver":"李雷","receiverSubject":"user-1","department":"研发部","company":"默认公司","email":"lilei@example.com","location":"总部","date":"2026-07-10"}}
+            {"assetIds":["PC-CMD"],"fields":{"receiver":"李雷","receiverSubject":"user-1","department":"研发部","company":"默认公司","email":"lilei@example.com","location":"总部","date":"2026-07-10","operator":"管理员"}}
             """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].status").value("领用"))
             .andExpect(jsonPath("$.items[0].owner").value("李雷"))
             .andExpect(jsonPath("$.items[0].email").value("lilei@example.com"))
             .andExpect(jsonPath("$.items[0].lifecycle[1][0]").value(matchesPattern("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}")))
-            .andExpect(jsonPath("$.items[0].lifecycle[1][1]").value("资产领用"));
+            .andExpect(jsonPath("$.items[0].lifecycle[1][1]").value("资产领用"))
+            .andExpect(jsonPath("$.items[0].lifecycle[1][3]").value("管理员"));
 
         mvc.perform(post("/api/assets/commands/borrow").contentType(MediaType.APPLICATION_JSON).content("""
             {"assetIds":["PC-CMD"],"fields":{"borrower":"韩梅梅","location":"总部","date":"2026-07-10","expectedReturnDate":"2026-07-20"}}
@@ -359,7 +360,8 @@ class AssetControllerTest {
             .andExpect(jsonPath("$.item.company").value(""))
             .andExpect(jsonPath("$.item.department").value(""))
             .andExpect(jsonPath("$.item.receiveDate").value(""))
-            .andExpect(jsonPath("$.item.lifecycle[0][1]").value("资产入库"));
+            .andExpect(jsonPath("$.item.lifecycle[0][1]").value("资产入库"))
+            .andExpect(jsonPath("$.item.lifecycle[0][3]").value("系统"));
     }
 
     @Test
@@ -499,6 +501,7 @@ class AssetControllerTest {
             .andExpect(jsonPath("$.items[0].status").value("领用"))
             .andExpect(jsonPath("$.items[0].owner").value("新使用人"))
             .andExpect(jsonPath("$.items[0].ownerSubject").value("user-new"))
+            .andExpect(jsonPath("$.items[0].lifecycle[3][3]").value("管理员"))
             .andExpect(jsonPath("$.items[0].handoverPreviousOwner").doesNotExist());
 
         mvc.perform(post("/api/assets/commands/handover").contentType(MediaType.APPLICATION_JSON).content("""

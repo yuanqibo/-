@@ -735,7 +735,7 @@ const optimisticOperationRecords = (action: AssetCommand, assetIds: string[], fi
         initialStatus: operationStatus,
         date,
         createdAt: now,
-        operator: String(fields.operator || item.custodian || ''),
+        operator: String(fields.operator || ''),
         party: keepsPreviousParty ? String(item.owner || '') : nextParty || String(item.owner || ''),
         partySubject: keepsPreviousParty ? String(item.ownerSubject || '') : nextPartySubject || String(item.ownerSubject || ''),
         company: keepsPreviousParty ? String(item.company || '') : String(fields.company || item.company || ''),

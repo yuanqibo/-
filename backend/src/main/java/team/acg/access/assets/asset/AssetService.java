@@ -314,6 +314,7 @@ public class AssetService {
         if (drafts == null || drafts.isEmpty() || drafts.size() > MAX_ASSETS) {
             throw new IllegalArgumentException("Asset replacement requires between 1 and 5000 rows");
         }
+        Actor trustedActor = actor == null ? Actor.SYSTEM : actor;
         repository.lockForWrite();
         Map<String, AssetRepository.AssetRecord> existingRecords = repository.findAllRecords();
         Map<String, JsonNode> existing = new LinkedHashMap<>();
@@ -364,9 +365,9 @@ public class AssetService {
                 if (!asset.has("purchaseMethod")) asset.put("purchaseMethod", "采购");
                 if (!asset.has("purchaseDate")) asset.put("purchaseDate", today);
                 if (!asset.has("receiveDate")) asset.put("receiveDate", asset.path("ownerSubject").asText("").isBlank() ? "" : today);
-                if (!asset.has("custodian")) asset.put("custodian", actor == null ? "系统" : actor.name());
+                if (!asset.has("custodian")) asset.put("custodian", trustedActor.name());
                 ArrayNode lifecycle = mapper.createArrayNode();
-                lifecycle.add(mapper.createArrayNode().add(operationTimestamp()).add("资产清单替换").add("通过完整资产清单导入"));
+                lifecycle.add(lifecycleEntry(operationTimestamp(), "资产清单替换", "通过完整资产清单导入", trustedActor));
                 asset.set("lifecycle", lifecycle);
             }
             String status = normalizeReplacementStatus(requiredText(draft, "status", 32));
@@ -390,7 +391,6 @@ public class AssetService {
         Instant now = Instant.now();
         repository.replaceAll(replacement, existingRecords, now);
         auditChanges(existing, replacement, now);
-        Actor trustedActor = actor == null ? Actor.SYSTEM : actor;
         replacement.stream().filter(asset -> !existing.containsKey(asset.path("id").asText()))
             .forEach(asset -> recordInitialOperations(asset, trustedActor));
         return replacement;
@@ -489,8 +489,9 @@ public class AssetService {
             ArrayNode lifecycle = asset.path("lifecycle").isArray()
                 ? (ArrayNode) asset.path("lifecycle").deepCopy() : mapper.createArrayNode();
             Actor trusted = actor == null ? Actor.SYSTEM : actor;
-            lifecycle.add(mapper.createArrayNode().add(operationTimestamp()).add("盘点盘亏")
-                .add(trusted.name() + " 在盘点“" + (stocktakeName == null ? "" : stocktakeName.trim()) + "”中确认盘亏"));
+            lifecycle.add(lifecycleEntry(operationTimestamp(), "盘点盘亏",
+                trusted.name() + " 在盘点“" + (stocktakeName == null ? "" : stocktakeName.trim()) + "”中确认盘亏",
+                trusted));
             asset.set("lifecycle", lifecycle);
             return asset;
         }).toList();
@@ -572,10 +573,12 @@ public class AssetService {
             if (!ids.add(id)) throw new IllegalArgumentException("Asset id already exists: " + id);
             prepared.add(item);
         }
-        List<JsonNode> created = prepared.stream().map(this::buildAsset).map(JsonNode.class::cast).toList();
+        Actor trustedActor = actor == null ? Actor.SYSTEM : actor;
+        List<JsonNode> created = prepared.stream()
+            .map(draft -> (JsonNode) buildAsset(draft, trustedActor))
+            .toList();
         assets.addAll(0, created);
         replaceAll(assets);
-        Actor trustedActor = actor == null ? Actor.SYSTEM : actor;
         created.forEach(asset -> recordInitialOperations(asset, trustedActor));
         return created;
     }
@@ -587,8 +590,9 @@ public class AssetService {
         }
     }
 
-    private ObjectNode buildAsset(JsonNode draft) {
+    private ObjectNode buildAsset(JsonNode draft, Actor actor) {
         if (draft == null || !draft.isObject()) throw new IllegalArgumentException("Asset draft must be an object");
+        Actor trustedActor = actor == null ? Actor.SYSTEM : actor;
         ObjectNode asset = mapper.createObjectNode();
         Set<String> allowed = Set.of("id", "name", "category", "type", "model", "sn", "assetTag", "image",
             "owner", "ownerSubject", "custodian", "department", "departmentUnionId", "location", "supplier",
@@ -609,8 +613,11 @@ public class AssetService {
         asset.put("status", Set.of("故障", "维修", "维修中").contains(condition) ? "维修中" : assigned ? "领用" : "空闲");
         ArrayNode lifecycle = mapper.createArrayNode();
         String operationTime = operationTimestamp();
-        lifecycle.add(mapper.createArrayNode().add(operationTime).add("资产入库").add("通过新增资产表单录入"));
-        if (assigned) lifecycle.add(mapper.createArrayNode().add(operationTime).add("资产领用").add(owner + " 领用 " + asset.path("name").asText()));
+        lifecycle.add(lifecycleEntry(operationTime, "资产入库", "通过新增资产表单录入", trustedActor));
+        if (assigned) {
+            lifecycle.add(lifecycleEntry(operationTime, "资产领用",
+                owner + " 领用 " + asset.path("name").asText(), trustedActor));
+        }
         asset.set("lifecycle", lifecycle);
         return asset;
     }
@@ -1056,7 +1063,7 @@ public class AssetService {
         operation.put("date", operationDate);
         operation.put("assetStatusBefore", previous == null ? "" : previous.path("status").asText());
         operation.put("assetStatusAfter", asset.path("status").asText());
-        operation.put("operator", fields.path("operator").asText(asset.path("custodian").asText("系统")));
+        operation.put("operator", fields.path("operator").asText("未提供操作人"));
         operation.put("operatorSubject", fields.path("operatorSubject").asText(""));
         operation.put("party", operationParty(type, asset, previous));
         operation.put("partySubject", operationPartySubject(type, asset, previous));
@@ -1327,19 +1334,27 @@ public class AssetService {
             throw new IllegalArgumentException("Asset import operations must exactly match asset ids; missing="
                 + missing + ", extra=" + extra);
         }
+        Actor actor = actorFrom(fields);
         Map<String, JsonNode> result = new LinkedHashMap<>();
         assetIds.forEach(assetId -> {
             JsonNode operation = operations.get(assetId);
             if (operation == null || !operation.isObject()) {
                 throw new IllegalArgumentException("Asset import operation must be an object: " + assetId);
             }
-            result.put(assetId, operation);
+            ObjectNode normalized = (ObjectNode) operation.deepCopy();
+            putActor(normalized, actor);
+            result.put(assetId, normalized);
         });
         return result;
     }
 
     @Transactional
     public int applyReferenceChanges(PortalReferenceCatalog.ReferenceChange change) {
+        return applyReferenceChanges(change, Actor.SYSTEM);
+    }
+
+    @Transactional
+    public int applyReferenceChanges(PortalReferenceCatalog.ReferenceChange change, Actor actor) {
         if (change == null || !change.applies()) return 0;
         boolean location = "location".equals(change.field());
         Set<String> allowedLocationNames = location ? referenceCatalog.locationNames() : Set.of();
@@ -1372,6 +1387,7 @@ public class AssetService {
                 if ("category".equals(change.field())) asset.put("type", replacement);
                 ObjectNode fields = mapper.createObjectNode();
                 fields.put("date", java.time.LocalDate.now().toString());
+                putActor(fields, actor);
                 lifecycle(asset, fields, "基础数据联动", ("category".equals(change.field()) ? "资产分类" : "所在位置")
                     + "由 " + current + " 更新为 " + nextValue);
                 assets.set(index, asset);
@@ -1500,8 +1516,22 @@ public class AssetService {
 
     private void lifecycle(ObjectNode asset, JsonNode fields, String action, String description) {
         ArrayNode history = asset.path("lifecycle").isArray() ? (ArrayNode) asset.path("lifecycle") : mapper.createArrayNode();
-        history.add(mapper.createArrayNode().add(operationTimestamp()).add(action).add(description));
+        history.add(lifecycleEntry(operationTimestamp(), action, description, actorFrom(fields)));
         asset.set("lifecycle", history);
+    }
+
+    private ArrayNode lifecycleEntry(String time, String action, String description, Actor actor) {
+        Actor value = actor == null ? Actor.SYSTEM : actor;
+        return mapper.createArrayNode().add(time).add(action).add(description)
+            .add(value.name()).add(value.subject()).add(value.account());
+    }
+
+    private Actor actorFrom(JsonNode fields) {
+        if (fields == null) return new Actor("未提供操作人", "", "");
+        String name = fields.path("operator").asText("").trim();
+        if (name.isBlank()) return new Actor("未提供操作人", "", "");
+        return new Actor(name, fields.path("operatorAccount").asText(""),
+            fields.path("operatorSubject").asText(""));
     }
 
     private String operationTimestamp() {

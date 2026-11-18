@@ -188,4 +188,43 @@ describe('asset directory render smoke', () => {
     expect(wrapper.find('.public-receive-corner').exists()).toBe(true)
     wrapper.unmount()
   })
+
+  it('never labels the asset administrator as the operator and does not invent receive history', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const historyAsset = {
+      ...assets[0], id: 'HISTORY-ASSET', assetCode: '010100398', owner: '未分配', status: '空闲', custodian: '周洲',
+      lifecycle: [
+        ['2026-11-18 14:18', '管理员状态调整', '袁其博 将 ThinkPad E14 从 交接待签字 调整为 空闲：test'],
+        ['2026-11-18 13:46', '基础数据联动', '资产分类由 器械设备 更新为 后勤设备']
+      ]
+    }
+    const assignedAsset = {
+      ...historyAsset, id: 'ASSIGNED-ASSET', assetCode: '080300001', owner: '曹晓文', status: '领用',
+      lifecycle: [['2026-11-18 13:46', '基础数据联动', '资产分类由 器械设备 更新为 后勤设备']]
+    }
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: [historyAsset, assignedAsset] }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = mount(AssetDirectoryView, {
+      props: { mode: 'list' },
+      global: {
+        stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: true, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+        directives: { loading: {}, 'resizable-columns': {} }
+      }
+    })
+    await wrapper.vm.$nextTick()
+    const state = (wrapper.vm as unknown as { $: { setupState: { detailOperationRows: (item: typeof historyAsset) => Array<{ operator: string; action: string }> } } }).$.setupState
+    const historyRows = state.detailOperationRows(historyAsset)
+    expect(historyRows.find((row) => row.action === '管理员状态调整')?.operator).toBe('袁其博')
+    expect(historyRows.find((row) => row.action === '基础数据联动')?.operator).toBe('未提供操作人')
+    expect(historyRows.some((row) => row.operator === '周洲')).toBe(false)
+    const assignedRows = state.detailOperationRows(assignedAsset)
+    expect(assignedRows.some((row) => row.action === '资产领用')).toBe(false)
+    expect(assignedRows.every((row) => row.operator !== '周洲')).toBe(true)
+    wrapper.unmount()
+  })
 })

@@ -1,6 +1,8 @@
 /** Standard acquisition channels supported by the asset system. */
 export const ASSET_PURCHASE_METHOD_OPTIONS = ['采购', '租赁', '自购', '调拨', '其他'] as const
 
+export type AssetLifecycleEntry = [string, string, string, string?, string?, string?]
+
 export type AssetRecord = {
   id: string
   /** Stable target primary key; assetCode is the human-readable source code when available. */
@@ -52,7 +54,7 @@ export type AssetRecord = {
   note?: string
   image?: string
   tags?: string[]
-  lifecycle?: Array<[string, string, string]>
+  lifecycle?: AssetLifecycleEntry[]
   [key: string]: unknown
 }
 
@@ -198,6 +200,7 @@ export type AssetOperationRecord = {
   lastEventAt?: string
   date?: string
   operator?: string
+  operatorSubject?: string
   party?: string
   partySubject?: string
   company?: string
@@ -226,6 +229,8 @@ export type AssetOperationRecord = {
   assetOwnerCompany?: string
   noticeContent?: string
   rejectionReason?: string
+  rejectedBy?: string
+  cancelledBy?: string
   [key: string]: unknown
 }
 

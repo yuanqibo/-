@@ -22,7 +22,7 @@ const isInbound = computed(() => props.kind === 'inbound')
 const text = (value: unknown): string => String(value ?? '').trim() || '-'
 const orderNumber = (row: AssetRecord): string => text(row.operationId || row.inboundOrderId)
 const operationDate = (row: AssetRecord): string => text(row.operationDate || row.receiveDate || row.borrowDate || row.purchaseDate)
-const operator = (row: Partial<AssetRecord>): string => text(row.operator || row.custodian)
+const operator = (row: Partial<AssetRecord>): string => text(row.operator)
 const money = (value: unknown): string => `¥${Number(value || 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
 const summary = computed(() => {
   const categories = Array.from(new Set(props.rows.map((row) => row.category).filter(Boolean))).join('、') || '-'
