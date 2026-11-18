@@ -1858,7 +1858,7 @@ test.describe('登录后门户质量回归', () => {
         supplier: '测试供应商', price: 3000, purchaseDate: '2026-07-01', warrantyDate: '2029-07-01', purchaseMethod: '采购', condition: '正常', note: ''
       }
     ]
-    await openApp(page, '/assets', { assets: contextAssets })
+    const state = await openApp(page, '/assets', { assets: contextAssets })
 
     const search = page.getByRole('searchbox', { name: '搜索资产', exact: true })
     const expectMainList = async (): Promise<void> => {
@@ -1890,6 +1890,18 @@ test.describe('登录后门户质量回归', () => {
     await editDialog.getByRole('button', { name: '确定', exact: true }).click()
     await expect(editDialog).toBeHidden()
     await expectMainList()
+
+    const editRequest = [...state.requests].reverse().find((request) =>
+      request.method === 'POST' && request.path.endsWith('/commands/edit'))
+    const editFields = (editRequest?.body as { fields?: Record<string, unknown> } | undefined)?.fields || {}
+    expect(editFields).toMatchObject({
+      name: '袁其博的笔记本', category: 'IT设备', brand: '测试品牌', ownerCompany: '示例公司',
+      custodian: '资产管理员', location: '杭州仓库', purchaseDate: '2026-07-01'
+    })
+    for (const key of ['owner', 'ownerSubject', 'status', 'receiveDate', 'borrowDate', 'returnDate',
+      'expectedReturnDate', 'handoverDate', 'handoverType', 'lifecycle', 'condition']) {
+      expect(editFields).not.toHaveProperty(key)
+    }
   })
 
   test('领用退库新增入口的位置选择默认收起且员工申领不提供新增', async ({ page, isMobile }) => {

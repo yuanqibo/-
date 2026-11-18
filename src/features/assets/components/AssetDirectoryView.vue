@@ -1271,17 +1271,34 @@ const emptyEditForm = (): EditForm => ({
   name: '', category: '', company: '', department: '', ownerCompany: '', condition: '', location: '', custodian: '', brand: '', model: '',
   price: undefined, purchaseDate: '', purchaseMethod: '', orderNo: '', unit: '', usageMonths: '', rent: undefined, note: ''
 })
+const EDIT_FORM_KEYS = Object.keys(emptyEditForm()) as Array<keyof EditForm>
+const EDIT_SUBMIT_FIELDS = new Set<keyof EditForm>([
+  'name', 'category', 'company', 'department', 'ownerCompany', 'location', 'custodian', 'brand', 'model',
+  'price', 'purchaseDate', 'purchaseMethod', 'orderNo', 'unit', 'rent', 'note'
+])
 const editForm = reactive<EditForm>(emptyEditForm())
 const editSource = computed(() => assets.value.find((item) => item.id === editIds.value[0]))
+const resetEditForm = (source?: AssetRecord): void => {
+  const form = emptyEditForm()
+  if (source) {
+    const values = source as unknown as Record<string, unknown>
+    for (const key of EDIT_FORM_KEYS) {
+      const value = values[key]
+      if (value !== undefined && value !== null) (form as unknown as Record<string, unknown>)[key] = value
+    }
+    form.ownerCompany = source.ownerCompany || source.company || ''
+    form.condition = source.condition || source.status || ''
+  }
+  for (const key of Object.keys(editForm)) delete (editForm as unknown as Record<string, unknown>)[key]
+  Object.assign(editForm, form)
+}
 const openEdit = async (items: AssetRecord[], batch = false): Promise<void> => {
   if (!items.length) { ElMessage.warning('请先选择资产'); return }
   await Promise.all([loadStore(), loadAuthorizedAdministrators()])
   editAction.value = batch ? 'batch-edit' : 'edit'
   editIds.value = items.map((item) => item.id)
   const source = items[0]
-  Object.assign(editForm, batch ? emptyEditForm() : {
-    ...emptyEditForm(), ...source, ownerCompany: source.ownerCompany || source.company || '', condition: source.condition || source.status || ''
-  })
+  resetEditForm(batch ? undefined : source)
   editForm.location = normalizeLocation(editForm.location)
   editOpen.value = true
 }
@@ -1294,7 +1311,8 @@ const submitEdit = async (): Promise<void> => {
   }
   const allowedBatchFields = new Set(['company', 'department', 'condition', 'location', 'purchaseMethod', 'note'])
   const entries = Object.entries(editForm).filter(([key, value]) =>
-    (editAction.value === 'edit' ? key !== 'condition' : allowedBatchFields.has(key)) && (editAction.value === 'edit' || value !== '' && value !== null && value !== undefined)
+    (editAction.value === 'edit' ? EDIT_SUBMIT_FIELDS.has(key as keyof EditForm) : allowedBatchFields.has(key))
+    && (editAction.value === 'edit' || value !== '' && value !== null && value !== undefined)
   )
   if (editAction.value === 'edit' && (!editForm.name || !editForm.category || !editForm.custodian || !editForm.brand || !editForm.ownerCompany || !editForm.location || !editForm.purchaseDate || !editForm.purchaseMethod)) {
     ElMessage.warning('请完整填写必填的资产信息')
@@ -1306,10 +1324,7 @@ const submitEdit = async (): Promise<void> => {
     const fields = Object.fromEntries(entries)
     if (editAction.value === 'edit') fields.type = editForm.category
     else fields.date = new Date().toISOString().slice(0, 10)
-    await command(editAction.value, editIds.value, fields, {
-      optimistic: true,
-      onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '修改资产失败，已恢复原状态')
-    })
+    await command(editAction.value, editIds.value, fields)
     editOpen.value = false
     selected.value = []
     await returnToAssetList()
