@@ -103,6 +103,7 @@ roles:
       - asset:integration:create
       - asset:integration:update
       - asset:form:view
+      - asset:audit_log:view
       - asset:form:create
       - asset:form:update
       - asset:form:delete
@@ -220,6 +221,7 @@ roles:
       - asset:integration:create
       - asset:integration:update
       - asset:form:view
+      - asset:audit_log:view
       - asset:form:create
       - asset:form:update
     features:
@@ -251,6 +253,7 @@ roles:
       - asset:self_service:view
       - asset:integration:view
       - asset:form:view
+      - asset:audit_log:view
       - authz:application:view
       - authz:model:view
       - authz:app_role:view

@@ -254,3 +254,14 @@ menus:
       - asset:form:view
     featureCodes:
       - PORTAL_SETTINGS
+  - id: settingsAudit
+    parentId: settings
+    title: 操作日志
+    path: /system/audit-logs
+    pageKey: asset.portal.system.audit-logs
+    file: /src/views/AuditLogPage.vue
+    order: 57
+    permissionCodes:
+      - asset:audit_log:view
+    featureCodes:
+      - PORTAL_SETTINGS

@@ -1,0 +1,21 @@
+import { expect, test } from '@playwright/test'
+import { installApiMocks } from '../fixtures/api'
+
+test.describe('操作日志', () => {
+  test('管理端菜单可见并展示日志记录', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '操作日志页面在桌面项目执行')
+    await installApiMocks(page)
+    await page.goto('/system/audit-logs')
+    await expect(page.locator('.standard-portal-shell')).toBeVisible()
+    await expect(page.locator('.audit-log-title')).toHaveText('操作日志')
+    await expect(page.locator('.asset-subnav').getByRole('button', { name: '操作日志' })).toBeVisible()
+    await expect(page.locator('.audit-stat')).toHaveCount(3)
+    await expect(page.locator('.audit-operator').filter({ hasText: '测试管理员' })).toBeVisible()
+    await expect(page.locator('.el-table__body').getByText('领用', { exact: true })).toBeVisible()
+    await expect(page.locator('.el-table__body').getByText('失败 403', { exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: '详情' }).first().click()
+    await expect(page.getByText('操作日志详情')).toBeVisible()
+    await expect(page.getByText('/api/assets/commands/receive')).toBeVisible()
+  })
+})

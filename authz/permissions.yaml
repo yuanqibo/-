@@ -203,3 +203,8 @@ resources:
       - { code: authz:app_role:delete, action: delete, riskLevel: L3, approvalRequired: false }
       - { code: authz:app_role:assign, action: assign, riskLevel: L2, approvalRequired: false }
       - { code: authz:app_role:explain, action: explain, riskLevel: L1, approvalRequired: false }
+  - code: asset:audit_log
+    name: 操作日志
+    scopes: [ALL]
+    permissions:
+      - { code: asset:audit_log:view, action: view, riskLevel: L1, approvalRequired: false }

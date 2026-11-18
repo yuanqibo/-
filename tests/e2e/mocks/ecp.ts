@@ -16,7 +16,7 @@ const allPermissions = [
   'asset:location_settings:view', 'asset:location_settings:create', 'asset:location_settings:update', 'asset:location_settings:delete', 'asset:location_settings:toggleCode', 'asset:location_settings:template', 'asset:location_settings:import', 'asset:location_settings:export',
   'asset:category_settings:view', 'asset:category_settings:create', 'asset:category_settings:update', 'asset:category_settings:delete', 'asset:category_settings:toggleCode', 'asset:category_settings:template', 'asset:category_settings:import', 'asset:category_settings:export',
   'asset:code_rules:view', 'asset:code_rules:update', 'asset:label_template_settings:view', 'asset:label_template_settings:create', 'asset:label_template_settings:update', 'asset:label_template_settings:delete', 'asset:label_template_settings:save',
-  'asset:request:view', 'asset:request:create', 'asset:request:review', 'asset:employee:view', 'asset:department:view', 'asset:self_service:view', 'asset:self_service:update', 'asset:integration:view', 'asset:integration:create', 'asset:integration:update', 'asset:form:view', 'asset:form:create', 'asset:form:update', 'asset:form:delete',
+  'asset:request:view', 'asset:request:create', 'asset:request:review', 'asset:employee:view', 'asset:department:view', 'asset:self_service:view', 'asset:self_service:update', 'asset:integration:view', 'asset:integration:create', 'asset:integration:update', 'asset:form:view', 'asset:form:create', 'asset:form:update', 'asset:form:delete', 'asset:audit_log:view',
   'authz:application:view', 'authz:model:view', 'authz:app_role:view', 'authz:app_role:assign'
 ]
 const allFeatures = ['PORTAL_HOME', 'PORTAL_ASSETS', 'PORTAL_REQUESTS', 'PORTAL_SETTINGS', 'APP_WORKSPACE']
@@ -43,7 +43,8 @@ const routes: Array<RouteRecordRaw & { path: string }> = [
   { path: '/system/departments', name: 'e2e-departments', component: () => import('../../../src/views/OrganizationDirectoryPage.vue') },
   { path: '/system/self-service', name: 'e2e-self-service', component: () => import('../../../src/views/SelfServiceSettingsPage.vue') },
   { path: '/system/integrations', name: 'e2e-integrations', component: () => import('../../../src/views/SystemIntegrationsPage.vue') },
-  { path: '/system/forms', name: 'e2e-forms', component: () => import('../../../src/views/SystemFormsPage.vue') }
+  { path: '/system/forms', name: 'e2e-forms', component: () => import('../../../src/views/SystemFormsPage.vue') },
+  { path: '/system/audit-logs', name: 'e2e-audit-logs', component: () => import('../../../src/views/AuditLogPage.vue') }
 ]
 
 const hasAnomalousSettingsMenu = (): boolean => {
@@ -69,13 +70,14 @@ const menuTree: TestMenu[] = [
     { id: 'assetSettings', parentId: 'assets', title: '资产设置', path: hasAnomalousSettingsMenu() ? '/assets' : '/assets/settings', pageKey: 'asset.portal.settings', order: 30, permissionCodes: ['asset:location_settings:view'], featureCodes: ['PORTAL_ASSETS'], children: assetSettingsChildren }
   ] },
   { id: 'requests', title: '审批', path: '/requests', pageKey: 'asset.portal.requests', order: 40, permissionCodes: ['asset:request:view'], featureCodes: ['PORTAL_REQUESTS'] },
-  { id: 'settings', title: '系统', path: '/system', pageKey: 'asset.portal.system', order: 50, permissionMode: 'ANY', permissionCodes: ['asset:employee:view', 'asset:department:view', 'asset:self_service:view', 'asset:integration:view', 'asset:form:view'], featureCodes: ['PORTAL_SETTINGS'], children: [
+  { id: 'settings', title: '系统', path: '/system', pageKey: 'asset.portal.system', order: 50, permissionMode: 'ANY', permissionCodes: ['asset:employee:view', 'asset:department:view', 'asset:self_service:view', 'asset:integration:view', 'asset:form:view', 'asset:audit_log:view'], featureCodes: ['PORTAL_SETTINGS'], children: [
     { id: 'settingsEmployee', parentId: 'settings', title: '员工信息', path: '/system/employees', pageKey: 'asset.portal.system.employees', order: 51, permissionCodes: ['asset:employee:view'], featureCodes: ['PORTAL_SETTINGS'] },
     { id: 'settingsDepartment', parentId: 'settings', title: '组织架构', path: '/system/departments', pageKey: 'asset.portal.system.departments', order: 52, permissionCodes: ['asset:department:view'], featureCodes: ['PORTAL_SETTINGS'] },
     { id: 'authz.workspace', parentId: 'settings', title: '成员授权', path: '/workspace', pageKey: 'authz.workspace', order: 53, permissionCodes: ['authz:application:view', 'authz:model:view', 'authz:app_role:view'], featureCodes: ['APP_WORKSPACE'] },
     { id: 'settingsSelfService', parentId: 'settings', title: '员工自助', path: '/system/self-service', pageKey: 'asset.portal.system.self-service', order: 54, permissionCodes: ['asset:self_service:view'], featureCodes: ['PORTAL_SETTINGS'] },
     { id: 'settingsIntegration', parentId: 'settings', title: '系统对接', path: '/system/integrations', pageKey: 'asset.portal.system.integrations', order: 55, permissionCodes: ['asset:integration:view'], featureCodes: ['PORTAL_SETTINGS'] },
-    { id: 'settingsForm', parentId: 'settings', title: '表单管理', path: '/system/forms', pageKey: 'asset.portal.system.forms', order: 56, permissionCodes: ['asset:form:view'], featureCodes: ['PORTAL_SETTINGS'] }
+    { id: 'settingsForm', parentId: 'settings', title: '表单管理', path: '/system/forms', pageKey: 'asset.portal.system.forms', order: 56, permissionCodes: ['asset:form:view'], featureCodes: ['PORTAL_SETTINGS'] },
+    { id: 'settingsAudit', parentId: 'settings', title: '操作日志', path: '/system/audit-logs', pageKey: 'asset.portal.system.audit-logs', order: 57, permissionCodes: ['asset:audit_log:view'], featureCodes: ['PORTAL_SETTINGS'] }
   ] }
 ]
 
