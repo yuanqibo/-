@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerInterceptor;
 import team.acg.access.assets.auth.RequestIdentityService;
 
@@ -62,8 +63,16 @@ public class AuditLogInterceptor implements HandlerInterceptor {
         long durationMs = Math.max(0, (System.nanoTime() - startedAt) / 1_000_000);
         RequestIdentityService.Identity identity = identity(request);
         AuditActionCatalog.Action action = AuditActionCatalog.resolve(request.getMethod(), request.getRequestURI());
+        AuditLogContext context = AuditLogContext.current(request);
         String operatorName = identity == null ? "未识别用户" : identity.name();
-        String summary = truncate(operatorName + " 执行了 " + action.action(), 512);
+        String actionLabel = context == null ? action.action() : context.action();
+        String targetType = context == null ? action.targetType() : context.targetType();
+        String targetId = context == null ? action.targetId() : context.targetId();
+        String targetLabel = context == null ? targetId : context.targetLabel();
+        boolean success = response.getStatus() < 400;
+        String failure = success ? "" : AuditLogContext.failureReason(request);
+        if (!success && failure.isBlank()) failure = failureReason(ex, response.getStatus());
+        String summary = summary(operatorName, actionLabel, targetLabel, success, failure);
 
         AuditLogRepository.Entry entry = new AuditLogRepository.Entry(
             UUID.randomUUID().toString(),
@@ -75,16 +84,16 @@ public class AuditLogInterceptor implements HandlerInterceptor {
             truncate(text(request.getMethod()).toUpperCase(), 16),
             truncate(text(request.getRequestURI()), 512),
             truncate(action.module(), 64),
-            truncate(action.action(), 128),
-            truncate(action.targetType(), 64),
-            truncate(action.targetId(), 191),
+            truncate(actionLabel, 128),
+            truncate(targetType, 64),
+            truncate(targetId, 191),
             summary,
             response.getStatus(),
-            response.getStatus() < 400,
+            success,
             durationMs,
             truncate(clientIp(request), 64),
             truncate(text(request.getHeader("User-Agent")), 512),
-            detail(request)
+            context != null && !text(context.detail()).isBlank() ? context.detail() : detail(request)
         );
         try {
             executor.execute(() -> {
@@ -111,6 +120,27 @@ public class AuditLogInterceptor implements HandlerInterceptor {
     private boolean excluded(String path) {
         String value = text(path);
         return EXCLUDED_PREFIXES.stream().anyMatch(value::startsWith);
+    }
+
+    private String summary(String operator, String action, String target, boolean success, String failure) {
+        StringBuilder value = new StringBuilder(operator).append(' ').append(action);
+        if (!text(target).isBlank()) value.append(' ').append(target);
+        value.append(success ? "成功" : "失败");
+        if (!success && !text(failure).isBlank()) value.append("：").append(text(failure));
+        return truncate(value.toString(), 512);
+    }
+
+    private String failureReason(Exception exception, int status) {
+        Throwable cause = exception;
+        while (cause != null) {
+            if (cause instanceof ResponseStatusException responseStatus
+                && !text(responseStatus.getReason()).isBlank()) {
+                return truncate(responseStatus.getReason(), 300);
+            }
+            if (!text(cause.getMessage()).isBlank()) return truncate(cause.getMessage(), 300);
+            cause = cause.getCause();
+        }
+        return "HTTP " + status;
     }
 
     private String detail(HttpServletRequest request) {

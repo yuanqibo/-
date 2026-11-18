@@ -7,6 +7,7 @@ import com.idanchuang.ecp.sdk.spring.annotation.PermissionSpec;
 import com.idanchuang.ecp.sdk.spring.annotation.RequireAnyPermission;
 import com.idanchuang.ecp.sdk.spring.annotation.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
+import team.acg.access.assets.audit.AuditLogContext;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.feishu.AssetActionNotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,7 @@ import org.springframework.http.HttpHeaders;
 
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
 
 @RestController
 @RequestMapping("/api/assets")
@@ -129,18 +131,27 @@ public class AssetController {
         identityService.requireAnyPermission(request, AssetActionPermissionContract.requiredPermissions(action));
         ObjectNode fields = command.fields() != null && command.fields().isObject()
             ? (ObjectNode) command.fields().deepCopy() : JsonNodeFactory.instance.objectNode();
+        List<String> assetIds = command.assetIds() == null ? List.of() : command.assetIds();
         identityService.current(request).ifPresent(identity -> {
             fields.put("operator", identity.name());
             fields.put("operatorAccount", identity.account());
             fields.put("operatorSubject", identity.directorySubject());
         });
-        partyResolver.normalizeCommand(action, fields);
-        List<JsonNode> items = service.execute(action, command.assetIds(), fields);
-        if (actionNotifications != null) {
-            actionNotifications.notifyCommand(action, fields, command.assetIds(), items,
-                identityService.current(request).orElse(null));
+        List<String> fieldNames = new ArrayList<>();
+        fields.fieldNames().forEachRemaining(fieldNames::add);
+        AuditLogContext.attachAssets(request, action, service.findByIds(assetIds), assetIds, fieldNames);
+        try {
+            partyResolver.normalizeCommand(action, fields);
+            List<JsonNode> items = service.execute(action, assetIds, fields);
+            if (actionNotifications != null) {
+                actionNotifications.notifyCommand(action, fields, assetIds, items,
+                    identityService.current(request).orElse(null));
+            }
+            return Map.of("items", AssetResponseCompactor.compact(items));
+        } catch (RuntimeException error) {
+            AuditLogContext.attachFailure(request, error.getMessage());
+            throw error;
         }
-        return Map.of("items", AssetResponseCompactor.compact(items));
     }
 
     private String text(String value) {

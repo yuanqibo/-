@@ -15,7 +15,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import team.acg.access.assets.store.AppStoreRepository;
 
 import java.util.Map;
+import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -1007,6 +1009,35 @@ class AssetControllerTest {
     }
 
     @Test
+    void recordsDetailedAuditSummaryForAssetEdit() throws Exception {
+        insertAsset("AUDIT-EDIT", "审计电脑", "总部", "空闲");
+
+        mvc.perform(post("/api/assets/commands/edit").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["AUDIT-EDIT"],"fields":{"name":"审计电脑改名","category":"电脑","location":"总部"}}
+            """))
+            .andExpect(status().isOk());
+
+        assertThat(awaitAuditValue("SELECT summary FROM portal_audit_log "
+                + "WHERE request_path = '/api/assets/commands/edit' ORDER BY occurred_at DESC LIMIT 1"))
+            .contains("编辑资产").contains("审计电脑（AUDIT-EDIT）").contains("成功");
+    }
+
+    @Test
+    void recordsFailureReasonWhenAssetEditIsRejected() throws Exception {
+        insertAsset("AUDIT-REJECT", "审计驳回电脑", "总部", "空闲");
+
+        mvc.perform(post("/api/assets/commands/edit").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["AUDIT-REJECT"],"fields":{"name":"审计驳回电脑","owner":"他人"}}
+            """))
+            .andExpect(status().isBadRequest());
+
+        assertThat(awaitAuditValue("SELECT summary FROM portal_audit_log "
+                + "WHERE request_path = '/api/assets/commands/edit' ORDER BY occurred_at DESC LIMIT 1"))
+            .contains("编辑资产").contains("审计驳回电脑（AUDIT-REJECT）")
+            .contains("失败：").contains("Workflow fields must be changed");
+    }
+
+    @Test
     void rejectsAnUnknownLocationForANewAsset() throws Exception {
         mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
             {"item":{"id":"PC-UNKNOWN","name":"未知位置电脑","category":"电脑","location":"不存在的位置"}}
@@ -1026,5 +1057,14 @@ class AssetControllerTest {
         jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
             id, status, mapper.writeValueAsString(asset), 1L,
             java.sql.Timestamp.from(java.time.Instant.now()));
+    }
+
+    private String awaitAuditValue(String sql) throws InterruptedException {
+        for (int attempt = 0; attempt < 40; attempt++) {
+            List<String> values = jdbc.queryForList(sql, String.class);
+            if (!values.isEmpty()) return values.get(0);
+            Thread.sleep(50);
+        }
+        return "";
     }
 }

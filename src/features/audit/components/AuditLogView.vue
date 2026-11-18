@@ -276,18 +276,25 @@ onBeforeUnmount(() => {
           </template>
         </el-table-column>
         <el-table-column prop="action" label="操作" width="118" show-overflow-tooltip />
-        <el-table-column label="对象" min-width="180">
+        <el-table-column label="操作对象 / 说明" min-width="280">
           <template #default="{ row }">
-            <el-tooltip :content="targetLabel(row)" placement="top" :show-after="300" :disabled="targetLabel(row) === '-'">
-              <span class="audit-cell-ellipsis">{{ targetLabel(row) }}</span>
-            </el-tooltip>
+            <div class="audit-target-cell">
+              <el-tooltip :content="targetLabel(row)" placement="top" :show-after="300" :disabled="targetLabel(row) === '-'">
+                <span class="audit-target-label">{{ targetLabel(row) }}</span>
+              </el-tooltip>
+              <el-tooltip :content="row.summary" placement="top" :show-after="300" :disabled="!row.summary">
+                <span class="audit-target-summary">{{ row.summary }}</span>
+              </el-tooltip>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="结果" width="92">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.success ? 'success' : 'danger'">
-              {{ row.success ? '成功' : `失败 ${row.statusCode}` }}
-            </el-tag>
+            <el-tooltip :content="row.summary" placement="top" :show-after="300" :disabled="!row.summary">
+              <el-tag size="small" :type="row.success ? 'success' : 'danger'">
+                {{ row.success ? '成功' : `失败 ${row.statusCode}` }}
+              </el-tag>
+            </el-tooltip>
           </template>
         </el-table-column>
         <el-table-column label="耗时" width="72">
@@ -344,6 +351,7 @@ onBeforeUnmount(() => {
           <el-descriptions-item label="角色">{{ selected.operatorRole || '-' }}</el-descriptions-item>
           <el-descriptions-item label="模块">{{ selected.module }}</el-descriptions-item>
           <el-descriptions-item label="操作">{{ selected.action }}</el-descriptions-item>
+          <el-descriptions-item label="操作摘要">{{ selected.summary || '-' }}</el-descriptions-item>
           <el-descriptions-item label="对象">{{ targetLabel(selected) }}</el-descriptions-item>
           <el-descriptions-item label="结果">
             {{ selected.success ? '成功' : '失败' }}（HTTP {{ selected.statusCode }}）
@@ -576,6 +584,32 @@ onBeforeUnmount(() => {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.audit-target-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 3px 0;
+}
+
+.audit-target-label,
+.audit-target-summary {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.audit-target-label {
+  font-weight: 600;
+}
+
+.audit-target-summary {
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+  line-height: 15px;
 }
 
 .audit-pagination {

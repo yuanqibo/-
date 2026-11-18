@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-final class AuditActionCatalog {
+public final class AuditActionCatalog {
     private static final List<Rule> RULES = List.of(
         rule("POST", "/api/assets/commands/([^/]+)", "资产", "$1", "资产", 0),
         rule("POST", "/api/assets/import", "资产", "导入资产", "资产", 0),
@@ -78,16 +78,36 @@ final class AuditActionCatalog {
         return value;
     }
 
-    private static String commandLabel(String command) {
+    public static String commandLabel(String command) {
         return switch (text(command)) {
             case "receive" -> "领用";
             case "return" -> "退库";
             case "borrow" -> "借用";
             case "borrow-return" -> "借用归还";
             case "handover" -> "交接";
-            case "admin-status" -> "管理员状态调整";
+            case "handover-sign" -> "交接签字";
+            case "handover-cancel" -> "撤回交接";
+            case "handover-reject" -> "拒绝交接";
+            case "receipt-sign" -> "签收";
+            case "receipt-reject" -> "拒绝签收";
+            case "receipt-cancel" -> "撤回签收";
+            case "borrow-delay" -> "借用延期";
+            case "edit" -> "编辑资产";
+            case "batch-edit" -> "批量修改资产";
+            case "delete" -> "删除资产";
+            case "admin-status" -> "调整资产状态";
             case "inbound" -> "入库";
+            case "cancel-inbound" -> "撤销入库";
+            case "update-import" -> "更新导入";
+            case "receive-import" -> "领用导入";
+            case "repair-start" -> "报修";
+            case "repair-complete" -> "完成维修";
             case "disposal" -> "处置";
+            case "disposal-start" -> "发起处置";
+            case "disposal-complete" -> "完成处置";
+            case "disposal-cancel" -> "取消处置";
+            case "reference-edit" -> "修改资产归属";
+            case "stocktake-correction" -> "盘点状态修正";
             case "cancel" -> "取消";
             case "sign" -> "签字";
             case "extend" -> "延期";

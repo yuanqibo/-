@@ -13,6 +13,12 @@ class AuditActionCatalogTest {
             .isEqualTo(new AuditActionCatalog.Action("资产", "借用归还", "资产", ""));
         assertThat(AuditActionCatalog.resolve("POST", "/api/assets/commands/handover"))
             .isEqualTo(new AuditActionCatalog.Action("资产", "交接", "资产", ""));
+        assertThat(AuditActionCatalog.resolve("POST", "/api/assets/commands/edit"))
+            .isEqualTo(new AuditActionCatalog.Action("资产", "编辑资产", "资产", ""));
+        assertThat(AuditActionCatalog.resolve("POST", "/api/assets/commands/batch-edit"))
+            .isEqualTo(new AuditActionCatalog.Action("资产", "批量修改资产", "资产", ""));
+        assertThat(AuditActionCatalog.resolve("POST", "/api/assets/commands/admin-status"))
+            .isEqualTo(new AuditActionCatalog.Action("资产", "调整资产状态", "资产", ""));
     }
 
     @Test

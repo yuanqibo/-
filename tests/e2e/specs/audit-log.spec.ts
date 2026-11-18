@@ -12,7 +12,10 @@ test.describe('操作日志', () => {
     await expect(page.locator('.audit-stat')).toHaveCount(3)
     await expect(page.locator('.audit-operator').filter({ hasText: '测试管理员' })).toBeVisible()
     await expect(page.locator('.el-table__body').getByText('领用', { exact: true })).toBeVisible()
+    await expect(page.locator('.el-table__body').getByText('资产 · ThinkPad E14（AST-001）', { exact: true })).toBeVisible()
+    await expect(page.locator('.el-table__body').getByText('测试管理员 领用 ThinkPad E14（AST-001）成功', { exact: true })).toBeVisible()
     await expect(page.locator('.el-table__body').getByText('失败 403', { exact: true })).toBeVisible()
+    await expect(page.locator('.el-table__body').getByText('审计员 审批申请 REQ-1 失败：无权审批该申请', { exact: true })).toBeVisible()
 
     const downloadPromise = page.waitForEvent('download')
     await page.getByRole('button', { name: '导出 CSV' }).click()
