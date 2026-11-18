@@ -84,6 +84,11 @@ public class ApprovalRequestStateService {
         target.put("approvalSyncedAt", Instant.now().toString());
         copyLong(detail, target, "instanceId");
 
+        if (target.path("adminCancelled").asBoolean(false)) {
+            target.put("currentNode", "管理员调整资产状态");
+            return save(record, target);
+        }
+
         if (TERMINAL_STATUSES.contains(localStatus) && !matchesRemoteFinalState(localStatus, remoteStatus)) {
             target.put("approvalSyncError", "Local final state conflicts with ECP status " + remoteStatus);
             return save(record, target);

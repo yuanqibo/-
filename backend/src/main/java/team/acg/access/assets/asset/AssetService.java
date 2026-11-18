@@ -27,6 +27,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import team.acg.access.assets.auth.RequestIdentityService;
+import team.acg.access.assets.approval.AssetApprovalRecoveryService;
 import team.acg.access.assets.store.PortalReferenceCatalog;
 import team.acg.access.assets.business.SelfServiceAssetScopeService;
 import team.acg.access.assets.sync.LegacyAssetOperationGateway;
@@ -39,14 +40,19 @@ public class AssetService {
     private static final int MAX_ASSETS = 5_000;
     private static final Set<String> ALLOWED_STATUS = Set.of(
         "空闲", "闲置", "上架", "待验收", "领用", "借用", "借用中", "维修中", "审批中",
-        "领用审批中", "交接审批中", "退库审批中", "调拨中",
+        "领用审批中", "借用审批中", "交接审批中", "退库审批中", "归还审批中", "维修审批中", "调拨中",
         "领用待签字", "借用待签字", "交接待签字", "流程中", "状态待确认",
         "处置中", "已处置", "已报废");
     private static final Set<String> UNASSIGNED = Set.of("空闲", "闲置", "上架", "待验收");
     private static final Set<String> ASSIGNABLE = Set.of("空闲");
     private static final Set<String> LOCAL_DISPOSAL_ACTIONS = Set.of(
         "disposal-start", "disposal-complete", "disposal-cancel");
+    private static final Set<String> ADMIN_ADJUSTABLE_WORKFLOW_STATUSES = Set.of(
+        "领用待签字", "借用待签字", "交接待签字",
+        "审批中", "领用审批中", "借用审批中", "交接审批中", "退库审批中", "归还审批中", "维修审批中");
     private static final Set<String> PENDING_SIGNATURE_STATUSES = Set.of("领用待签字", "借用待签字", "交接待签字");
+    private static final Set<String> OPEN_OPERATION_STATUSES = Set.of(
+        "待签字", "待归还", "审批中", "待审批", "待执行", "待确认");
     private static final Set<String> CURRENT_USAGE_FIELDS = Set.of(
         "ownerSubject", "company", "companyUnionId", "department", "departmentUnionId",
         "employeeCode", "phone", "email", "receiveDate", "borrowDate", "expectedReturnDate",
@@ -58,6 +64,7 @@ public class AssetService {
     private final AssetWorkflowPolicy workflowPolicy;
     private final AssetOperationRepository operationRepository;
     private final SelfServiceAssetScopeService selfServiceAssetScope;
+    private final AssetApprovalRecoveryService approvalRecovery;
     /**
      * During the overlap period the legacy system remains the only write authority.
      * Keeping this as configuration rather than a compile-time switch allows a
@@ -74,7 +81,8 @@ public class AssetService {
     public AssetService(AssetRepository repository, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog,
                         AssetCodeGenerator codeGenerator, AssetWorkflowPolicy workflowPolicy,
                         AssetOperationRepository operationRepository, SelfServiceAssetScopeService selfServiceAssetScope,
-                        ObjectProvider<LegacyAssetOperationGateway> legacyOperationGateway) {
+                        ObjectProvider<LegacyAssetOperationGateway> legacyOperationGateway,
+                        AssetApprovalRecoveryService approvalRecovery) {
         this.repository = repository;
         this.mapper = mapper;
         this.referenceCatalog = referenceCatalog;
@@ -83,19 +91,29 @@ public class AssetService {
         this.operationRepository = operationRepository;
         this.selfServiceAssetScope = selfServiceAssetScope;
         this.legacyOperationGateway = legacyOperationGateway == null ? null : legacyOperationGateway.getIfAvailable();
+        this.approvalRecovery = approvalRecovery;
+    }
+
+    public AssetService(AssetRepository repository, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog,
+                        AssetCodeGenerator codeGenerator, AssetWorkflowPolicy workflowPolicy,
+                        AssetOperationRepository operationRepository, SelfServiceAssetScopeService selfServiceAssetScope,
+                        ObjectProvider<LegacyAssetOperationGateway> legacyOperationGateway) {
+        this(repository, mapper, referenceCatalog, codeGenerator, workflowPolicy, operationRepository,
+            selfServiceAssetScope, legacyOperationGateway, null);
     }
 
     public AssetService(AssetRepository repository, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog,
                         AssetCodeGenerator codeGenerator, AssetWorkflowPolicy workflowPolicy,
                         AssetOperationRepository operationRepository, SelfServiceAssetScopeService selfServiceAssetScope) {
         this(repository, mapper, referenceCatalog, codeGenerator, workflowPolicy, operationRepository,
-            selfServiceAssetScope, null);
+            selfServiceAssetScope, null, null);
     }
 
     public AssetService(AssetRepository repository, ObjectMapper mapper, PortalReferenceCatalog referenceCatalog,
                         AssetCodeGenerator codeGenerator, AssetWorkflowPolicy workflowPolicy,
                         AssetOperationRepository operationRepository) {
-        this(repository, mapper, referenceCatalog, codeGenerator, workflowPolicy, operationRepository, null, null);
+        this(repository, mapper, referenceCatalog, codeGenerator, workflowPolicy, operationRepository,
+            null, null, null);
     }
 
     public List<JsonNode> list() {
@@ -411,6 +429,16 @@ public class AssetService {
         Map<String, JsonNode> importOperations = isImportAction(action)
             ? importOperations(requestedIds, fields)
             : Map.of();
+        Map<String, Integer> cancellationResult = Map.of();
+        if (!delegated && "admin-status".equals(action) && approvalRecovery != null) {
+            String operator = fields == null ? "" : fields.path("operator").asText("").trim();
+            String note = fields == null ? "" : fields.path("note").asText("").trim();
+            // Approval execution locks the request first and the asset second. Close
+            // associated requests before taking the asset write lock to keep the same
+            // order and avoid a lock-order inversion with an in-flight approval.
+            cancellationResult = approvalRecovery.cancelOpenForAssets(requestedIds, operator, note);
+        }
+        final Map<String, Integer> adminApprovalCancellations = cancellationResult;
         if (!delegated) repository.lockForWrite();
         List<JsonNode> assets = delegated ? repository.findByIds(requestedIds) : repository.findAll();
         Map<String, ObjectNode> selected = new LinkedHashMap<>();
@@ -444,6 +472,9 @@ public class AssetService {
         if (isImportAction(action)) {
             String itemAction = "update-import".equals(action) ? "edit" : "receive";
             selected.forEach((assetId, asset) -> applyCommand(itemAction, asset, importOperations.get(assetId)));
+        } else if ("admin-status".equals(action)) {
+            selected.forEach((assetId, asset) -> applyCommand(action, asset, commandFields,
+                adminApprovalCancellations.getOrDefault(assetId, 0)));
         } else {
             selected.values().forEach(asset -> applyCommand(action, asset, commandFields));
         }
@@ -623,6 +654,10 @@ public class AssetService {
     }
 
     private void applyCommand(String action, ObjectNode asset, JsonNode fields) {
+        applyCommand(action, asset, fields, 0);
+    }
+
+    private void applyCommand(String action, ObjectNode asset, JsonNode fields, int cancelledApprovals) {
         String name = asset.path("name").asText();
         switch (action) {
             case "receive" -> {
@@ -732,7 +767,7 @@ public class AssetService {
                 requiredField(fields, "reason");
                 cancelPendingHandover(asset, fields, true);
             }
-            case "admin-status" -> applyAdminStatus(asset, fields);
+            case "admin-status" -> applyAdminStatus(asset, fields, cancelledApprovals);
             case "receipt-sign" -> completeReceipt(asset, fields);
             case "receipt-reject" -> rejectReceipt(asset, fields, false);
             case "receipt-cancel" -> rejectReceipt(asset, fields, true);
@@ -1173,15 +1208,16 @@ public class AssetService {
     }
 
     /**
-     * Administrator recovery for a signature-blocked asset. The pending
-     * operation is terminated first, then the requested target status is
-     * applied without replaying the original workflow.
+     * Administrator recovery for an asset blocked in a signature or approval
+     * workflow. Open approval requests and operations are terminated before the
+     * requested target status is applied without replaying the original
+     * workflow.
      */
-    private void applyAdminStatus(ObjectNode asset, JsonNode fields) {
-        String previousStatus = asset.path("status").asText();
-        if (!PENDING_SIGNATURE_STATUSES.contains(previousStatus)) {
+    private void applyAdminStatus(ObjectNode asset, JsonNode fields, int cancelledApprovals) {
+        String previousStatus = asset.path("status").asText().trim();
+        if (!ADMIN_ADJUSTABLE_WORKFLOW_STATUSES.contains(previousStatus)) {
             throw new IllegalArgumentException(
-                "Only assets waiting for employee signature can be adjusted by an administrator: "
+                "Only assets waiting for signature or approval can be adjusted by an administrator: "
                     + asset.path("id").asText());
         }
         String targetStatus = fields.path("targetStatus").asText("").trim();
@@ -1207,7 +1243,7 @@ public class AssetService {
         }
         String previousOwner = asset.path("owner").asText("").trim();
 
-        terminatePendingSignature(asset, previousStatus, targetStatus, operator, note);
+        terminateOpenOperations(asset, previousStatus, targetStatus, operator, note);
 
         if ("空闲".equals(targetStatus)) {
             asset.put("status", "空闲");
@@ -1231,18 +1267,22 @@ public class AssetService {
         }
         clearReceiptSnapshot(asset);
         clearStaleWorkflowFields(asset, targetStatus);
+        clearLegacyStatusState(asset);
         String ownerChange = !"空闲".equals(targetStatus) && !previousOwner.equals(owner)
             ? "，使用人 " + (previousOwner.isBlank() ? "未分配" : previousOwner) + " → " + owner : "";
+        String approvalChange = cancelledApprovals > 0
+            ? "，终止 " + cancelledApprovals + " 个关联审批单" : "";
         lifecycle(asset, fields, "管理员状态调整",
             operator + " 将 " + asset.path("name").asText() + " 从 " + previousStatus + " 调整为 " + targetStatus
-                + ownerChange + (note.isBlank() ? "" : "：" + note));
+                + ownerChange + approvalChange + (note.isBlank() ? "" : "：" + note));
     }
 
-    private void terminatePendingSignature(ObjectNode asset, String previousStatus, String targetStatus,
-                                           String operator, String note) {
+    private void terminateOpenOperations(ObjectNode asset, String previousStatus, String targetStatus,
+                                         String operator, String note) {
+        if (operationRepository == null) return;
         try {
-            operationRepository.updateLatest(asset.path("id").asText(), receiptType(previousStatus),
-                Set.of("待签字"), operation -> {
+            operationRepository.terminateOpenForAsset(asset.path("id").asText(), OPEN_OPERATION_STATUSES,
+                operation -> {
                     operation.put("status", "已终止");
                     operation.put("cancelledAt", operationTimestamp());
                     operation.put("cancelledBy", operator);
@@ -1252,7 +1292,7 @@ public class AssetService {
                     operation.put("lastEventAt", operationTimestamp());
                 });
         } catch (IllegalStateException ignored) {
-            // Legacy workflow rows can be missing a pending operation record.
+            // Legacy workflow rows can be missing an open operation record.
         }
     }
 
@@ -1509,7 +1549,7 @@ public class AssetService {
         return switch (value) {
             case "在用", "领用中" -> "领用";
             case "借用中" -> "借用";
-            case "领用审批中", "交接审批中", "退库审批中" -> value;
+            case "领用审批中", "借用审批中", "交接审批中", "退库审批中", "归还审批中", "维修审批中" -> value;
             default -> value;
         };
     }
@@ -1599,7 +1639,8 @@ public class AssetService {
             case "领用" -> Set.of("空闲", "闲置", "维修中", "审批中", "领用审批中", "交接审批中", "退库审批中", "交接待签字", "已报废").contains(after);
             case "借用", "借用中" -> Set.of("空闲", "闲置", "维修中", "审批中", "领用审批中", "交接审批中", "退库审批中", "交接待签字").contains(after);
             case "维修中" -> Set.of("空闲", "闲置", "领用", "借用", "借用中", "已报废").contains(after);
-            case "审批中", "领用审批中", "交接审批中", "退库审批中" -> Set.of("空闲", "闲置", "领用", "借用", "借用中", "已报废").contains(after);
+            case "审批中", "领用审批中", "借用审批中", "交接审批中", "退库审批中", "归还审批中", "维修审批中" ->
+                Set.of("空闲", "闲置", "领用", "借用", "借用中", "已报废").contains(after);
             case "交接待签字" -> Set.of("空闲", "领用", "借用", "借用中").contains(after);
             case "领用待签字" -> Set.of("空闲", "闲置", "上架", "待验收", "领用", "借用").contains(after);
             case "借用待签字" -> Set.of("空闲", "闲置", "上架", "待验收", "领用", "借用", "借用中").contains(after);

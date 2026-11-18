@@ -68,6 +68,12 @@ public class OaApprovalStateService {
         if (operators != null) operators.forEach(operatorArray::add);
         target.remove("approvalSyncError");
 
+        if (target.path("adminCancelled").asBoolean(false)) {
+            target.put("currentNode", "管理员调整资产状态");
+            repository.update(record, target);
+            return false;
+        }
+
         switch (status.oaStatus()) {
             case 0 -> {
                 target.put("approvalStatus", "PENDING");
@@ -132,6 +138,7 @@ public class OaApprovalStateService {
         ApprovalRequestRepository.RequestRecord record = lockedRequest(requestId);
         ObjectNode target = record.document().deepCopy();
         requireOa(target);
+        if (target.path("adminCancelled").asBoolean(false)) return;
         if (!"APPROVED".equals(text(target.path("approvalStatus").asText()))) return;
         String executionStatus = text(target.path("executionStatus").asText(""));
         if (EXECUTION_FINAL_STATUSES.contains(executionStatus)) return;

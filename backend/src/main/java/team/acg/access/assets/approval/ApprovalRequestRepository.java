@@ -1,5 +1,6 @@
 package team.acg.access.assets.approval;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PostConstruct;
@@ -10,9 +11,11 @@ import org.springframework.stereotype.Repository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Repository
 public class ApprovalRequestRepository {
@@ -130,6 +133,37 @@ public class ApprovalRequestRepository {
                 + "WHERE request_status IN (" + placeholders + ") AND (" + String.join(" OR ", conditions) + ") "
                 + "FOR UPDATE", (rs, row) -> new RequestRecord(read(rs.getString(1)), rs.getLong(2),
                 rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), queryArguments.toArray());
+    }
+
+    /**
+     * Returns open requests containing any of the supplied assets. The caller
+     * updates them before taking the asset catalog lock, matching the lock
+     * order used by approval execution. Optimistic versioning still guards
+     * against a request changing between the read and the update.
+     */
+    public List<RequestRecord> findOpenContainingAssets(Collection<String> assetIds) {
+        Set<String> ids = assetIds == null ? Set.of() : assetIds.stream()
+            .filter(value -> value != null && !value.isBlank())
+            .map(String::trim)
+            .collect(Collectors.toUnmodifiableSet());
+        if (ids.isEmpty()) return List.of();
+        List<String> statuses = OPEN_STATUSES.stream().sorted().toList();
+        String placeholders = String.join(",", java.util.Collections.nCopies(statuses.size(), "?"));
+        List<Object> arguments = new ArrayList<>(statuses);
+        return jdbc.query("SELECT document, version, created_at, updated_at FROM approval_request_record "
+                + "WHERE request_status IN (" + placeholders + ") ORDER BY created_at DESC, request_id DESC",
+            (rs, row) -> new RequestRecord(read(rs.getString(1)), rs.getLong(2),
+                rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), arguments.toArray()).stream()
+            .filter(record -> containsAny(record.document().path("assetIds"), ids))
+            .toList();
+    }
+
+    private static boolean containsAny(JsonNode values, Set<String> assetIds) {
+        if (values == null || !values.isArray()) return false;
+        for (JsonNode value : values) {
+            if (assetIds.contains(value.asText("").trim())) return true;
+        }
+        return false;
     }
 
     public RequestRecord update(RequestRecord current, ObjectNode request) {

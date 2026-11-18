@@ -169,6 +169,35 @@ public class AssetOperationRepository {
         return updated;
     }
 
+    /**
+     * Terminates every open operation for an asset. Administrator recovery must
+     * not leave an older signature or approval order able to change the asset
+     * again after its status has been corrected.
+     */
+    public int terminateOpenForAsset(String assetId, Set<String> statuses, Consumer<ObjectNode> mutation) {
+        if (statuses == null || statuses.isEmpty()) return 0;
+        List<OperationRecord> candidates = jdbc.query(
+            "SELECT document, version FROM asset_operation_record WHERE asset_id = ? "
+                + "ORDER BY created_at DESC, operation_id DESC FOR UPDATE",
+            (rs, row) -> new OperationRecord(read(rs.getString(1)), rs.getLong(2)), assetId);
+        int changed = 0;
+        for (OperationRecord record : candidates) {
+            if (!statuses.contains(record.document().path("status").asText())) continue;
+            ObjectNode updated = record.document().deepCopy();
+            mutation.accept(updated);
+            int rows = jdbc.update("UPDATE asset_operation_record SET operation_status = ?, document = ?, "
+                    + "version = version + 1, updated_at = ? WHERE operation_id = ? AND version = ?",
+                updated.path("status").asText(), updated.toString(), Timestamp.from(Instant.now()),
+                updated.path("id").asText(), record.version());
+            if (rows != 1) {
+                throw new AssetVersionConflictException(
+                    "Asset operation was modified concurrently: " + updated.path("id").asText());
+            }
+            changed++;
+        }
+        return changed;
+    }
+
     private ObjectNode read(String value) {
         try {
             return (ObjectNode) mapper.readTree(value);

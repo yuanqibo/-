@@ -87,7 +87,10 @@ const receiveReturnTab = ref<ReceiveReturnTab>(props.mode === 'handover' ? 'hand
 const borrowReturnTab = ref<BorrowReturnTab>('borrow')
 const selected = ref<AssetRecord[]>([])
 const detail = ref<AssetRecord | null>(null)
-const PENDING_SIGNATURE_STATUSES = new Set(['领用待签字', '借用待签字', '交接待签字'])
+const ADMIN_ADJUSTABLE_STATUSES = new Set([
+  '领用待签字', '借用待签字', '交接待签字',
+  '审批中', '领用审批中', '借用审批中', '交接审批中', '退库审批中', '归还审批中', '维修审批中'
+])
 const adminStatusOpen = ref(false)
 const adminStatusAssets = ref<AssetRecord[]>([])
 const adminStatusTarget = ref<'空闲' | '领用' | '借用'>('空闲')
@@ -165,14 +168,17 @@ const viewClass = computed(() => {
   if (props.mode === 'handover') return 'asset-list-page receive-return-ledger handover-ledger asset-directory-view'
   return 'asset-list-page receive-return-ledger asset-directory-view'
 })
-const adminStatusEligible = computed(() => selected.value.length > 0
-  && selected.value.every((item) => PENDING_SIGNATURE_STATUSES.has(String(item.status || ''))))
-const pendingSignatureStatus = (item: AssetRecord): string => {
-  const current = assets.value.find((asset) => asset.id === item.id)?.status
-  if (PENDING_SIGNATURE_STATUSES.has(String(current || ''))) return String(current)
-  return PENDING_SIGNATURE_STATUSES.has(String(item.status || '')) ? String(item.status) : ''
+const effectiveAssetStatus = (item: AssetRecord): string => {
+  const current = assets.value.find((asset) => asset.id === item.id)
+  return String((current || item).status || '').trim()
 }
-const isPendingSignatureAsset = (item: AssetRecord): boolean => Boolean(pendingSignatureStatus(item))
+const adminAdjustableStatus = (item: AssetRecord): string => {
+  const status = effectiveAssetStatus(item)
+  return ADMIN_ADJUSTABLE_STATUSES.has(status) ? status : ''
+}
+const isAdminAdjustableAsset = (item: AssetRecord): boolean => Boolean(adminAdjustableStatus(item))
+const adminStatusEligible = computed(() => selected.value.length > 0
+  && selected.value.every((item) => ADMIN_ADJUSTABLE_STATUSES.has(effectiveAssetStatus(item))))
 const isReceiveFlowMode = computed(() => props.mode === 'receive-return' || props.mode === 'handover')
 const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const employeeTerminalPermissions = new Set(['asset:item:view', 'asset:item:advancedSearch', 'asset:item:columnSettings'])
@@ -741,6 +747,8 @@ const statusColorClass: Record<string, string> = {
   借用审批中: 'status-borrow-approval',
   交接审批中: 'status-handover-approval',
   退库审批中: 'status-return-approval',
+  归还审批中: 'status-return-approval',
+  维修审批中: 'status-maintenance',
   领用待签字: 'status-receive-signature',
   借用待签字: 'status-borrow-signature',
   交接待签字: 'status-handover-signature',
@@ -1315,7 +1323,6 @@ const beginAdminStatus = (items: AssetRecord[]): void => {
   const normalized = items.map((item) => {
     const current = assets.value.find((asset) => asset.id === item.id)
     if (!current) return item
-    const currentStatus = String(current.status || '')
     return {
       ...item,
       ...current,
@@ -1323,7 +1330,7 @@ const beginAdminStatus = (items: AssetRecord[]): void => {
       name: current.name || item.name,
       assetCode: current.assetCode || item.assetCode,
       legacyAssetCode: current.legacyAssetCode || item.legacyAssetCode,
-      status: PENDING_SIGNATURE_STATUSES.has(currentStatus) ? currentStatus : item.status,
+      status: current.status,
       owner: current.owner || item.owner,
       ownerSubject: current.ownerSubject || item.ownerSubject,
       email: current.email || item.email,
@@ -1332,9 +1339,9 @@ const beginAdminStatus = (items: AssetRecord[]): void => {
       employeeCode: current.employeeCode || item.employeeCode
     }
   })
-  const ineligible = normalized.find((item) => !PENDING_SIGNATURE_STATUSES.has(String(item.status || '')))
+  const ineligible = normalized.find((item) => !ADMIN_ADJUSTABLE_STATUSES.has(String(item.status || '').trim()))
   if (ineligible) {
-    ElMessage.warning(`只能选择领用待签字、借用待签字或交接待签字的资产；${displayAssetCode(ineligible)} 当前为 ${ineligible.status}`)
+    ElMessage.warning(`只能选择待签字或审批中的资产；${displayAssetCode(ineligible)} 当前为 ${ineligible.status}`)
     return
   }
   adminStatusAssets.value = normalized
@@ -1948,7 +1955,7 @@ onBeforeUnmount(clearCreateValidationTimer)
               <el-dropdown-item v-if="can('asset:item:borrowReturn')" :disabled="selected.length > 0 && !assetsAllowAction(selected, 'borrow-return')" @click="openActionForIds(selected, 'borrow-return')">借用归还</el-dropdown-item>
               <el-dropdown-item v-if="can('asset:item:handover')" :disabled="selected.length > 0 && !assetsAllowAction(selected, 'handover')" @click="openActionForIds(selected, 'handover')">资产交接</el-dropdown-item>
               <el-dropdown-item v-if="can('asset:disposal:create')" :disabled="!selected.length || selected.some((item) => item.status !== '空闲')" @click="disposeSelected">处置</el-dropdown-item>
-              <el-dropdown-item v-if="can('asset:item:update')" divided :disabled="!adminStatusEligible" @click="openAdminStatus">状态调整（流程资产）</el-dropdown-item>
+              <el-dropdown-item v-if="can('asset:item:update')" divided :disabled="!adminStatusEligible" @click="openAdminStatus">状态调整（待签字/审批中）</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
           <el-dropdown placement="bottom-start" trigger="click">
@@ -2054,7 +2061,7 @@ onBeforeUnmount(clearCreateValidationTimer)
                   <button v-else-if="column.key === 'order'" class="link receive-return-order-link" type="button" @click="detail = item">{{ operationId(item, 'JJ') }}</button>
                   <template v-else-if="column.key === 'assetImage'"><img v-if="item.image" class="handover-table-image" :src="String(item.image)" :alt="item.name"><span v-else>-</span></template>
                   <template v-else-if="column.key === 'signatureImage'"><button v-if="item.signatureImage" class="link receive-return-action-link" type="button" @click="detail = item">查看</button><span v-else>-</span></template>
-                  <template v-else-if="column.key === 'actions'"><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button><button v-if="isPendingSignatureAsset(item) && can('asset:item:update')" class="link receive-return-action-link" type="button" @click="beginAdminStatus([item])">状态调整</button><button v-if="item.operationStatus === '待签字' && can('asset:receive_return:cancel')" class="link receive-return-action-link" type="button" @click="terminateReceipt(item)">撤回</button></template>
+                  <template v-else-if="column.key === 'actions'"><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button><button v-if="isAdminAdjustableAsset(item) && can('asset:item:update')" class="link receive-return-action-link" type="button" @click="beginAdminStatus([item])">状态调整</button><button v-if="item.operationStatus === '待签字' && can('asset:receive_return:cancel')" class="link receive-return-action-link" type="button" @click="terminateReceipt(item)">撤回</button></template>
                   <span v-else-if="column.key === 'assetId'" class="asset-code-text">{{ handoverCellValue(item, column.key) }}</span>
                   <template v-else>{{ handoverCellValue(item, column.key) }}</template>
                 </td>
@@ -2063,11 +2070,11 @@ onBeforeUnmount(clearCreateValidationTimer)
             </tbody>
           </table>
           <table v-else-if="receiveReturnTab === 'public'" v-resizable-columns="'assets:receive-return:public'" class="asset-list-table receive-return-table public-receive-table" style="min-width: 1120px"><thead><tr><th class="receive-return-select-cell"><input type="checkbox" aria-label="全选公共领用资产" :checked="allPageSelected" :disabled="!displayedRows.length" @change="togglePageSelection(($event.target as HTMLInputElement).checked)"></th><th>领用状态</th><th>公共领用编号</th><th>领用日期</th><th>管理员</th><th>使用部门</th><th>所在位置</th><th>资产编码</th><th>资产名称</th><th>资产分类</th><th data-min-width="160">操作</th></tr></thead><tbody>
-            <tr v-for="item in displayedRows" :key="operationId(item, 'PUBLIC')"><td class="receive-return-select-cell"><input type="checkbox" :aria-label="`选择${operationId(item, 'PUBLIC')}`" :checked="selectedIds.has(item.id)" @change="toggleAssetSelection(item, ($event.target as HTMLInputElement).checked)"></td><td class="public-receive-status-cell"><span class="public-receive-corner" aria-label="公用"><span>公用</span></span><span class="receive-return-status-pill" :class="assetStatusClass(item.status)">{{ assetStatusLabel(item.status) }}</span></td><td><button class="link receive-return-order-link" type="button" @click="detail = item">{{ operationId(item, 'PUBLIC') }}</button></td><td>{{ operationDate(item) }}</td><td>{{ item.custodian || '-' }}</td><td>{{ item.department || '-' }}</td><td>{{ item.location || '-' }}</td><td><span class="asset-code-text">{{ displayAssetCode(item) }}</span></td><td>{{ item.name || '-' }}</td><td>{{ item.category || '-' }}</td><td><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button><button v-if="isPendingSignatureAsset(item) && can('asset:item:update')" class="link receive-return-action-link" type="button" @click="beginAdminStatus([item])">状态调整</button></td></tr>
+            <tr v-for="item in displayedRows" :key="operationId(item, 'PUBLIC')"><td class="receive-return-select-cell"><input type="checkbox" :aria-label="`选择${operationId(item, 'PUBLIC')}`" :checked="selectedIds.has(item.id)" @change="toggleAssetSelection(item, ($event.target as HTMLInputElement).checked)"></td><td class="public-receive-status-cell"><span class="public-receive-corner" aria-label="公用"><span>公用</span></span><span class="receive-return-status-pill" :class="assetStatusClass(item.status)">{{ assetStatusLabel(item.status) }}</span></td><td><button class="link receive-return-order-link" type="button" @click="detail = item">{{ operationId(item, 'PUBLIC') }}</button></td><td>{{ operationDate(item) }}</td><td>{{ item.custodian || '-' }}</td><td>{{ item.department || '-' }}</td><td>{{ item.location || '-' }}</td><td><span class="asset-code-text">{{ displayAssetCode(item) }}</span></td><td>{{ item.name || '-' }}</td><td>{{ item.category || '-' }}</td><td><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button><button v-if="isAdminAdjustableAsset(item) && can('asset:item:update')" class="link receive-return-action-link" type="button" @click="beginAdminStatus([item])">状态调整</button></td></tr>
             <tr v-if="!displayedRows.length" class="empty-row"><td colspan="11">{{ query ? '没有匹配的公共领用资产。' : '暂无公共领用资产。' }}</td></tr>
           </tbody></table>
           <table v-else v-resizable-columns="`assets:receive-return:${receiveReturnTab}`" class="asset-list-table receive-return-table" style="min-width: 1040px"><thead><tr><th class="receive-return-select-cell"><input type="checkbox" aria-label="全选领用退库单" :checked="allPageSelected" :disabled="!displayedRows.length" @change="togglePageSelection(($event.target as HTMLInputElement).checked)"></th><th>{{ receiveReturnTab === 'employee' ? '申领状态' : receiveReturnTab === 'return' ? '退库状态' : '领用状态' }}</th><th>{{ receiveReturnTab === 'employee' ? '申领单号' : receiveReturnTab === 'return' ? '退库单号' : '领用单号' }}</th><th>{{ receiveReturnTab === 'employee' ? '申领日期' : receiveReturnTab === 'return' ? '退库日期' : '领用日期' }}</th><th>经办人</th><th>{{ receiveReturnTab === 'employee' ? '申领人' : '领用人' }}</th><th>工号</th><th>{{ receiveReturnTab === 'employee' ? '申领后位置' : receiveReturnTab === 'return' ? '退库后位置' : '领用后位置' }}</th><th>所属公司</th><th>资产编码</th><th data-min-width="160">操作</th></tr></thead><tbody>
-            <tr v-for="item in displayedRows" :key="operationId(item, 'FLOW')"><td class="receive-return-select-cell"><input type="checkbox" :aria-label="`选择${operationId(item, 'FLOW')}`" :checked="selectedIds.has(item.id)" @change="toggleAssetSelection(item, ($event.target as HTMLInputElement).checked)"></td><td><span class="receive-return-status-pill" :class="assetStatusClass(item.status)">{{ assetStatusLabel(item.status) }}</span></td><td><button class="link receive-return-order-link" type="button" @click="detail = item">{{ operationId(item, receiveReturnTab === 'return' ? 'TK' : 'LY') }}</button></td><td>{{ operationDate(item) }}</td><td>{{ item.custodian || '-' }}</td><td>{{ item.owner || '-' }}</td><td>{{ item.employeeCode || '-' }}</td><td>{{ item.location || '-' }}</td><td>{{ item.company || item.ownerCompany || '-' }}</td><td><span class="asset-code-text">{{ displayAssetCode(item) }}</span></td><td><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button><button v-if="isPendingSignatureAsset(item) && can('asset:item:update')" class="link receive-return-action-link" type="button" @click="beginAdminStatus([item])">状态调整</button><button v-if="item.operationStatus === '待签字' && can('asset:receive_return:cancel')" class="link receive-return-action-link" type="button" @click="terminateReceipt(item)">{{ item.operationType === 'HANDOVER' ? '撤回' : '终止' }}</button></td></tr>
+            <tr v-for="item in displayedRows" :key="operationId(item, 'FLOW')"><td class="receive-return-select-cell"><input type="checkbox" :aria-label="`选择${operationId(item, 'FLOW')}`" :checked="selectedIds.has(item.id)" @change="toggleAssetSelection(item, ($event.target as HTMLInputElement).checked)"></td><td><span class="receive-return-status-pill" :class="assetStatusClass(item.status)">{{ assetStatusLabel(item.status) }}</span></td><td><button class="link receive-return-order-link" type="button" @click="detail = item">{{ operationId(item, receiveReturnTab === 'return' ? 'TK' : 'LY') }}</button></td><td>{{ operationDate(item) }}</td><td>{{ item.custodian || '-' }}</td><td>{{ item.owner || '-' }}</td><td>{{ item.employeeCode || '-' }}</td><td>{{ item.location || '-' }}</td><td>{{ item.company || item.ownerCompany || '-' }}</td><td><span class="asset-code-text">{{ displayAssetCode(item) }}</span></td><td><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button><button v-if="isAdminAdjustableAsset(item) && can('asset:item:update')" class="link receive-return-action-link" type="button" @click="beginAdminStatus([item])">状态调整</button><button v-if="item.operationStatus === '待签字' && can('asset:receive_return:cancel')" class="link receive-return-action-link" type="button" @click="terminateReceipt(item)">{{ item.operationType === 'HANDOVER' ? '撤回' : '终止' }}</button></td></tr>
             <tr v-if="!displayedRows.length" class="empty-row"><td colspan="11">{{ query ? '没有匹配的领用退库记录。' : '暂无领用退库记录。' }}</td></tr>
           </tbody></table>
         </div>
@@ -2078,7 +2085,7 @@ onBeforeUnmount(clearCreateValidationTimer)
       <div class="receive-return-tabs"><button class="receive-return-tab" :class="{ active: borrowReturnTab === 'borrow' }" type="button" @click="borrowReturnTab = 'borrow'">借用</button><button class="receive-return-tab" :class="{ active: borrowReturnTab === 'return' }" type="button" @click="borrowReturnTab = 'return'">归还</button></div>
       <div class="asset-list-toolbar receive-return-toolbar"><div class="asset-list-actions"><button v-if="canRunAction('borrow')" class="table-action primary" type="button" @click="openBlankAction('borrow')">＋ 新增</button><el-dropdown placement="bottom-start" trigger="click"><button class="table-action has-caret" type="button">打印<span class="action-caret" aria-hidden="true"></span></button><template #dropdown><el-dropdown-menu><el-dropdown-item @click="notifyBorrowPrint">打印借用归还单</el-dropdown-item></el-dropdown-menu></template></el-dropdown><button v-if="can('asset:item:export')" class="table-action receive-return-export" type="button" @click="exportAssets">⇱ 导出</button></div><div class="asset-list-search receive-return-search"><input v-model="query" class="local-search" type="search" placeholder="模糊查询" autocomplete="off"><button class="table-action primary search-submit" type="button" aria-label="搜索" @click="page = 1"><span class="asset-search-icon" aria-hidden="true"></span></button></div></div>
       <div v-loading="state.loading" class="asset-table-shell receive-return-table-shell"><div class="asset-table-actions receive-return-table-actions"><button v-if="can('asset:item:advancedSearch')" class="link" type="button" @click="openAdvancedSearch">高级搜索</button><button class="list-settings-button" type="button" title="列表设置" aria-label="列表设置" @click="openAdvancedColumns">⚙</button></div><div class="asset-table-scroll receive-return-table-scroll"><table v-resizable-columns="`assets:borrow-return:${borrowReturnTab}`" class="asset-list-table receive-return-table borrow-return-table" style="min-width: 1900px"><thead><tr><th class="receive-return-select-cell"><input type="checkbox" aria-label="全选借用归还单" :checked="allPageSelected" :disabled="!displayedRows.length" @change="togglePageSelection(($event.target as HTMLInputElement).checked)"></th><th>借用状态</th><th>借用单号</th><th>经办人</th><th>借用人</th><th>借用日期</th><th>借用人公司</th><th>借用人部门</th><th>工号</th><th>手机号</th><th>邮箱</th><th>借用后位置</th><th>签字人</th><th>签字图片</th><th>借用备注</th><th>资产编码</th><th>资产分类</th><th>资产名称</th><th>品牌</th><th>型号</th><th>设备序列号</th><th data-min-width="160">操作</th></tr></thead><tbody>
-        <tr v-for="item in displayedRows" :key="operationId(item, 'JY')"><td class="receive-return-select-cell"><input type="checkbox" :aria-label="`选择${operationId(item, 'JY')}`" :checked="selectedIds.has(item.id)" @change="toggleAssetSelection(item, ($event.target as HTMLInputElement).checked)"></td><td><span class="receive-return-status-pill" :class="assetStatusClass(item.status)">{{ assetStatusLabel(item.status) }}</span></td><td><button class="link receive-return-order-link" type="button" @click="detail = item">{{ operationId(item, 'JY') }}</button></td><td>{{ item.custodian || '-' }}</td><td>{{ item.owner || '-' }}</td><td>{{ operationDate(item) }}</td><td>{{ item.company || '-' }}</td><td>{{ item.department || '-' }}</td><td>{{ item.employeeCode || '-' }}</td><td>{{ item.phone || '-' }}</td><td>{{ item.email || '-' }}</td><td>{{ item.location || '-' }}</td><td>{{ item.signer || '-' }}</td><td><button v-if="item.signatureImage" class="link" type="button" @click="detail = item">查看</button><span v-else>-</span></td><td>{{ item.note || '-' }}</td><td><span class="asset-code-text">{{ displayAssetCode(item) }}</span></td><td>{{ item.category || '-' }}</td><td>{{ item.name || '-' }}</td><td>{{ item.brand || '-' }}</td><td>{{ item.model || '-' }}</td><td>{{ item.sn || '-' }}</td><td><template v-if="item.operationStatus === '待签字'"><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button><button v-if="isPendingSignatureAsset(item) && can('asset:item:update')" class="link receive-return-action-link" type="button" @click="beginAdminStatus([item])">状态调整</button><button v-if="can('asset:receive_return:cancel')" class="link receive-return-action-link" type="button" @click="terminateReceipt(item)">{{ item.operationType === 'HANDOVER' ? '撤回' : '终止' }}</button></template><template v-else-if="borrowReturnTab === 'return' && item.operationType === 'BORROW'"><button class="link receive-return-action-link" type="button" @click="openAction(item, 'borrow-return')">归还</button><button class="link receive-return-action-link" type="button" @click="openAction(item, 'borrow')">延期</button></template><button v-else class="link receive-return-action-link" type="button" @click="detail = item">查看</button></td></tr>
+        <tr v-for="item in displayedRows" :key="operationId(item, 'JY')"><td class="receive-return-select-cell"><input type="checkbox" :aria-label="`选择${operationId(item, 'JY')}`" :checked="selectedIds.has(item.id)" @change="toggleAssetSelection(item, ($event.target as HTMLInputElement).checked)"></td><td><span class="receive-return-status-pill" :class="assetStatusClass(item.status)">{{ assetStatusLabel(item.status) }}</span></td><td><button class="link receive-return-order-link" type="button" @click="detail = item">{{ operationId(item, 'JY') }}</button></td><td>{{ item.custodian || '-' }}</td><td>{{ item.owner || '-' }}</td><td>{{ operationDate(item) }}</td><td>{{ item.company || '-' }}</td><td>{{ item.department || '-' }}</td><td>{{ item.employeeCode || '-' }}</td><td>{{ item.phone || '-' }}</td><td>{{ item.email || '-' }}</td><td>{{ item.location || '-' }}</td><td>{{ item.signer || '-' }}</td><td><button v-if="item.signatureImage" class="link" type="button" @click="detail = item">查看</button><span v-else>-</span></td><td>{{ item.note || '-' }}</td><td><span class="asset-code-text">{{ displayAssetCode(item) }}</span></td><td>{{ item.category || '-' }}</td><td>{{ item.name || '-' }}</td><td>{{ item.brand || '-' }}</td><td>{{ item.model || '-' }}</td><td>{{ item.sn || '-' }}</td><td><template v-if="item.operationStatus === '待签字'"><button class="link receive-return-action-link" type="button" @click="detail = item">查看</button><button v-if="isAdminAdjustableAsset(item) && can('asset:item:update')" class="link receive-return-action-link" type="button" @click="beginAdminStatus([item])">状态调整</button><button v-if="can('asset:receive_return:cancel')" class="link receive-return-action-link" type="button" @click="terminateReceipt(item)">{{ item.operationType === 'HANDOVER' ? '撤回' : '终止' }}</button></template><template v-else-if="borrowReturnTab === 'return' && item.operationType === 'BORROW'"><button class="link receive-return-action-link" type="button" @click="openAction(item, 'borrow-return')">归还</button><button class="link receive-return-action-link" type="button" @click="openAction(item, 'borrow')">延期</button></template><button v-else class="link receive-return-action-link" type="button" @click="detail = item">查看</button></td></tr>
         <tr v-if="!displayedRows.length" class="empty-row"><td colspan="22">{{ query ? (borrowReturnTab === 'return' ? '没有匹配的归还记录。' : '没有匹配的借用记录。') : (borrowReturnTab === 'return' ? '暂无可归还记录。' : '暂无借用记录。') }}</td></tr>
       </tbody></table></div></div>
     </template>
@@ -2390,7 +2397,7 @@ onBeforeUnmount(clearCreateValidationTimer)
 
     <el-dialog v-model="adminStatusOpen" title="流程资产状态调整" width="min(760px, 94vw)" class="asset-dialog asset-flow-dialog asset-admin-status-dialog" append-to-body :close-on-click-modal="false" :close-on-press-escape="false" @closed="adminStatusAssets = []">
       <div class="admin-status-body">
-        <el-alert title="提交后将终止对应的待签字操作单，并把资产直接调整为所选状态。该操作会写入资产生命周期和管理员日志。" type="warning" :closable="false" show-icon />
+        <el-alert title="提交后将终止系统内对应的待签字单或审批单并锁定后续回调；如为 OA 审批单，还需在 OA 侧撤回。资产会直接调整为所选状态，该操作会写入资产生命周期和管理员日志。" type="warning" :closable="false" show-icon />
         <el-table :data="adminStatusAssets" size="small" max-height="220" border class="admin-status-table">
           <el-table-column label="资产编码" width="130"><template #default="scope"><span class="asset-code-text">{{ displayAssetCode(scope.row) }}</span></template></el-table-column>
           <el-table-column prop="name" label="资产名称" min-width="160" show-overflow-tooltip />
@@ -2414,7 +2421,7 @@ onBeforeUnmount(clearCreateValidationTimer)
           <el-date-picker v-model="adminStatusExpectedReturnDate" value-format="YYYY-MM-DD" aria-label="预计归还日期" />
         </div>
         <p class="admin-status-hint">{{ adminStatusTarget === '空闲' ? '调整为空闲后会清空使用人及使用信息，资产回到可领用状态。' : adminStatusTarget === '借用' ? '调整为借用后使用所选使用人，并以今天作为借用日期、所选日期作为预计归还日期；不重新选择则保留各自当前使用人。' : '调整为领用后使用所选使用人，并以今天作为领用日期；不重新选择则保留各自当前使用人。' }}</p>
-        <label class="admin-status-reason"><span>调整原因 <em>*</em></span><el-input v-model="adminStatusNote" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="例如：交接人长期未签字，管理员确认后终止流程" /></label>
+        <label class="admin-status-reason"><span>调整原因 <em>*</em></span><el-input v-model="adminStatusNote" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="例如：交接人长期未签字、审批长期未处理，管理员确认后终止流程" /></label>
       </div>
       <template #footer><el-button @click="adminStatusOpen = false">取消</el-button><el-button type="primary" :disabled="!adminStatusNote.trim() || (adminStatusTarget === '借用' && !adminStatusExpectedReturnDate)" :loading="adminStatusSubmitting" @click="submitAdminStatus">确认调整</el-button></template>
     </el-dialog>

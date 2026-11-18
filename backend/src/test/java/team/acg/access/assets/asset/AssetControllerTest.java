@@ -36,6 +36,8 @@ class AssetControllerTest {
     @BeforeEach
     void clearAssets() {
         jdbc.update("DELETE FROM asset_audit_log");
+        jdbc.update("DELETE FROM asset_operation_record");
+        jdbc.update("DELETE FROM approval_request_record");
         jdbc.update("DELETE FROM asset_record");
         var signSettings = mapper.createObjectNode();
         signSettings.set("assetReceive", mapper.createObjectNode().put("employeeSign", false));
@@ -618,6 +620,81 @@ class AssetControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].status").value("已终止"))
             .andExpect(jsonPath("$.items[0].cancellationReason").value("借用流程卡住"));
+    }
+
+    @Test
+    void administratorCanRecoverApprovalBlockedAssetAndCloseItsApprovalOrder() throws Exception {
+        var asset = mapper.createObjectNode()
+            .put("id", "PC-APPROVAL-STATUS").put("name", "交接审批资产").put("category", "电脑")
+            .put("location", "总部").put("status", "交接审批中")
+            .put("owner", "原使用人").put("ownerSubject", "user-old")
+            .put("company", "示例公司").put("department", "研发部");
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "PC-APPROVAL-STATUS", "交接审批中", asset.toString(), 1L,
+            java.sql.Timestamp.from(java.time.Instant.now()));
+
+        var request = mapper.createObjectNode()
+            .put("id", "REQ-APPROVAL-STATUS").put("type", "资产交接").put("status", "审批中")
+            .put("applicant", "原使用人").put("applicantSubject", "user-old")
+            .put("applicantDirectorySubject", "user-old").put("approvalNo", "AP-APPROVAL-STATUS")
+            .put("bizNo", "REQ-APPROVAL-STATUS").put("approvalProvider", "LOCAL")
+            .put("executionStatus", "PENDING");
+        request.putArray("assetIds").add("PC-APPROVAL-STATUS");
+        jdbc.update("INSERT INTO approval_request_record (request_id, request_type, request_status, "
+                + "applicant_subject, applicant_directory_subject, approval_no, biz_no, approval_provider, "
+                + "execution_status, document, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "REQ-APPROVAL-STATUS", "资产交接", "审批中", "user-old", "user-old", "AP-APPROVAL-STATUS",
+            "REQ-APPROVAL-STATUS", "LOCAL", "PENDING", request.toString(), 1L,
+            java.sql.Timestamp.from(java.time.Instant.now()), java.sql.Timestamp.from(java.time.Instant.now()));
+
+        var operation = mapper.createObjectNode()
+            .put("id", "OP-APPROVAL-STATUS").put("assetId", "PC-APPROVAL-STATUS")
+            .put("type", "HANDOVER").put("status", "待签字");
+        jdbc.update("INSERT INTO asset_operation_record (operation_id, asset_id, operation_type, operation_status, "
+                + "party_subject, previous_party_subject, document, version, created_at, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "OP-APPROVAL-STATUS", "PC-APPROVAL-STATUS", "HANDOVER", "待签字", "", "",
+            operation.toString(), 1L, java.sql.Timestamp.from(java.time.Instant.now()),
+            java.sql.Timestamp.from(java.time.Instant.now()));
+
+        mvc.perform(post("/api/assets/commands/admin-status").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-APPROVAL-STATUS"],"fields":{"targetStatus":"借用","note":"交接审批长期未处理","operator":"管理员","date":"2026-11-18","expectedReturnDate":"2026-12-31"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("借用"))
+            .andExpect(jsonPath("$.items[0].owner").value("原使用人"))
+            .andExpect(jsonPath("$.items[0].borrowDate").value("2026-11-18"))
+            .andExpect(jsonPath("$.items[0].expectedReturnDate").value("2026-12-31"));
+
+        var persistedRequest = mapper.readTree(jdbc.queryForObject(
+            "SELECT document FROM approval_request_record WHERE request_id = ?", String.class, "REQ-APPROVAL-STATUS"));
+        org.assertj.core.api.Assertions.assertThat(persistedRequest.path("status").asText()).isEqualTo("已取消");
+        org.assertj.core.api.Assertions.assertThat(persistedRequest.path("executionStatus").asText()).isEqualTo("NOT_REQUIRED");
+        org.assertj.core.api.Assertions.assertThat(persistedRequest.path("adminCancelled").asBoolean()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(persistedRequest.path("adminCancelledReason").asText())
+            .isEqualTo("交接审批长期未处理");
+
+        var persistedOperation = mapper.readTree(jdbc.queryForObject(
+            "SELECT document FROM asset_operation_record WHERE operation_id = ?", String.class, "OP-APPROVAL-STATUS"));
+        org.assertj.core.api.Assertions.assertThat(persistedOperation.path("status").asText()).isEqualTo("已终止");
+    }
+
+    @Test
+    void administratorCanMoveApprovalBlockedAssetToIdleWithoutStableOwnerSubject() throws Exception {
+        var asset = mapper.createObjectNode()
+            .put("id", "PC-APPROVAL-IDLE").put("name", "审批中无人员标识资产").put("category", "电脑")
+            .put("location", "总部").put("status", "领用审批中").put("owner", "历史使用人");
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "PC-APPROVAL-IDLE", "领用审批中", asset.toString(), 1L,
+            java.sql.Timestamp.from(java.time.Instant.now()));
+
+        mvc.perform(post("/api/assets/commands/admin-status").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-APPROVAL-IDLE"],"fields":{"targetStatus":"空闲","note":"历史审批无人员标识，回收空闲","operator":"管理员"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("空闲"))
+            .andExpect(jsonPath("$.items[0].owner").value("未分配"))
+            .andExpect(jsonPath("$.items[0].ownerSubject").value(""));
     }
 
     @Test

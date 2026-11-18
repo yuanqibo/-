@@ -98,7 +98,7 @@ test('管理员可从资产列表操作菜单进入流程资产状态调整', as
   await page.goto('/assets')
   await page.getByLabel(`选择${pending.id}`).check()
   await page.locator('.asset-list-actions').getByRole('button', { name: '操作', exact: true }).click()
-  await page.getByText('状态调整（流程资产）', { exact: true }).click()
+  await page.getByText('状态调整（待签字/审批中）', { exact: true }).click()
 
   const dialog = page.getByRole('dialog', { name: '流程资产状态调整' })
   await expect(dialog).toBeVisible()
@@ -118,4 +118,44 @@ test('管理员可从资产列表操作菜单进入流程资产状态调整', as
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await expect(dialog).toBeHidden()
+})
+
+test('管理员可从资产列表调整审批中的资产', async ({ page, isMobile }) => {
+  test.skip(Boolean(isMobile), '管理端流程资产调整在桌面项目执行')
+  const pending = {
+    ...assets[0],
+    id: 'AST-ADMIN-APPROVAL',
+    assetCode: '010600102',
+    name: '审批中回归电脑',
+    status: '交接审批中',
+    owner: '审批使用人',
+    ownerSubject: 'sub-approval'
+  }
+  await installApiMocks(page, { assets: [pending] })
+  let submitted: Record<string, unknown> | null = null
+  await page.route((url) => url.pathname === '/api/assets/commands/admin-status', async (route) => {
+    submitted = route.request().postDataJSON() as Record<string, unknown>
+    await route.fulfill({ json: { items: [{ ...pending, status: '空闲', owner: '未分配', ownerSubject: '' }] } })
+  })
+
+  await page.goto('/assets')
+  await page.getByLabel(`选择${pending.id}`).check()
+  await page.locator('.asset-list-actions').getByRole('button', { name: '操作', exact: true }).click()
+  await page.getByText('状态调整（待签字/审批中）', { exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: '流程资产状态调整' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText(pending.assetCode)
+  await expect(dialog).toContainText('交接审批中')
+  await expect(dialog).toContainText('审批使用人')
+  await dialog.getByRole('button', { name: '空闲', exact: true }).click()
+  await dialog.locator('textarea').fill('历史交接审批长期未处理，管理员回收为空闲')
+  await dialog.getByRole('button', { name: '确认调整', exact: true }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.el-message').filter({ hasText: '已将 1 项资产调整为空闲' })).toBeVisible()
+  expect(submitted).toMatchObject({
+    assetIds: [pending.id],
+    fields: { targetStatus: '空闲', note: '历史交接审批长期未处理，管理员回收为空闲' }
+  })
 })

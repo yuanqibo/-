@@ -79,6 +79,28 @@ class ApprovalWorkflowIntegrationTest {
     }
 
     @Test
+    void doesNotReplayAnApprovedRemoteStateAfterAdministratorCancelledTheRequest() throws Exception {
+        createRequest("REQ-ADMIN-CANCEL", "APPROVAL-ADMIN-CANCEL", "资产领用");
+        ApprovalRequestRepository.RequestRecord record = approvalRequests.findForUpdate("REQ-ADMIN-CANCEL").orElseThrow();
+        ObjectNode cancelled = record.document().deepCopy();
+        cancelled.put("status", "已取消");
+        cancelled.put("executionStatus", "NOT_REQUIRED");
+        cancelled.put("adminCancelled", true);
+        approvalRequests.update(record, cancelled);
+
+        var detail = mapper.readTree("""
+            {"approvalNo":"APPROVAL-ADMIN-CANCEL","bizNo":"REQ-ADMIN-CANCEL",
+             "process":{"status":"APPROVED","currentNode":{"name":"结束"}}}
+            """);
+        state.applyRemoteDetail(detail);
+
+        assertThat(request("REQ-ADMIN-CANCEL").text("status")).isEqualTo("已取消");
+        assertThat(request("REQ-ADMIN-CANCEL").text("currentNode")).isEqualTo("管理员调整资产状态");
+        verify(executor, never()).execute(
+            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void storesAndClaimsEachCallbackEventOnlyOnce() throws Exception {
         var payload = mapper.readTree("""
             {"eventId":"event-1","eventType":"APPROVAL_STATUS_CHANGED","ownerAppCode":"WLY5YG",
