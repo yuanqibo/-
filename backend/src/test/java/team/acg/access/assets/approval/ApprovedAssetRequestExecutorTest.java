@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import team.acg.access.assets.asset.AssetPartyResolver;
 import team.acg.access.assets.asset.AssetService;
 import team.acg.access.assets.feishu.AssetActionNotificationService;
@@ -127,6 +129,36 @@ class ApprovedAssetRequestExecutorTest {
 
         verify(notifications).notifyCommand(eq("handover"), any(ObjectNode.class), eq(List.of("A-1")),
             eq(List.of(executed)), isNull());
+    }
+
+    @Test
+    void defersTheHandoverNotificationUntilAfterCommit() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        AssetActionNotificationService notifications = mock(AssetActionNotificationService.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper,
+            notifications);
+        ObjectNode request = baseRequest("资产交接", "A-1");
+        request.put("receiverSubject", "user-2");
+        request.put("receiverName", "韩梅梅");
+        request.put("handoverLocation", "二楼");
+        request.put("handoverDate", "2026-07-21");
+        request.put("handoverType", "员工交接");
+        ObjectNode executed = mapper.createObjectNode().put("id", "A-1").put("assetCode", "ACG-001");
+        when(assets.execute(eq("handover"), eq(List.of("A-1")), any(ObjectNode.class)))
+            .thenReturn(List.of(executed));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
+
+            verifyNoInteractions(notifications);
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+            verify(notifications).notifyCommandNow(eq("handover"), any(ObjectNode.class), eq(List.of("A-1")),
+                eq(List.of(executed)), isNull());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test

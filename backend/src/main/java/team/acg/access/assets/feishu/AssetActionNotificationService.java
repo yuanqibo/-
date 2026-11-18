@@ -48,7 +48,22 @@ public class AssetActionNotificationService {
     public void notifyCommand(String action, ObjectNode fields, List<String> assetIds,
                               List<JsonNode> items, RequestIdentityService.Identity operator) {
         try {
-            doNotifyCommand(action, fields, assetIds, items, operator);
+            doNotifyCommand(action, fields, assetIds, items, operator, false);
+        } catch (RuntimeException error) {
+            log.warn("Feishu action notification preparation failed: action={}, error={}",
+                action, error.getMessage());
+        }
+    }
+
+    /**
+     * Like {@link #notifyCommand}, but sends immediately. Call this from a
+     * transaction afterCommit callback: the transaction is already committed, so
+     * registering another synchronization here would silently drop the message.
+     */
+    public void notifyCommandNow(String action, ObjectNode fields, List<String> assetIds,
+                                 List<JsonNode> items, RequestIdentityService.Identity operator) {
+        try {
+            doNotifyCommand(action, fields, assetIds, items, operator, true);
         } catch (RuntimeException error) {
             log.warn("Feishu action notification preparation failed: action={}, error={}",
                 action, error.getMessage());
@@ -56,7 +71,8 @@ public class AssetActionNotificationService {
     }
 
     private void doNotifyCommand(String action, ObjectNode fields, List<String> assetIds,
-                                 List<JsonNode> items, RequestIdentityService.Identity operator) {
+                                 List<JsonNode> items, RequestIdentityService.Identity operator,
+                                 boolean sendImmediately) {
         ActionSpec spec = spec(action);
         FeishuActionNotifier feishu = notifier.getIfAvailable();
         if (spec == null || feishu == null || !feishu.enabled()) return;
@@ -105,7 +121,7 @@ public class AssetActionNotificationService {
                 + orderSuffix(orderId) + (spec.completion() ? "，请知悉。" : "，请及时处理。");
         String detail = detail(count, items);
         sendAfterCommit(feishu, new FeishuActionNotifier.Notification(
-            spec.title(), content, detail, spec.path(), emails));
+            spec.title(), content, detail, spec.path(), emails), sendImmediately);
     }
 
     public void notifyRequestCreated(ObjectNode item, RequestIdentityService.Identity operator) {
@@ -143,7 +159,12 @@ public class AssetActionNotificationService {
     }
 
     private void sendAfterCommit(FeishuActionNotifier feishu, FeishuActionNotifier.Notification notification) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+        sendAfterCommit(feishu, notification, false);
+    }
+
+    private void sendAfterCommit(FeishuActionNotifier feishu, FeishuActionNotifier.Notification notification,
+                                 boolean sendImmediately) {
+        if (!sendImmediately && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {

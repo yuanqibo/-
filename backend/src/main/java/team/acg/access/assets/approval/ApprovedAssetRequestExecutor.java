@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import team.acg.access.assets.asset.AssetPartyResolver;
 import team.acg.access.assets.asset.AssetService;
 import team.acg.access.assets.feishu.AssetActionNotificationService;
@@ -114,8 +116,30 @@ public class ApprovedAssetRequestExecutor {
         if ("handover".equals(action)) assetPartyResolver.normalizeCommand(action, fields);
         List<JsonNode> items = assetService.execute(action, assetIds, fields);
         if ("handover".equals(action) && actionNotifications != null) {
-            actionNotifications.notifyCommand(action, fields, assetIds, items, null);
+            notifyHandoverAfterCommit(fields, assetIds, items);
         }
+    }
+
+    /**
+     * Directory lookups for the notification can take seconds. Keep them out of
+     * the approval transaction so the request row lock is not held during ECP
+     * calls, and send only after the asset command has actually committed.
+     */
+    private void notifyHandoverAfterCommit(ObjectNode fields, List<String> assetIds, List<JsonNode> items) {
+        ObjectNode fieldsSnapshot = fields.deepCopy();
+        List<JsonNode> itemSnapshot = items == null ? List.of() : items.stream()
+            .map(node -> (JsonNode) node.deepCopy())
+            .toList();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    actionNotifications.notifyCommandNow("handover", fieldsSnapshot, assetIds, itemSnapshot, null);
+                }
+            });
+            return;
+        }
+        actionNotifications.notifyCommand("handover", fieldsSnapshot, assetIds, itemSnapshot, null);
     }
 
     /**

@@ -25,6 +25,7 @@ const employeeRequestPageSize = ref(10)
 const employeeAdvancedOpen = ref(false)
 const detail = ref<ApprovalRecord | null>(null)
 const decisionOpen = ref(false)
+const decisionTarget = ref<ApprovalRecord | null>(null)
 const requestOpen = ref(false)
 const submitting = ref(false)
 const requestType = ref('资产领用')
@@ -226,17 +227,36 @@ const approvalProcessFields = (item: ApprovalRecord): Array<[string, unknown]> =
 }
 const openDecision = (item: ApprovalRecord, decision: ApprovalDecision): void => {
   if (isOaApproval(item)) return
+  decisionTarget.value = item
   detail.value = item
   decisionForm.decision = decision
   decisionForm.reason = ''
   decisionOpen.value = true
 }
+const closeDecision = (): void => {
+  decisionOpen.value = false
+  decisionTarget.value = null
+}
 const submitDecision = async (): Promise<void> => {
-  if (!detail.value) return
+  if (submitting.value) return
+  const target = decisionTarget.value || detail.value
+  if (!target) {
+    ElMessage.warning('审批目标已失效，请重新打开审批详情')
+    return
+  }
   submitting.value = true
-  try { await decide(detail.value.id, decisionForm.decision, decisionForm.reason, user.value?.name || ''); decisionOpen.value = false; detail.value = null; ElMessage.success('审批已处理') }
+  try {
+    await decide(target.id, decisionForm.decision, decisionForm.reason, user.value?.name || '')
+    decisionOpen.value = false
+    decisionTarget.value = null
+    detail.value = null
+    ElMessage.success('审批已处理')
+  }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '审批处理失败') }
   finally { submitting.value = false }
+}
+const handleDetailClose = (): void => {
+  if (!decisionOpen.value) detail.value = null
 }
 const openRequest = (type = '资产领用'): void => {
   requestType.value = type
@@ -423,7 +443,7 @@ watch(canReview, () => {
     </template>
     <el-alert v-if="state.errorMessage" type="error" :title="state.errorMessage" show-icon :closable="false" />
 
-    <el-drawer :model-value="Boolean(detail) && !decisionOpen" class="approval-detail-drawer" :title="detail ? displayRequestType(detail) : '审批详情'" direction="rtl" size="min(1120px, 96vw)" append-to-body destroy-on-close @close="detail = null">
+    <el-drawer :model-value="Boolean(detail) && !decisionOpen" class="approval-detail-drawer" :title="detail ? displayRequestType(detail) : '审批详情'" direction="rtl" size="min(1120px, 96vw)" append-to-body destroy-on-close @close="handleDetailClose">
       <template v-if="detail">
         <section v-if="detail.type === '办公设备申领'" class="approval-detail-section">
           <div class="approval-detail-section-head"><h3>设备需求</h3><span>共 {{ deviceItems(detail).length }} 项</span></div>
@@ -444,7 +464,7 @@ watch(canReview, () => {
       </template>
       <template #footer><div class="approval-detail-footer"><span v-if="detail && isOaApproval(detail)">该申请在 OA 审批，资产系统每 60 秒主动同步状态</span><el-button @click="detail = null">关闭</el-button><template v-if="detail && !isOaApproval(detail) && pendingStatuses.has(detail.status) && !isDecisionSyncing(detail)"><el-button type="primary" @click="openDecision(detail, 'approve')">同意</el-button><el-button type="danger" plain @click="openDecision(detail, 'reject')">驳回</el-button></template></div></template>
     </el-drawer>
-    <el-dialog v-model="decisionOpen" :title="decisionForm.decision === 'approve' ? '通过审批' : '拒绝审批'" width="min(520px, 94vw)" append-to-body><el-form label-position="top"><el-form-item label="处理意见"><el-input v-model="decisionForm.reason" type="textarea" :rows="4" maxlength="500" show-word-limit /></el-form-item></el-form><template #footer><el-button @click="decisionOpen = false">取消</el-button><el-button :type="decisionForm.decision === 'approve' ? 'primary' : 'danger'" :loading="submitting" @click="submitDecision">确认</el-button></template></el-dialog>
+    <el-dialog v-model="decisionOpen" :title="decisionForm.decision === 'approve' ? '通过审批' : '拒绝审批'" width="min(520px, 94vw)" append-to-body><el-form label-position="top"><el-form-item label="处理意见"><el-input v-model="decisionForm.reason" type="textarea" :rows="4" maxlength="500" show-word-limit /></el-form-item></el-form><template #footer><el-button @click="closeDecision">取消</el-button><el-button :type="decisionForm.decision === 'approve' ? 'primary' : 'danger'" :loading="submitting" @click="submitDecision">确认</el-button></template></el-dialog>
     <AssetRequestDialog v-model="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" @submitted="onRequestSubmitted" />
   </section>
 </template>

@@ -131,6 +131,47 @@ test.describe('桌面弹窗历史返回', () => {
     await expect(page.locator('.approval-workspace')).toBeVisible()
   })
 
+  test('从审批详情打开处理弹窗后仍能提交决定', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端审批详情与处理弹窗')
+
+    const state = await installApiMocks(page)
+    await page.goto('/requests')
+    const row = page.locator('.approval-workspace tbody tr').filter({ hasText: 'REQ-001' })
+    await row.getByRole('button', { name: 'REQ-001', exact: true }).click()
+
+    const drawer = page.locator('.approval-detail-drawer:visible')
+    await expect(drawer).toBeVisible()
+    await drawer.getByRole('button', { name: '同意', exact: true }).click()
+
+    const decision = page.getByRole('dialog', { name: '通过审批' })
+    await expect(decision).toBeVisible()
+    await expect(drawer).toBeHidden()
+
+    await decision.getByRole('button', { name: '确认', exact: true }).click()
+    await expect.poll(() => state.requests.filter((request) => request.path.endsWith('/decision')).length).toBe(1)
+  })
+
+  test('从审批详情打开驳回弹窗后仍能提交决定', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端审批详情与处理弹窗')
+
+    const state = await installApiMocks(page)
+    await page.goto('/requests')
+    const row = page.locator('.approval-workspace tbody tr').filter({ hasText: 'REQ-001' })
+    await row.getByRole('button', { name: 'REQ-001', exact: true }).click()
+
+    const drawer = page.locator('.approval-detail-drawer:visible')
+    await expect(drawer).toBeVisible()
+    await drawer.getByRole('button', { name: '驳回', exact: true }).click()
+
+    const decision = page.getByRole('dialog', { name: '拒绝审批' })
+    await expect(decision).toBeVisible()
+    await expect(drawer).toBeHidden()
+
+    await decision.getByRole('button', { name: '确认', exact: true }).click()
+    await expect.poll(() => state.requests.filter((request) => request.path.endsWith('/decision')).length).toBe(1)
+    expect(state.requests.find((request) => request.path.endsWith('/decision'))?.body).toMatchObject({ decision: 'reject' })
+  })
+
   test('浏览器后退先关闭消息通知弹窗并留在当前页', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
 
