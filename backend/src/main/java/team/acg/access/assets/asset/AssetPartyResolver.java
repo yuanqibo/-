@@ -172,6 +172,14 @@ public class AssetPartyResolver {
                     }
                 }
             }
+            case "admin-status" -> {
+                if ("空闲".equals(fields.path("targetStatus").asText())) {
+                    fields.put("owner", "未分配");
+                    fields.put("ownerSubject", "");
+                } else if (fields.has("owner") || fields.has("ownerSubject")) {
+                    normalizeParty(fields, "ownerSubject", "owner");
+                }
+            }
             default -> {
                 // This command does not assign an asset to a person.
             }

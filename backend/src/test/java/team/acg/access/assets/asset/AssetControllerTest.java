@@ -529,6 +529,36 @@ class AssetControllerTest {
     }
 
     @Test
+    void administratorCanReassignOwnerWhileRecoveringPendingSignature() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-ADMIN-OWNER","name":"待签交接资产","category":"电脑","location":"总部",
+              "owner":"原使用人","ownerSubject":"user-old","company":"原公司","department":"原部门"}}
+            """))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/assets/commands/handover").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-OWNER"],"fields":{"receiver":"待签接收人","receiverSubject":"user-pending",
+              "location":"总部","handoverType":"员工交接","date":"2026-07-10"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("交接待签字"));
+
+        mvc.perform(post("/api/assets/commands/admin-status").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-ADMIN-OWNER"],"fields":{"targetStatus":"领用","note":"管理员改派使用人",
+              "owner":"最终使用人","ownerSubject":"user-final","email":"final@example.com",
+              "department":"财务部","company":"示例公司","operator":"管理员"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("领用"))
+            .andExpect(jsonPath("$.items[0].owner").value("最终使用人"))
+            .andExpect(jsonPath("$.items[0].ownerSubject").value("user-final"))
+            .andExpect(jsonPath("$.items[0].email").value("final@example.com"))
+            .andExpect(jsonPath("$.items[0].department").value("财务部"))
+            .andExpect(jsonPath("$.items[0].company").value("示例公司"))
+            .andExpect(jsonPath("$.items[0].handoverPreviousOwner").doesNotExist());
+    }
+
+    @Test
     void administratorCanMoveReceiveAndBorrowSignatureBlockedAssetsToAnotherUsageState() throws Exception {
         var signSettings = mapper.createObjectNode();
         signSettings.set("assetReceive", mapper.createObjectNode().put("employeeSign", true));

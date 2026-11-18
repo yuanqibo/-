@@ -90,8 +90,15 @@ const adminStatusOpen = ref(false)
 const adminStatusAssets = ref<AssetRecord[]>([])
 const adminStatusTarget = ref<'空闲' | '领用' | '借用'>('空闲')
 const adminStatusExpectedReturnDate = ref('')
+const adminStatusOwner = ref('')
+const adminStatusOwnerSubject = ref('')
+const adminStatusOwnerEmail = ref('')
+const adminStatusOwnerCompany = ref('')
+const adminStatusOwnerDepartment = ref('')
+const adminStatusOwnerDirty = ref(false)
 const adminStatusNote = ref('')
 const adminStatusSubmitting = ref(false)
+const ADMIN_STATUS_TARGETS = ['空闲', '领用', '借用'] as const
 const createOpen = ref(false)
 const createFullscreen = ref(false)
 const templateOpen = ref(false)
@@ -1291,7 +1298,23 @@ const submitEdit = async (): Promise<void> => {
 const beginAdminStatus = (items: AssetRecord[]): void => {
   const normalized = items.map((item) => {
     const current = assets.value.find((asset) => asset.id === item.id)
-    return current ? { ...item, status: current.status } : item
+    if (!current) return item
+    const currentStatus = String(current.status || '')
+    return {
+      ...item,
+      ...current,
+      id: item.id,
+      name: current.name || item.name,
+      assetCode: current.assetCode || item.assetCode,
+      legacyAssetCode: current.legacyAssetCode || item.legacyAssetCode,
+      status: PENDING_SIGNATURE_STATUSES.has(currentStatus) ? currentStatus : item.status,
+      owner: current.owner || item.owner,
+      ownerSubject: current.ownerSubject || item.ownerSubject,
+      email: current.email || item.email,
+      company: current.company || item.company,
+      department: current.department || item.department,
+      employeeCode: current.employeeCode || item.employeeCode
+    }
   })
   const ineligible = normalized.find((item) => !PENDING_SIGNATURE_STATUSES.has(String(item.status || '')))
   if (ineligible) {
@@ -1301,8 +1324,41 @@ const beginAdminStatus = (items: AssetRecord[]): void => {
   adminStatusAssets.value = normalized
   adminStatusTarget.value = '空闲'
   adminStatusExpectedReturnDate.value = new Date().toISOString().slice(0, 10)
+  const owners = new Set(normalized.map((item) => `${item.owner || ''}\u0000${item.ownerSubject || ''}`))
+  const first = normalized[0]
+  if (owners.size === 1 && first?.owner && first?.ownerSubject) {
+    adminStatusOwner.value = first.owner
+    adminStatusOwnerSubject.value = first.ownerSubject
+    adminStatusOwnerEmail.value = String(first.email || '')
+    adminStatusOwnerCompany.value = String(first.company || '')
+    adminStatusOwnerDepartment.value = String(first.department || '')
+  } else {
+    adminStatusOwner.value = ''
+    adminStatusOwnerSubject.value = ''
+    adminStatusOwnerEmail.value = ''
+    adminStatusOwnerCompany.value = ''
+    adminStatusOwnerDepartment.value = ''
+  }
+  adminStatusOwnerDirty.value = false
   adminStatusNote.value = ''
   adminStatusOpen.value = true
+}
+
+const selectAdminStatusPerson = (person: DirectoryPerson): void => {
+  adminStatusOwner.value = person.name
+  adminStatusOwnerSubject.value = person.subject
+  adminStatusOwnerEmail.value = person.email || ''
+  adminStatusOwnerCompany.value = person.company || ''
+  adminStatusOwnerDepartment.value = person.department || ''
+  adminStatusOwnerDirty.value = true
+}
+
+const clearAdminStatusPersonIdentity = (): void => {
+  adminStatusOwnerSubject.value = ''
+  adminStatusOwnerEmail.value = ''
+  adminStatusOwnerCompany.value = ''
+  adminStatusOwnerDepartment.value = ''
+  adminStatusOwnerDirty.value = true
 }
 
 const openAdminStatus = (): void => {
@@ -1325,14 +1381,33 @@ const submitAdminStatus = async (): Promise<void> => {
     ElMessage.warning('请填写预计归还日期')
     return
   }
+  const owner = adminStatusOwner.value.trim()
+  const ownerSubject = adminStatusOwnerSubject.value.trim()
+  const currentOwnersComplete = adminStatusAssets.value.every((item) => Boolean(String(item.owner || '').trim() && String(item.ownerSubject || '').trim()))
+  if (targetStatus !== '空闲' && (adminStatusOwnerDirty.value || !currentOwnersComplete) && (!owner || !ownerSubject)) {
+    ElMessage.warning('请搜索并选择使用人')
+    return
+  }
   adminStatusSubmitting.value = true
   const count = adminStatusAssets.value.length
   try {
-    await command('admin-status', adminStatusAssets.value.map((item) => item.id), {
+    const fields: Record<string, unknown> = {
       targetStatus,
       note,
-      ...(targetStatus === '借用' ? { expectedReturnDate: adminStatusExpectedReturnDate.value } : {}),
-      date: new Date().toISOString().slice(0, 10)
+      date: new Date().toISOString().slice(0, 10),
+      ...(targetStatus === '借用' ? { expectedReturnDate: adminStatusExpectedReturnDate.value } : {})
+    }
+    if (targetStatus !== '空闲' && adminStatusOwnerDirty.value) {
+      Object.assign(fields, {
+        owner,
+        ownerSubject,
+        email: adminStatusOwnerEmail.value.trim(),
+        company: adminStatusOwnerCompany.value.trim(),
+        department: adminStatusOwnerDepartment.value.trim()
+      })
+    }
+    await command('admin-status', adminStatusAssets.value.map((item) => item.id), {
+      ...fields
     })
     adminStatusOpen.value = false
     adminStatusAssets.value = []
@@ -2295,28 +2370,32 @@ onBeforeUnmount(clearCreateValidationTimer)
       <template #footer><el-button @click="editOpen = false">取消</el-button><el-button type="primary" :loading="submitting" @click="submitEdit">确定</el-button></template>
     </el-dialog>
 
-    <el-dialog v-model="adminStatusOpen" title="流程资产状态调整" width="min(720px, 94vw)" class="asset-dialog asset-flow-dialog asset-admin-status-dialog" append-to-body @closed="adminStatusAssets = []">
+    <el-dialog v-model="adminStatusOpen" title="流程资产状态调整" width="min(760px, 94vw)" class="asset-dialog asset-flow-dialog asset-admin-status-dialog" append-to-body :close-on-click-modal="false" :close-on-press-escape="false" @closed="adminStatusAssets = []">
       <div class="admin-status-body">
         <el-alert title="提交后将终止对应的待签字操作单，并把资产直接调整为所选状态。该操作会写入资产生命周期和管理员日志。" type="warning" :closable="false" show-icon />
         <el-table :data="adminStatusAssets" size="small" max-height="220" border class="admin-status-table">
-          <el-table-column label="资产编码" min-width="130"><template #default="scope"><span class="asset-code-text">{{ displayAssetCode(scope.row) }}</span></template></el-table-column>
-          <el-table-column prop="name" label="资产名称" min-width="140" show-overflow-tooltip />
+          <el-table-column label="资产编码" width="130"><template #default="scope"><span class="asset-code-text">{{ displayAssetCode(scope.row) }}</span></template></el-table-column>
+          <el-table-column prop="name" label="资产名称" min-width="160" show-overflow-tooltip />
           <el-table-column label="当前状态" width="110"><template #default="scope"><span class="receive-return-status-pill" :class="assetStatusClass(scope.row.status)">{{ scope.row.status }}</span></template></el-table-column>
-          <el-table-column label="当前使用人" min-width="100"><template #default="scope">{{ scope.row.owner || '未分配' }}</template></el-table-column>
+          <el-table-column label="当前使用人" width="120"><template #default="scope"><span class="admin-status-owner-cell">{{ scope.row.owner || '未分配' }}</span></template></el-table-column>
         </el-table>
         <div class="admin-status-field">
           <span class="admin-status-label">调整为</span>
-          <el-radio-group v-model="adminStatusTarget" aria-label="调整目标状态">
-            <el-radio-button value="空闲">空闲</el-radio-button>
-            <el-radio-button value="领用">领用</el-radio-button>
-            <el-radio-button value="借用">借用</el-radio-button>
-          </el-radio-group>
+          <div class="admin-status-targets" role="group" aria-label="调整目标状态">
+            <el-button v-for="option in ADMIN_STATUS_TARGETS" :key="option" :type="adminStatusTarget === option ? 'primary' : 'default'" @click="adminStatusTarget = option">{{ option }}</el-button>
+          </div>
+        </div>
+        <div v-if="adminStatusTarget !== '空闲'" class="admin-status-field admin-status-owner">
+          <span class="admin-status-label">使用人</span>
+          <el-autocomplete v-model="adminStatusOwner" clearable :fetch-suggestions="directorySearch" :trigger-on-focus="false" placeholder="搜索姓名、工号、邮箱或手机号" aria-label="使用人" @input="clearAdminStatusPersonIdentity" @select="selectAdminStatusPerson">
+            <template #default="{ item }"><div class="standard-person-option"><strong>{{ item.name }}</strong><span>{{ item.account }} · {{ item.department }}</span></div></template>
+          </el-autocomplete>
         </div>
         <div v-if="adminStatusTarget === '借用'" class="admin-status-field">
           <span class="admin-status-label">预计归还</span>
           <el-date-picker v-model="adminStatusExpectedReturnDate" value-format="YYYY-MM-DD" aria-label="预计归还日期" />
         </div>
-        <p class="admin-status-hint">{{ adminStatusTarget === '空闲' ? '调整为空闲后会清空使用人及使用信息，资产回到可领用状态。' : adminStatusTarget === '借用' ? '调整为借用后保留当前接收人，并以今天作为借用日期、所选日期作为预计归还日期。' : '调整为领用后保留当前接收人，并以今天作为领用日期。' }}</p>
+        <p class="admin-status-hint">{{ adminStatusTarget === '空闲' ? '调整为空闲后会清空使用人及使用信息，资产回到可领用状态。' : adminStatusTarget === '借用' ? '调整为借用后使用所选使用人，并以今天作为借用日期、所选日期作为预计归还日期；不重新选择则保留各自当前使用人。' : '调整为领用后使用所选使用人，并以今天作为领用日期；不重新选择则保留各自当前使用人。' }}</p>
         <label class="admin-status-reason"><span>调整原因 <em>*</em></span><el-input v-model="adminStatusNote" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="例如：交接人长期未签字，管理员确认后终止流程" /></label>
       </div>
       <template #footer><el-button @click="adminStatusOpen = false">取消</el-button><el-button type="primary" :disabled="!adminStatusNote.trim() || (adminStatusTarget === '借用' && !adminStatusExpectedReturnDate)" :loading="adminStatusSubmitting" @click="submitAdminStatus">确认调整</el-button></template>

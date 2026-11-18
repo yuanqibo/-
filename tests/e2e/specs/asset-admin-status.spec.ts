@@ -47,7 +47,22 @@ test('管理员可从交接流程行终止待签字并调整资产状态', async
   await expect(dialog).toContainText(pending.assetCode)
   await expect(dialog).toContainText(pending.name)
   await expect(dialog).toContainText('交接待签字')
-  await dialog.locator('.el-radio-button').filter({ hasText: '领用' }).click()
+  await expect(dialog).toContainText('当前使用人')
+  await expect(dialog).toContainText('新使用人')
+  await expect(dialog.locator('.el-radio-group')).toHaveCount(0)
+  const rowCells = (await dialog.locator('.el-table__body tr').first().locator('td').allTextContents()).map((text) => text.trim())
+  expect(rowCells).toEqual([pending.assetCode, pending.name, '交接待签字', '新使用人'])
+  const ownerHeader = dialog.locator('.el-table__header th').filter({ hasText: '当前使用人' })
+  await expect(ownerHeader).toBeVisible()
+  const ownerHeaderBox = await ownerHeader.boundingBox()
+  const dialogBox = await dialog.boundingBox()
+  expect(ownerHeaderBox && dialogBox && ownerHeaderBox.x + ownerHeaderBox.width <= dialogBox.x + dialogBox.width + 1).toBe(true)
+  await dialog.getByRole('button', { name: '领用', exact: true }).click()
+  const ownerInput = dialog.getByLabel('使用人')
+  await expect(ownerInput).toHaveValue('新使用人')
+  await ownerInput.fill('员工2')
+  await page.getByRole('option', { name: '员工2 A0002 · 综合部', exact: true }).click()
+  await expect(ownerInput).toHaveValue('员工2')
   await dialog.locator('textarea').fill('交接长期未签字，管理员确认终止流程')
   await dialog.getByRole('button', { name: '确认调整', exact: true }).click()
 
@@ -55,7 +70,15 @@ test('管理员可从交接流程行终止待签字并调整资产状态', async
   await expect(page.locator('.el-message').filter({ hasText: '已将 1 项资产调整为领用' })).toBeVisible()
   expect(submitted).toMatchObject({
     assetIds: [pending.id],
-    fields: { targetStatus: '领用', note: '交接长期未签字，管理员确认终止流程' }
+    fields: {
+      targetStatus: '领用',
+      note: '交接长期未签字，管理员确认终止流程',
+      owner: '员工2',
+      ownerSubject: 'sub-2',
+      email: 'user2@example.com',
+      department: '综合部',
+      company: '示例公司'
+    }
   })
 })
 
@@ -82,8 +105,17 @@ test('管理员可从资产列表操作菜单进入流程资产状态调整', as
   await expect(dialog).toContainText(pending.assetCode)
   await expect(dialog).toContainText('领用待签字')
   await expect(dialog).toContainText('待签收人')
-  await dialog.locator('.el-radio-button').filter({ hasText: '借用' }).click()
+  await expect(dialog).toContainText('当前使用人')
+  await expect(dialog.locator('.el-radio-group')).toHaveCount(0)
+  const rowCells = (await dialog.locator('.el-table__body tr').first().locator('td').allTextContents()).map((text) => text.trim())
+  expect(rowCells).toEqual([pending.assetCode, pending.name, '领用待签字', '待签收人'])
+  await dialog.getByRole('button', { name: '借用', exact: true }).click()
+  await expect(dialog.getByLabel('使用人')).toHaveValue('待签收人')
   await expect(dialog.getByLabel('预计归还日期')).toBeVisible()
+  await page.mouse.click(10, 10)
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await expect(dialog).toBeHidden()
 })

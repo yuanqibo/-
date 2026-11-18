@@ -17249,6 +17249,28 @@ body.is-resizing-column * {
   width: 180px;
 }
 
+.admin-status-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-status-targets .el-button {
+  min-width: 72px;
+  margin-left: 0;
+}
+
+.admin-status-owner .el-autocomplete {
+  width: min(360px, 100%);
+}
+
+.admin-status-owner-cell {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .admin-status-hint {
   margin: 0;
   color: var(--muted);

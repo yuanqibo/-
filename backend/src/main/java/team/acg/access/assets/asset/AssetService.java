@@ -1185,9 +1185,20 @@ public class AssetService {
         String note = requiredField(fields, "note");
         String owner = asset.path("owner").asText("").trim();
         String ownerSubject = asset.path("ownerSubject").asText("").trim();
-        if (!"空闲".equals(targetStatus) && (owner.isBlank() || ownerSubject.isBlank())) {
-            throw new IllegalArgumentException("资产缺少当前接收人，无法调整为" + targetStatus + "，请选择空闲");
+        boolean ownerOverride = fields.has("owner") || fields.has("ownerSubject");
+        if (!"空闲".equals(targetStatus)) {
+            if (ownerOverride) {
+                owner = fields.path("owner").asText("").trim();
+                ownerSubject = fields.path("ownerSubject").asText("").trim();
+                if (owner.isBlank() || ownerSubject.isBlank()) {
+                    throw new IllegalArgumentException("使用人和 ECP 人员标识必须同时提供");
+                }
+            }
+            if (owner.isBlank() || ownerSubject.isBlank()) {
+                throw new IllegalArgumentException("资产缺少当前接收人，无法调整为" + targetStatus + "，请选择空闲或重新选择使用人");
+            }
         }
+        String previousOwner = asset.path("owner").asText("").trim();
 
         terminatePendingSignature(asset, previousStatus, targetStatus, operator, note);
 
@@ -1199,6 +1210,7 @@ public class AssetService {
         } else {
             asset.put("owner", owner);
             asset.put("ownerSubject", ownerSubject);
+            copyText(fields, asset, "company", "companyUnionId", "department", "departmentUnionId", "employeeCode", "email");
             asset.put("status", targetStatus);
             if ("领用".equals(targetStatus)) {
                 asset.put("receiveDate", date(fields.path("date").asText()));
@@ -1212,9 +1224,11 @@ public class AssetService {
         }
         clearReceiptSnapshot(asset);
         clearStaleWorkflowFields(asset, targetStatus);
+        String ownerChange = !"空闲".equals(targetStatus) && !previousOwner.equals(owner)
+            ? "，使用人 " + (previousOwner.isBlank() ? "未分配" : previousOwner) + " → " + owner : "";
         lifecycle(asset, fields, "管理员状态调整",
             operator + " 将 " + asset.path("name").asText() + " 从 " + previousStatus + " 调整为 " + targetStatus
-                + (note.isBlank() ? "" : "：" + note));
+                + ownerChange + (note.isBlank() ? "" : "：" + note));
     }
 
     private void terminatePendingSignature(ObjectNode asset, String previousStatus, String targetStatus,
