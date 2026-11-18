@@ -72,7 +72,7 @@ class FeishuActionNotifierTest {
         assertThat(card.path("elements").get(0).path("text").path("content").asText())
             .contains("资产借用待处理");
         assertThat(card.path("elements").get(2).path("actions").get(0).path("url").asText())
-            .isEqualTo("https://asset.acg.team/assets/borrow-return");
+            .isEqualTo("https://applink.feishu.cn/client/web_app/open?appId=cli_test&path=%2Fassets%2Fborrow-return");
     }
 
     @Test

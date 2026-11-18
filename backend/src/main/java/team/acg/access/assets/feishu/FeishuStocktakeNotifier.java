@@ -222,11 +222,9 @@ public class FeishuStocktakeNotifier {
     }
 
     private String actionUrl() {
-        if (publicBaseUrl.isEmpty()) return "";
         String path = text(properties.getPath());
         if (path.isEmpty()) path = "/assets/stocktake";
-        if (!path.startsWith("/")) path = "/" + path;
-        return publicBaseUrl + path;
+        return FeishuAppLink.build(appId(), publicBaseUrl, path);
     }
 
     private String typeLabel(String type) {

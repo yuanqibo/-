@@ -199,12 +199,7 @@ public class FeishuActionNotifier {
     }
 
     private String actionUrl(String actionPath) {
-        if (publicBaseUrl.isEmpty()) return "";
-        String path = text(actionPath);
-        if (path.isEmpty()) return "";
-        if (path.startsWith("http://") || path.startsWith("https://")) return path;
-        if (!path.startsWith("/")) path = "/" + path;
-        return publicBaseUrl + path;
+        return FeishuAppLink.build(appId(), publicBaseUrl, actionPath);
     }
 
     private boolean configured() {
