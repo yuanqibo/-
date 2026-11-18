@@ -98,7 +98,7 @@ test('管理员可从资产列表操作菜单进入流程资产状态调整', as
   await page.goto('/assets')
   await page.getByLabel(`选择${pending.id}`).check()
   await page.locator('.asset-list-actions').getByRole('button', { name: '操作', exact: true }).click()
-  await page.getByText('状态调整（待签字/审批中）', { exact: true }).click()
+  await page.locator('.el-dropdown-menu:visible').getByText('状态调整', { exact: true }).click()
 
   const dialog = page.getByRole('dialog', { name: '流程资产状态调整' })
   await expect(dialog).toBeVisible()
@@ -141,7 +141,7 @@ test('管理员可从资产列表调整审批中的资产', async ({ page, isMob
   await page.goto('/assets')
   await page.getByLabel(`选择${pending.id}`).check()
   await page.locator('.asset-list-actions').getByRole('button', { name: '操作', exact: true }).click()
-  await page.getByText('状态调整（待签字/审批中）', { exact: true }).click()
+  await page.locator('.el-dropdown-menu:visible').getByText('状态调整', { exact: true }).click()
 
   const dialog = page.getByRole('dialog', { name: '流程资产状态调整' })
   await expect(dialog).toBeVisible()

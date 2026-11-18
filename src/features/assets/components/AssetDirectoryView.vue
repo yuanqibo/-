@@ -1970,7 +1970,7 @@ onBeforeUnmount(clearCreateValidationTimer)
               <el-dropdown-item v-if="can('asset:item:borrowReturn')" :disabled="selected.length > 0 && !assetsAllowAction(selected, 'borrow-return')" @click="openActionForIds(selected, 'borrow-return')">借用归还</el-dropdown-item>
               <el-dropdown-item v-if="can('asset:item:handover')" :disabled="selected.length > 0 && !assetsAllowAction(selected, 'handover')" @click="openActionForIds(selected, 'handover')">资产交接</el-dropdown-item>
               <el-dropdown-item v-if="can('asset:disposal:create')" :disabled="!selected.length || selected.some((item) => item.status !== '空闲')" @click="disposeSelected">处置</el-dropdown-item>
-              <el-dropdown-item v-if="can('asset:item:update')" divided :disabled="!adminStatusEligible" @click="openAdminStatus">状态调整（待签字/审批中）</el-dropdown-item>
+              <el-dropdown-item v-if="can('asset:item:update')" divided :disabled="!adminStatusEligible" @click="openAdminStatus">状态调整</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
           <el-dropdown placement="bottom-start" trigger="click">
