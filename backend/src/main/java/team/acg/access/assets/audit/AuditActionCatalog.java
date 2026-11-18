@@ -56,7 +56,10 @@ final class AuditActionCatalog {
             if (!rule.method().equals(normalizedMethod)) continue;
             Matcher matcher = rule.pattern().matcher(normalizedPath);
             if (!matcher.matches()) continue;
-            String action = rule.action().replace("$1", commandLabel(matcher.group(1)));
+            String action = rule.action();
+            if (action.contains("$1") && matcher.groupCount() >= 1) {
+                action = action.replace("$1", commandLabel(matcher.group(1)));
+            }
             String targetId = rule.targetGroup() > 0 ? text(matcher.group(rule.targetGroup())) : "";
             return new Action(rule.module(), action, rule.targetType(), targetId);
         }

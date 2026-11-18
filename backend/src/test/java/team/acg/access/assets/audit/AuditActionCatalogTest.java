@@ -32,4 +32,12 @@ class AuditActionCatalogTest {
         assertThat(AuditActionCatalog.resolve("PUT", "/api/config/custom"))
             .isEqualTo(new AuditActionCatalog.Action("系统设置", "修改", "请求", ""));
     }
+
+    @Test
+    void resolvesActionsWithoutPathParameters() {
+        assertThat(AuditActionCatalog.resolve("POST", "/api/assets/import"))
+            .isEqualTo(new AuditActionCatalog.Action("资产", "导入资产", "资产", ""));
+        assertThat(AuditActionCatalog.resolve("POST", "/api/assets"))
+            .isEqualTo(new AuditActionCatalog.Action("资产", "新增资产", "资产", ""));
+    }
 }

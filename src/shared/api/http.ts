@@ -89,3 +89,64 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     options.signal?.removeEventListener('abort', abortFromCaller)
   }
 }
+
+export type ApiDownloadResult = {
+  blob: Blob
+  filename: string
+}
+
+export async function apiDownload(path: string, options: ApiRequestOptions = {}): Promise<ApiDownloadResult> {
+  const method = String(options.method || 'GET').toUpperCase()
+  const token = String(getAuthzSessionToken() ?? '').trim()
+  const headers = new Headers(options.headers)
+  if (token) headers.set('authorization', `Bearer ${token}`)
+  if (options.body !== undefined) headers.set('content-type', 'application/json; charset=utf-8')
+
+  const controller = new AbortController()
+  let timedOut = false
+  const abortFromCaller = (): void => controller.abort(options.signal?.reason)
+  options.signal?.addEventListener('abort', abortFromCaller, { once: true })
+  const timeout = window.setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, DEFAULT_REQUEST_TIMEOUT_MS)
+
+  try {
+    const response = await fetch(path, {
+      ...options,
+      signal: controller.signal,
+      method,
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      cache: 'no-store'
+    })
+    if (response.status === 401) handleAuthzUnauthorized()
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null)
+      throw new ApiError(response.status, responseMessage(payload, response.status), payload)
+    }
+    return {
+      blob: await response.blob(),
+      filename: filenameFromHeader(response.headers.get('content-disposition')) || 'audit-logs.csv'
+    }
+  } catch (error) {
+    if (timedOut) throw new ApiTimeoutError(path)
+    throw error
+  } finally {
+    window.clearTimeout(timeout)
+    options.signal?.removeEventListener('abort', abortFromCaller)
+  }
+}
+
+const filenameFromHeader = (header: string | null): string => {
+  const value = String(header || '')
+  const encoded = value.match(/filename\*=UTF-8''([^;]+)/i)?.[1]?.replace(/^"|"$/g, '')
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded)
+    } catch {
+      return encoded
+    }
+  }
+  return value.match(/filename="?([^";]+)"?/i)?.[1]?.trim() || ''
+}

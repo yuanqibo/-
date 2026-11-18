@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { Refresh, RefreshLeft, Search } from '@element-plus/icons-vue'
-import { fetchAuditLogs } from '../api/audit.api'
-import type { AuditLogItem, AuditLogStats } from '../types/audit'
+import { Download, Refresh, RefreshLeft, Search } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { exportAuditLogs, fetchAuditLogs } from '../api/audit.api'
+import type { AuditLogItem, AuditLogQuery, AuditLogStats } from '../types/audit'
 
 const loading = ref(false)
+const exporting = ref(false)
 const errorMessage = ref('')
 const items = ref<AuditLogItem[]>([])
 const total = ref(0)
@@ -20,6 +22,15 @@ const resultFilter = ref<'all' | 'success' | 'failed'>('all')
 const detailOpen = ref(false)
 const selected = ref<AuditLogItem | null>(null)
 
+const filters = (): Omit<AuditLogQuery, 'page' | 'pageSize'> => ({
+  from: dateRange.value?.[0] ? `${dateRange.value[0]}T00:00:00+08:00` : undefined,
+  to: dateRange.value?.[1] ? `${dateRange.value[1]}T23:59:59+08:00` : undefined,
+  module: moduleFilter.value || undefined,
+  operator: operatorFilter.value.trim() || undefined,
+  keyword: keywordFilter.value.trim() || undefined,
+  success: resultFilter.value === 'all' ? undefined : resultFilter.value === 'success'
+})
+
 const load = async (): Promise<void> => {
   loading.value = true
   errorMessage.value = ''
@@ -27,12 +38,7 @@ const load = async (): Promise<void> => {
     const data = await fetchAuditLogs({
       page: page.value,
       pageSize: pageSize.value,
-      from: dateRange.value?.[0] ? `${dateRange.value[0]}T00:00:00+08:00` : undefined,
-      to: dateRange.value?.[1] ? `${dateRange.value[1]}T23:59:59+08:00` : undefined,
-      module: moduleFilter.value || undefined,
-      operator: operatorFilter.value.trim() || undefined,
-      keyword: keywordFilter.value.trim() || undefined,
-      success: resultFilter.value === 'all' ? undefined : resultFilter.value === 'success'
+      ...filters()
     })
     items.value = data.items || []
     total.value = data.total || 0
@@ -69,6 +75,28 @@ const changePageSize = (value: number): void => {
   pageSize.value = value
   page.value = 1
   void load()
+}
+
+const exportLogs = async (): Promise<void> => {
+  if (!total.value) {
+    ElMessage.warning('当前筛选条件下没有可导出的日志')
+    return
+  }
+  exporting.value = true
+  try {
+    const result = await exportAuditLogs(filters())
+    const url = URL.createObjectURL(result.blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = result.filename
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    ElMessage.success('操作日志已导出')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '操作日志导出失败')
+  } finally {
+    exporting.value = false
+  }
 }
 
 const openDetail = (item: AuditLogItem): void => {
@@ -116,9 +144,12 @@ onMounted(() => void load())
     <header class="audit-log-header">
       <div>
         <h2 id="audit-log-title" class="audit-log-title">操作日志</h2>
-        <p class="audit-log-subtitle">记录管理端的资产、审批、盘点、处置和系统配置写操作，成功与失败都会留痕。</p>
+        <p class="audit-log-subtitle">记录管理端资产、审批、盘点、处置、系统配置写操作以及登录/退出事件，成功与失败都会留痕；日志保留 30 天。</p>
       </div>
-      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      <div class="audit-log-header-actions">
+        <el-button :icon="Download" :loading="exporting" :disabled="loading" @click="exportLogs">导出 CSV</el-button>
+        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      </div>
     </header>
 
     <div class="audit-stats">
@@ -274,6 +305,12 @@ onMounted(() => void load())
   gap: 16px;
 }
 
+.audit-log-header-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .audit-log-title {
   margin: 0;
   font-size: 20px;
@@ -373,6 +410,10 @@ onMounted(() => void load())
 
   .audit-log-header {
     flex-direction: column;
+  }
+
+  .audit-log-header-actions {
+    width: 100%;
   }
 }
 </style>

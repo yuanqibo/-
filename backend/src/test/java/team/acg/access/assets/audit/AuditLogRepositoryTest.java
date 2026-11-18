@@ -57,6 +57,32 @@ class AuditLogRepositoryTest {
         assertThat(stats.get("failed")).isEqualTo(1L);
     }
 
+    @Test
+    void exportsFilteredRowsInChronologicalOrder() {
+        Instant now = Instant.parse("2026-11-18T02:00:00Z");
+        repository.record(entry("log-2", now.plusSeconds(60), "李四", "auditor", "盘点", "完成盘点", true, 200));
+        repository.record(entry("log-1", now, "张三", "admin", "资产", "领用", true, 200));
+
+        var rows = repository.findForExport(
+            new AuditLogRepository.Filter(null, null, "资产", null, null, null), 100);
+
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).path("operatorName").asText()).isEqualTo("张三");
+        assertThat(rows.get(0).path("detail").path("assetId").asText()).isEqualTo("A-1");
+    }
+
+    @Test
+    void deletesRowsOlderThanRetentionCutoff() {
+        Instant now = Instant.parse("2026-11-18T02:00:00Z");
+        repository.record(entry("old", now.minusSeconds(31L * 24 * 3600), "张三", "admin", "资产", "领用", true, 200));
+        repository.record(entry("recent", now.minusSeconds(29L * 24 * 3600), "李四", "admin", "资产", "领用", true, 200));
+
+        int deleted = repository.deleteOlderThan(now.minusSeconds(30L * 24 * 3600));
+
+        assertThat(deleted).isEqualTo(1);
+        assertThat(repository.count(new AuditLogRepository.Filter(null, null, null, null, null, null))).isEqualTo(1);
+    }
+
     private AuditLogRepository.Entry entry(String id, Instant occurredAt, String name, String role,
                                            String module, String action, boolean success, int statusCode) {
         return new AuditLogRepository.Entry(

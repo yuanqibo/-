@@ -6,6 +6,8 @@ import jakarta.annotation.PostConstruct;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -72,38 +74,18 @@ public class AuditLogRepository {
                 + "operator_role, http_method, request_path, module, action, target_type, target_id, summary, "
                 + "status_code, success, duration_ms, client_ip, user_agent, detail FROM portal_audit_log"
                 + where.sql() + " ORDER BY occurred_at DESC, log_id DESC LIMIT ? OFFSET ?",
-            (rs, row) -> {
-                ObjectNode view = mapper.createObjectNode();
-                view.put("id", rs.getString("log_id"));
-                view.put("occurredAt", rs.getTimestamp("occurred_at").toInstant().toString());
-                view.put("operatorSubject", rs.getString("operator_subject"));
-                view.put("operatorAccount", rs.getString("operator_account"));
-                view.put("operatorName", rs.getString("operator_name"));
-                view.put("operatorRole", rs.getString("operator_role"));
-                view.put("httpMethod", rs.getString("http_method"));
-                view.put("requestPath", rs.getString("request_path"));
-                view.put("module", rs.getString("module"));
-                view.put("action", rs.getString("action"));
-                view.put("targetType", rs.getString("target_type"));
-                view.put("targetId", rs.getString("target_id"));
-                view.put("summary", rs.getString("summary"));
-                view.put("statusCode", rs.getInt("status_code"));
-                view.put("success", rs.getBoolean("success"));
-                view.put("durationMs", rs.getLong("duration_ms"));
-                view.put("clientIp", rs.getString("client_ip"));
-                view.put("userAgent", rs.getString("user_agent"));
-                String detail = rs.getString("detail");
-                if (detail != null && !detail.isBlank()) {
-                    try {
-                        view.set("detail", mapper.readTree(detail));
-                    } catch (Exception ignored) {
-                        view.put("detail", detail);
-                    }
-                } else {
-                    view.putNull("detail");
-                }
-                return view;
-            }, arguments.toArray());
+            this::mapRow, arguments.toArray());
+    }
+
+    public List<ObjectNode> findForExport(Filter filter, int limit) {
+        Where where = where(filter);
+        List<Object> arguments = new ArrayList<>(where.arguments());
+        arguments.add(limit);
+        return jdbc.query("SELECT log_id, occurred_at, operator_subject, operator_account, operator_name, "
+                + "operator_role, http_method, request_path, module, action, target_type, target_id, summary, "
+                + "status_code, success, duration_ms, client_ip, user_agent, detail FROM portal_audit_log"
+                + where.sql() + " ORDER BY occurred_at ASC, log_id ASC LIMIT ?",
+            this::mapRow, arguments.toArray());
     }
 
     public long count(Filter filter) {
@@ -130,6 +112,43 @@ public class AuditLogRepository {
 
     public List<String> modules() {
         return jdbc.queryForList("SELECT DISTINCT module FROM portal_audit_log ORDER BY module", String.class);
+    }
+
+    public int deleteOlderThan(Instant cutoff) {
+        return jdbc.update("DELETE FROM portal_audit_log WHERE occurred_at < ?", Timestamp.from(cutoff));
+    }
+
+    private ObjectNode mapRow(ResultSet rs, int row) throws SQLException {
+        ObjectNode view = mapper.createObjectNode();
+        view.put("id", rs.getString("log_id"));
+        view.put("occurredAt", rs.getTimestamp("occurred_at").toInstant().toString());
+        view.put("operatorSubject", rs.getString("operator_subject"));
+        view.put("operatorAccount", rs.getString("operator_account"));
+        view.put("operatorName", rs.getString("operator_name"));
+        view.put("operatorRole", rs.getString("operator_role"));
+        view.put("httpMethod", rs.getString("http_method"));
+        view.put("requestPath", rs.getString("request_path"));
+        view.put("module", rs.getString("module"));
+        view.put("action", rs.getString("action"));
+        view.put("targetType", rs.getString("target_type"));
+        view.put("targetId", rs.getString("target_id"));
+        view.put("summary", rs.getString("summary"));
+        view.put("statusCode", rs.getInt("status_code"));
+        view.put("success", rs.getBoolean("success"));
+        view.put("durationMs", rs.getLong("duration_ms"));
+        view.put("clientIp", rs.getString("client_ip"));
+        view.put("userAgent", rs.getString("user_agent"));
+        String detail = rs.getString("detail");
+        if (detail != null && !detail.isBlank()) {
+            try {
+                view.set("detail", mapper.readTree(detail));
+            } catch (Exception ignored) {
+                view.put("detail", detail);
+            }
+        } else {
+            view.putNull("detail");
+        }
+        return view;
     }
 
     private Where where(Filter filter) {

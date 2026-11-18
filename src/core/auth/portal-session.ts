@@ -5,6 +5,7 @@ import { ecp, waitForEcpReady, withLocalAppAdminGrants } from '../../ecp'
 import type { PortalMenuItem, PortalUser } from './portal-context'
 import { resolvePortalRoleCode } from './portal-role'
 import { revokeEcpSession } from './ecp-session-logout'
+import { recordLoginEvent, recordLogoutEvent } from './audit-events'
 import { applyTrustedPortalIdentity, loadTrustedPortalIdentity, type TrustedPortalIdentity } from './trusted-identity'
 import {
   ensureEmployeeSelfServiceMenu,
@@ -141,6 +142,9 @@ const installPortalContext = (router: Router): void => {
       await router.push(target.path)
     },
     logout: async () => {
+      await recordLogoutEvent().catch((error) => {
+        console.warn('[asset-portal] audit logout event failed', error)
+      })
       await revokeEcpSession(ecp.auth)
       window.location.href = ecp.auth?.login.buildUrl('/') || '/login'
     }
@@ -155,6 +159,9 @@ const applySession = async (session: AuthzSessionContext, router: Router): Promi
   state.user = buildPortalUser(augmentedSession, trustedIdentity)
   state.menuItems = await loadAccessiblePortalMenu()
   installPortalContext(router)
+  void recordLoginEvent().catch((error) => {
+    console.warn('[asset-portal] audit login event failed', error)
+  })
 }
 
 export const ensurePortalSession = async (router: Router): Promise<void> => {

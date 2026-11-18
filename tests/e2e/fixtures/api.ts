@@ -273,6 +273,18 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
     }
     if (url.pathname === '/api/system/integrations' && method === 'GET') return fulfill({ items: [{ id: 'int-1', code: 'ECP', name: 'ECP平台', provider: 'ECP', baseUrl: 'https://ecp.example.com', enabled: true, config: {}, secretConfigured: true, version: 1, updatedAt: '2026-07-19T10:00:00Z' }] })
     if (url.pathname === '/api/system/forms' && method === 'GET') return fulfill({ items: [{ id: 'form-1', code: 'ASSET_APPLY', name: '资产申请表', description: '资产申请', enabled: true, schema: {}, version: 1, updatedAt: '2026-07-19T10:00:00Z' }] })
+    if (url.pathname === '/api/system/audit-logs/export' && method === 'GET') {
+      return route.fulfill({
+        status: 200,
+        headers: {
+          'content-type': 'text/csv; charset=utf-8',
+          'content-disposition': 'attachment; filename="audit-logs.csv"'
+        },
+        body: '\uFEFF"操作时间","操作人","模块","操作"\r\n"2026-11-18 10:23:00","测试管理员","资产","领用"\r\n'
+      })
+    }
+    if (url.pathname === '/api/system/audit-logs/events/login' && method === 'POST') return fulfill({ recorded: true })
+    if (url.pathname === '/api/system/audit-logs/events/logout' && method === 'POST') return fulfill({ recorded: true })
     if (url.pathname === '/api/system/audit-logs' && method === 'GET') return fulfill({ items: [{ id: 'log-1', occurredAt: '2026-11-18T02:23:00Z', operatorSubject: 'sub-admin', operatorAccount: 'admin@example.com', operatorName: '测试管理员', operatorRole: '应用管理员', httpMethod: 'POST', requestPath: '/api/assets/commands/receive', module: '资产', action: '领用', targetType: '资产', targetId: 'AST-001', summary: '测试管理员 执行了 领用', statusCode: 200, success: true, durationMs: 35, clientIp: '127.0.0.1', userAgent: 'E2E', detail: { assetCount: '1' } }, { id: 'log-2', occurredAt: '2026-11-18T02:20:00Z', operatorSubject: 'sub-auditor', operatorAccount: 'auditor@example.com', operatorName: '审计员', operatorRole: '审计员', httpMethod: 'POST', requestPath: '/api/business-data/requests/REQ-1/decision', module: '审批', action: '审批申请', targetType: '申请单', targetId: 'REQ-1', summary: '审计员 执行了 审批申请', statusCode: 403, success: false, durationMs: 12, clientIp: '127.0.0.1', userAgent: 'E2E', detail: null }], total: 2, page: 1, pageSize: 20, modules: ['审批', '资产'], stats: { since: '2026-11-17T02:00:00Z', total: 2, operators: 2, failed: 1 } })
     return fulfill({ error: `Unhandled test API: ${method} ${path}` }, 501)
   })

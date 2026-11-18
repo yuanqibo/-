@@ -49,6 +49,9 @@ management:
 asset-portal:
   database:
     cleanup-enabled: ${DATABASE_CLEANUP_ENABLED:false}
+  audit-log:
+    retention-days: ${AUDIT_LOG_RETENTION_DAYS:30}
+    retention-cron: ${AUDIT_LOG_RETENTION_CRON:0 15 3 * * *}
   public-base-url: ${PUBLIC_BASE_URL:http://localhost:${PORT:5387}}
   ecp-api-base-url: ${ECP_API_BASE_URL:https://access.acg.team/api/v1}
   approval:
