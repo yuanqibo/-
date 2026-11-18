@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { Download, Refresh, RefreshLeft, Search } from '@element-plus/icons-vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { Download, RefreshLeft, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { exportAuditLogs, fetchAuditLogs } from '../api/audit.api'
 import type { AuditLogItem, AuditLogQuery, AuditLogStats } from '../types/audit'
@@ -21,6 +21,9 @@ const keywordFilter = ref('')
 const resultFilter = ref<'all' | 'success' | 'failed'>('all')
 const detailOpen = ref(false)
 const selected = ref<AuditLogItem | null>(null)
+const AUTO_REFRESH_MS = 10_000
+let refreshTimer: number | undefined
+let loadToken = 0
 
 const filters = (): Omit<AuditLogQuery, 'page' | 'pageSize'> => ({
   from: dateRange.value?.[0] ? `${dateRange.value[0]}T00:00:00+08:00` : undefined,
@@ -31,23 +34,54 @@ const filters = (): Omit<AuditLogQuery, 'page' | 'pageSize'> => ({
   success: resultFilter.value === 'all' ? undefined : resultFilter.value === 'success'
 })
 
-const load = async (): Promise<void> => {
-  loading.value = true
-  errorMessage.value = ''
+const load = async (silent = false): Promise<void> => {
+  if (silent && loading.value) return
+  const token = ++loadToken
+  if (!silent) {
+    loading.value = true
+    errorMessage.value = ''
+  }
   try {
     const data = await fetchAuditLogs({
       page: page.value,
       pageSize: pageSize.value,
       ...filters()
     })
+    if (token !== loadToken) return
     items.value = data.items || []
     total.value = data.total || 0
     modules.value = data.modules || []
     stats.value = data.stats || stats.value
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : '操作日志加载失败'
+    if (token !== loadToken) return
+    if (!silent) {
+      errorMessage.value = error instanceof Error ? error.message : '操作日志加载失败'
+    }
   } finally {
-    loading.value = false
+    if (token === loadToken && !silent) loading.value = false
+  }
+}
+
+const stopAutoRefresh = (): void => {
+  if (refreshTimer !== undefined) {
+    window.clearInterval(refreshTimer)
+    refreshTimer = undefined
+  }
+}
+
+const startAutoRefresh = (): void => {
+  stopAutoRefresh()
+  if (document.visibilityState === 'visible') {
+    refreshTimer = window.setInterval(() => void load(true), AUTO_REFRESH_MS)
+  }
+}
+
+const handleVisibilityChange = (): void => {
+  if (document.visibilityState === 'visible') {
+    void load(true)
+    startAutoRefresh()
+  } else {
+    stopAutoRefresh()
   }
 }
 
@@ -136,7 +170,22 @@ const targetLabel = (item: AuditLogItem): string => {
   return [item.targetType, item.targetId].filter(Boolean).join(' · ')
 }
 
-onMounted(() => void load())
+const operatorTooltip = (item: AuditLogItem): string => {
+  const name = item.operatorName || '未识别用户'
+  const detail = [item.operatorRole, item.operatorAccount].filter(Boolean).join(' · ')
+  return detail ? `${name} · ${detail}` : name
+}
+
+onMounted(() => {
+  void load()
+  startAutoRefresh()
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+})
+
+onBeforeUnmount(() => {
+  stopAutoRefresh()
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+})
 </script>
 
 <template>
@@ -148,7 +197,6 @@ onMounted(() => void load())
       </div>
       <div class="audit-log-header-actions">
         <el-button :icon="Download" :loading="exporting" :disabled="loading" @click="exportLogs">导出 CSV</el-button>
-        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
       </div>
     </header>
 
@@ -168,7 +216,7 @@ onMounted(() => void load())
     </div>
 
     <el-form class="audit-toolbar" inline role="search" @submit.prevent="search">
-      <el-form-item>
+      <el-form-item class="audit-filter audit-filter-date">
         <el-date-picker
           v-model="dateRange"
           type="daterange"
@@ -176,28 +224,27 @@ onMounted(() => void load())
           start-placeholder="开始日期"
           end-placeholder="结束日期"
           range-separator="至"
-          style="width: 260px"
         />
       </el-form-item>
-      <el-form-item>
-        <el-select v-model="moduleFilter" clearable placeholder="全部模块" style="width: 140px">
+      <el-form-item class="audit-filter audit-filter-module">
+        <el-select v-model="moduleFilter" clearable placeholder="全部模块">
           <el-option v-for="item in modules" :key="item" :label="item" :value="item" />
         </el-select>
       </el-form-item>
-      <el-form-item>
-        <el-select v-model="resultFilter" style="width: 120px">
+      <el-form-item class="audit-filter audit-filter-result">
+        <el-select v-model="resultFilter">
           <el-option label="全部结果" value="all" />
           <el-option label="成功" value="success" />
           <el-option label="失败" value="failed" />
         </el-select>
       </el-form-item>
-      <el-form-item>
-        <el-input v-model="operatorFilter" clearable placeholder="操作人" style="width: 160px" @keyup.enter="search" />
+      <el-form-item class="audit-filter audit-filter-operator">
+        <el-input v-model="operatorFilter" clearable placeholder="操作人" @keyup.enter="search" />
       </el-form-item>
-      <el-form-item>
-        <el-input v-model="keywordFilter" clearable placeholder="关键词、单号或路径" style="width: 200px" :prefix-icon="Search" @keyup.enter="search" />
+      <el-form-item class="audit-filter audit-filter-keyword">
+        <el-input v-model="keywordFilter" clearable placeholder="关键词、单号或路径" :prefix-icon="Search" @keyup.enter="search" />
       </el-form-item>
-      <el-form-item>
+      <el-form-item class="audit-filter audit-filter-actions">
         <el-button type="primary" :icon="Search" :loading="loading" native-type="submit">查询</el-button>
         <el-button :icon="RefreshLeft" :disabled="loading" @click="reset">重置</el-button>
       </el-form-item>
@@ -206,39 +253,45 @@ onMounted(() => void load())
     <el-alert v-if="errorMessage" :title="errorMessage" type="error" show-icon :closable="false" />
 
     <div class="audit-table-wrap">
-      <el-table v-loading="loading" :data="items" height="100%" stripe empty-text="当前筛选条件下没有操作日志">
-        <el-table-column label="操作时间" width="170">
+      <el-table v-loading="loading" :data="items" height="100%" size="small" stripe class="audit-table" empty-text="当前筛选条件下没有操作日志">
+        <el-table-column label="操作时间" width="152">
           <template #default="{ row }">{{ formatTime(row.occurredAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作人" min-width="170">
+        <el-table-column label="操作人" width="148">
           <template #default="{ row }">
-            <div class="audit-operator">
-              <strong>{{ row.operatorName || '未识别用户' }}</strong>
-              <span>{{ [row.operatorRole, row.operatorAccount].filter(Boolean).join(' · ') || '-' }}</span>
-            </div>
+            <el-tooltip :content="operatorTooltip(row)" placement="top" :show-after="300">
+              <span class="audit-operator">
+                <strong>{{ row.operatorName || '未识别用户' }}</strong>
+                <span v-if="row.operatorRole"> · {{ row.operatorRole }}</span>
+              </span>
+            </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column label="模块" width="110">
+        <el-table-column label="模块" width="86">
           <template #default="{ row }">
             <el-tag size="small" :type="moduleTagType(row.module)">{{ row.module || '其他' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="action" label="操作" min-width="150" />
-        <el-table-column label="对象" min-width="170">
-          <template #default="{ row }">{{ targetLabel(row) }}</template>
+        <el-table-column prop="action" label="操作" width="118" show-overflow-tooltip />
+        <el-table-column label="对象" width="180">
+          <template #default="{ row }">
+            <el-tooltip :content="targetLabel(row)" placement="top" :show-after="300" :disabled="targetLabel(row) === '-'">
+              <span class="audit-cell-ellipsis">{{ targetLabel(row) }}</span>
+            </el-tooltip>
+          </template>
         </el-table-column>
-        <el-table-column label="结果" width="110">
+        <el-table-column label="结果" width="92">
           <template #default="{ row }">
             <el-tag size="small" :type="row.success ? 'success' : 'danger'">
               {{ row.success ? '成功' : `失败 ${row.statusCode}` }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="耗时" width="90">
+        <el-table-column label="耗时" width="72">
           <template #default="{ row }">{{ row.durationMs }} ms</template>
         </el-table-column>
-        <el-table-column prop="clientIp" label="来源 IP" width="140" />
-        <el-table-column label="操作" width="80" fixed="right">
+        <el-table-column prop="clientIp" label="来源 IP" width="118" />
+        <el-table-column label="操作" width="62" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
           </template>
@@ -294,7 +347,7 @@ onMounted(() => void load())
 .audit-log-view {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   min-height: 0;
 }
 
@@ -313,40 +366,40 @@ onMounted(() => void load())
 
 .audit-log-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
 
 .audit-log-subtitle {
-  margin: 6px 0 0;
-  font-size: 13px;
+  margin: 3px 0 0;
+  font-size: 12px;
   color: var(--el-text-color-secondary);
 }
 
 .audit-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .audit-stat {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
+  padding: 8px 14px;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
   background: var(--el-fill-color-lighter);
 }
 
 .audit-stat span {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--el-text-color-secondary);
 }
 
 .audit-stat strong {
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
@@ -356,26 +409,129 @@ onMounted(() => void load())
 }
 
 .audit-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
   margin: 0;
+}
+
+.audit-toolbar :deep(.el-form-item) {
+  margin: 0;
+  min-width: 0;
+}
+
+.audit-toolbar :deep(.el-form-item__content) {
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.audit-toolbar :deep(.el-input__wrapper),
+.audit-toolbar :deep(.el-select__wrapper),
+.audit-toolbar :deep(.el-range-editor.el-input__wrapper) {
+  min-height: 30px;
+  padding: 1px 10px;
+}
+
+.audit-toolbar :deep(.el-input__inner),
+.audit-toolbar :deep(.el-range-input),
+.audit-toolbar :deep(.el-select__selected-item) {
+  font-size: 13px;
+}
+
+.audit-filter-date {
+  flex: 0 0 230px;
+}
+
+.audit-filter-module,
+.audit-filter-result {
+  flex: 0 0 108px;
+}
+
+.audit-filter-operator {
+  flex: 0 0 132px;
+}
+
+.audit-filter-keyword {
+  flex: 1 1 160px;
+  min-width: 150px;
+}
+
+.audit-filter-actions {
+  flex: 0 0 auto;
+}
+
+.audit-filter :deep(.el-date-editor),
+.audit-filter :deep(.el-select),
+.audit-filter :deep(.el-input) {
+  width: 100%;
+}
+
+.audit-filter-actions :deep(.el-form-item__content) {
+  gap: 8px;
+}
+
+.audit-filter-actions :deep(.el-button) {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.audit-filter-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .audit-table-wrap {
   flex: 1;
-  min-height: 420px;
+  min-height: 0;
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 8px;
   overflow: hidden;
 }
 
+.audit-table {
+  font-size: 12px;
+}
+
+.audit-table :deep(th.el-table__cell) {
+  height: 38px;
+  padding: 0;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.audit-table :deep(td.el-table__cell) {
+  height: 40px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.audit-table :deep(.cell) {
+  padding: 0 10px;
+  line-height: 18px;
+}
+
 .audit-operator {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+
+.audit-operator strong {
+  font-weight: 600;
 }
 
 .audit-operator span {
-  font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+.audit-cell-ellipsis {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .audit-pagination {
@@ -403,6 +559,16 @@ onMounted(() => void load())
   word-break: break-all;
 }
 
+@media (max-width: 1080px) {
+  .audit-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .audit-filter-keyword {
+    flex: 1 1 200px;
+  }
+}
+
 @media (max-width: 760px) {
   .audit-stats {
     grid-template-columns: 1fr;
@@ -414,6 +580,25 @@ onMounted(() => void load())
 
   .audit-log-header-actions {
     width: 100%;
+  }
+
+  .audit-toolbar {
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  .audit-toolbar :deep(.el-form-item),
+  .audit-filter-date,
+  .audit-filter-module,
+  .audit-filter-result,
+  .audit-filter-operator,
+  .audit-filter-keyword {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .audit-filter-actions :deep(.el-form-item__content) {
+    justify-content: flex-end;
   }
 }
 </style>
