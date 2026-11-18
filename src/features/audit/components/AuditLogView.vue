@@ -306,15 +306,28 @@ onBeforeUnmount(() => {
           background
           small
           :pager-count="5"
-          layout="total, sizes, prev, pager, next"
+          layout="total, slot, prev, pager, next"
           :current-page="page"
           :page-size="pageSize"
-          :page-sizes="[10, 20, 50, 100]"
           :total="total"
           :disabled="loading"
           @current-change="changePage"
-          @size-change="changePageSize"
-        />
+        >
+          <el-select
+            v-model="pageSize"
+            class="audit-page-size asset-page-size-select"
+            aria-label="每页条数"
+            placement="top-start"
+            :fallback-placements="['top-start']"
+            popper-class="portal-upward-select-popper"
+            @change="changePageSize"
+          >
+            <el-option label="10 条/页" :value="10" />
+            <el-option label="20 条/页" :value="20" />
+            <el-option label="50 条/页" :value="50" />
+            <el-option label="100 条/页" :value="100" />
+          </el-select>
+        </el-pagination>
       </el-config-provider>
     </footer>
 
@@ -586,10 +599,25 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 
-.audit-pagination :deep(.el-pagination__total),
-.audit-pagination :deep(.el-pagination__sizes) {
+.audit-pagination :deep(.el-pagination__total) {
+  margin-right: 0;
   font-size: 13px;
   color: var(--el-text-color-secondary);
+}
+
+.audit-page-size {
+  width: 104px;
+  margin: 0 6px;
+}
+
+.audit-page-size :deep(.el-select__wrapper) {
+  min-height: 28px;
+  padding: 0 8px;
+}
+
+.audit-page-size :deep(.el-select__selected-item),
+.audit-page-size :deep(.el-select__placeholder) {
+  font-size: 13px;
 }
 
 .audit-detail-params {
