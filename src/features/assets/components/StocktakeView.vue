@@ -466,7 +466,6 @@ const detailItems = computed(() => (detail.value?.items || []).filter(item => {
 function isReviewableStocktakeItem(item: StocktakeItem): boolean {
   return Boolean(detail.value && can('asset:stocktake:update') && isEditable(detail.value.progress))
     && item.result !== 'PENDING'
-    && item.reviewStatus !== 'APPROVED'
     && Boolean(item.result !== 'SUSPECT' || item.exceptionResolved)
 }
 const reviewableDetailItems = computed(() => detailItems.value.filter(isReviewableStocktakeItem))
@@ -1391,7 +1390,7 @@ async function review(item: StocktakeItem, decision: 'APPROVED' | 'REJECTED'): P
   }
 }
 
-async function reviewSelected(decision: 'APPROVED' | 'REJECTED'): Promise<void> {
+async function reviewSelected(decision: 'APPROVED' | 'REJECTED' | 'PENDING'): Promise<void> {
   if (!detail.value || !selectedReviewIds.value.length) return
   let reason = ''
   if (decision === 'REJECTED') {
@@ -1401,13 +1400,19 @@ async function reviewSelected(decision: 'APPROVED' | 'REJECTED'): Promise<void> 
     if (!result) return
     reason = result.value
   }
+  if (decision === 'PENDING') {
+    const confirmed = await ElMessageBox.confirm(`确定取消选中的 ${selectedReviewIds.value.length} 项资产的审核状态吗？`, '取消审核', {
+      confirmButtonText: '取消审核', cancelButtonText: '返回', type: 'warning'
+    }).catch(() => null)
+    if (!confirmed) return
+  }
   submitting.value = true
   try {
     await reviewStocktakeAssets(detail.value.id, selectedReviewIds.value, decision, reason)
     selectedReviewIds.value = []
-    ElMessage.success(decision === 'APPROVED' ? '已批量审核通过' : '已批量驳回')
+    ElMessage.success(decision === 'APPROVED' ? '已审核通过' : decision === 'REJECTED' ? '已审核驳回' : '已取消审核')
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '批量审核失败')
+    ElMessage.error(error instanceof Error ? error.message : '审核失败')
   } finally {
     submitting.value = false
   }
@@ -1638,7 +1643,7 @@ onMounted(() => void load())
             <button v-if="can('asset:stocktake:update') && isEditable(detail.progress)" class="btn primary" type="button" @click="complete">整单完成</button>
             <el-dropdown v-if="can('asset:stocktake:update')" trigger="click">
               <button class="btn" type="button">审核<el-icon><ArrowDown /></el-icon></button>
-              <template #dropdown><el-dropdown-menu><el-dropdown-item :disabled="!selectedReviewIds.length || submitting" @click="reviewSelected('APPROVED')">批量通过（{{ selectedReviewIds.length }}）</el-dropdown-item><el-dropdown-item :disabled="!selectedReviewIds.length || submitting" @click="reviewSelected('REJECTED')">批量驳回</el-dropdown-item></el-dropdown-menu></template>
+              <template #dropdown><el-dropdown-menu><el-dropdown-item :disabled="!selectedReviewIds.length || submitting" @click="reviewSelected('APPROVED')">审核通过</el-dropdown-item><el-dropdown-item :disabled="!selectedReviewIds.length || submitting" @click="reviewSelected('REJECTED')">审核驳回</el-dropdown-item><el-dropdown-item :disabled="!selectedReviewIds.length || submitting" @click="reviewSelected('PENDING')">取消审核</el-dropdown-item></el-dropdown-menu></template>
             </el-dropdown>
             <el-dropdown v-if="can('asset:stocktake:count') && canAddGain() && isEditable(detail.progress)" trigger="click">
               <button class="btn" type="button">编辑<el-icon><ArrowDown /></el-icon></button>
@@ -1666,8 +1671,8 @@ onMounted(() => void load())
           <div class="toolbar compact">
             <el-select v-model="resultFilter" style="width: 130px"><el-option label="全部结果" value="ALL" /><el-option label="未盘" value="PENDING" /><el-option label="正常" value="FOUND" /><el-option label="存疑" value="SUSPECT" /><el-option label="盘亏" value="LOSS" /><el-option label="盘盈" value="GAIN" /></el-select>
             <el-input v-if="requiresScan()" v-model="scanCode" placeholder="扫描资产编码" style="width: 180px" @keyup.enter="openScannedAsset" />
-            <button v-if="can('asset:stocktake:update') && selectedReviewIds.length" class="btn" type="button" :disabled="submitting" @click="reviewSelected('APPROVED')">批量通过（{{ selectedReviewIds.length }}）</button>
-            <button v-if="can('asset:stocktake:update') && selectedReviewIds.length" class="btn" type="button" :disabled="submitting" @click="reviewSelected('REJECTED')">批量驳回</button>
+            <button v-if="can('asset:stocktake:update') && selectedReviewIds.length" class="btn" type="button" :disabled="submitting" @click="reviewSelected('APPROVED')">审核通过（{{ selectedReviewIds.length }}）</button>
+            <button v-if="can('asset:stocktake:update') && selectedReviewIds.length" class="btn" type="button" :disabled="submitting" @click="reviewSelected('REJECTED')">审核驳回</button>
             <button v-if="can('asset:stocktake:count') && canAddGain() && isEditable(detail.progress)" class="btn" type="button" @click="openGain">新增盘盈</button>
             <button v-if="isEmployeeWorkspace && isEditable(detail.progress) && !detail.employeeSubmission" class="btn primary" type="button" @click="submitEmployeeResult">提交盘点结果</button>
             <span v-if="isEmployeeWorkspace && detail.employeeSubmission" class="tag success">已提交</span>

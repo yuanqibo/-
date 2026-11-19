@@ -954,7 +954,7 @@ const reviewStocktakeAsset = async (stocktakeId: string, assetId: string, decisi
   if (decision === 'APPROVED') await loadAssets(true)
 }
 
-const reviewStocktakeAssets = async (stocktakeId: string, assetIds: string[], decision: 'APPROVED' | 'REJECTED', reason?: string): Promise<void> => {
+const reviewStocktakeAssets = async (stocktakeId: string, assetIds: string[], decision: 'APPROVED' | 'REJECTED' | 'PENDING', reason?: string): Promise<void> => {
   state.business.stocktakes = await reviewStocktakeAssetsRequest(stocktakeId, assetIds, decision, reason)
   if (decision === 'APPROVED') await loadAssets(true)
 }

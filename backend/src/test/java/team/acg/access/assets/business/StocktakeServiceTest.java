@@ -236,6 +236,37 @@ class StocktakeServiceTest {
     }
 
     @Test
+    void cancellingReviewRestoresAssetFieldsAndReviewStatus() throws Exception {
+        ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
+            "取消审核", "NORMAL", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, mapper.createObjectNode(), mapper.createObjectNode()), manager);
+        String taskId = task.path("id").asText();
+        ObjectNode changes = mapper.createObjectNode();
+        changes.put("condition", "正常");
+        stocktakes.count(taskId, "STK-ENFORCED-1", new StocktakeService.CountCommand(
+            "FOUND", "", "", "", changes), manager);
+
+        stocktakes.reviewBatch(taskId, new StocktakeService.BatchReviewCommand(
+            List.of("STK-ENFORCED-1"), "APPROVED", ""), reviewer);
+        ObjectNode approvedAsset = (ObjectNode) mapper.readTree(jdbc.queryForObject(
+            "SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1"));
+        assertThat(approvedAsset.path("condition").asText()).isEqualTo("正常");
+
+        var cancelled = stocktakes.reviewBatch(taskId, new StocktakeService.BatchReviewCommand(
+            List.of("STK-ENFORCED-1"), "PENDING", ""), reviewer);
+        JsonNode row = cancelled.item().path("items").get(0);
+        assertThat(row.path("reviewStatus").asText()).isEqualTo("PENDING");
+        assertThat(row.path("assetAppliedAt").asText("")).isBlank();
+        ObjectNode restoredAsset = (ObjectNode) mapper.readTree(jdbc.queryForObject(
+            "SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1"));
+        assertThat(restoredAsset.path("condition").asText()).isEqualTo("待确认");
+
+        var reapproved = stocktakes.reviewBatch(taskId, new StocktakeService.BatchReviewCommand(
+            List.of("STK-ENFORCED-1"), "APPROVED", ""), reviewer);
+        assertThat(reapproved.item().path("items").get(0).path("reviewStatus").asText()).isEqualTo("APPROVED");
+    }
+
+    @Test
     void employeeCanSubmitOnlyAfterCountingAssignedAssets() throws Exception {
         String asset = jdbc.queryForObject("SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1");
         ObjectNode assigned = (ObjectNode) mapper.readTree(asset);

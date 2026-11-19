@@ -198,7 +198,7 @@ export const reviewStocktakeAsset = async (stocktakeId: string, assetId: string,
   return updated
 }
 
-export const reviewStocktakeAssets = async (stocktakeId: string, assetIds: string[], decision: 'APPROVED' | 'REJECTED', reason?: string): Promise<BusinessRecord[]> => {
+export const reviewStocktakeAssets = async (stocktakeId: string, assetIds: string[], decision: 'APPROVED' | 'REJECTED' | 'PENDING', reason?: string): Promise<BusinessRecord[]> => {
   const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(stocktakeId)}/items/review`, { method: 'POST', body: { assetIds, decision, reason } })).items || []
   invalidateReads('business')
   return updated

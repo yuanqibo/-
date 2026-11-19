@@ -372,7 +372,7 @@ public class StocktakeService {
     @Transactional
     public Mutation reviewBatch(String id, BatchReviewCommand command, RequestIdentityService.Identity actor) {
         String decision = text(command.decision()).toUpperCase(Locale.ROOT);
-        if (!Set.of("APPROVED", "REJECTED").contains(decision)) throw new IllegalArgumentException("Unsupported stocktake review decision");
+        if (!Set.of("APPROVED", "REJECTED", "PENDING").contains(decision)) throw new IllegalArgumentException("Unsupported stocktake review decision");
         LinkedHashSet<String> selected = new LinkedHashSet<>();
         if (command.assetIds() != null) {
             for (String assetId : command.assetIds()) {
@@ -384,26 +384,52 @@ public class StocktakeService {
         }
         if (selected.isEmpty() || selected.size() > 500) throw new IllegalArgumentException("Select between 1 and 500 stocktake assets");
         String reason = bounded(command.reason(), MAX_NOTE, "Review reason is too long");
+        Set<String> revertAssetIds = new LinkedHashSet<>();
         Mutation mutation = mutate(id, task -> {
             ensureOpen(task);
             enforceReviewer(task, actor);
             List<ObjectNode> reviewRows = selected.stream().map(assetId -> findRow(task, assetId)).toList();
             for (ObjectNode row : reviewRows) {
-                if ("PENDING".equals(row.path("result").asText())) throw new IllegalArgumentException("Asset has not been counted");
-                if ("SUSPECT".equals(row.path("result").asText()) && !row.path("exceptionResolved").asBoolean(false)) {
+                if (!"PENDING".equals(decision) && "PENDING".equals(row.path("result").asText())) {
+                    throw new IllegalArgumentException("Asset has not been counted");
+                }
+                if (!"PENDING".equals(decision) && "SUSPECT".equals(row.path("result").asText())
+                    && !row.path("exceptionResolved").asBoolean(false)) {
                     throw new IllegalArgumentException("Stocktake exception must be resolved before review");
+                }
+                if ("APPROVED".equals(row.path("reviewStatus").asText())
+                    && !row.path("assetAppliedAt").asText("").isBlank()) {
+                    revertAssetIds.add(row.path("assetId").asText());
                 }
             }
             String reviewedAt = Instant.now().toString();
             for (ObjectNode row : reviewRows) {
-                row.put("reviewStatus", decision);
-                row.put("reviewedAt", reviewedAt);
-                row.put("reviewedBy", actor == null ? "系统" : actor.name());
-                if (!reason.isBlank()) row.put("reviewReason", reason); else row.remove("reviewReason");
+                if ("PENDING".equals(decision)) {
+                    row.put("reviewStatus", "PENDING");
+                    row.remove("reviewedAt");
+                    row.remove("reviewedBy");
+                    row.remove("reviewReason");
+                    row.remove("assetAppliedAt");
+                    row.remove("assetCorrectionDeferred");
+                } else {
+                    row.put("reviewStatus", decision);
+                    row.put("reviewedAt", reviewedAt);
+                    row.put("reviewedBy", actor == null ? "系统" : actor.name());
+                    if (!reason.isBlank()) row.put("reviewReason", reason); else row.remove("reviewReason");
+                    if ("REJECTED".equals(decision)) {
+                        row.remove("assetAppliedAt");
+                        row.remove("assetCorrectionDeferred");
+                    }
+                }
             }
             recalculate(task);
             return task;
         });
+        if (!"APPROVED".equals(decision)) {
+            for (String assetId : revertAssetIds) {
+                revertAssetCorrection(mutation.item(), findRow(mutation.item(), assetId), actor);
+            }
+        }
         if (!"APPROVED".equals(decision)) return mutation;
 
         Set<String> appliedAssetIds = new LinkedHashSet<>();
@@ -588,6 +614,30 @@ public class StocktakeService {
         fields.put("description", "盘点单“" + task.path("name").asText() + "”审核通过");
         assetService.execute("stocktake-correction", List.of(assetId), fields);
         return true;
+    }
+
+    private void revertAssetCorrection(ObjectNode task, ObjectNode row, RequestIdentityService.Identity actor) {
+        String assetId = row.path("assetId").asText();
+        ObjectNode changes = row.path("changes").isObject() ? (ObjectNode) row.path("changes") : null;
+        ObjectNode snapshot = row.path("assetSnapshot").isObject() ? (ObjectNode) row.path("assetSnapshot") : null;
+        if (assetId.isBlank() || changes == null || changes.isEmpty() || snapshot == null) return;
+        ObjectNode restore = mapper.createObjectNode();
+        changes.fieldNames().forEachRemaining(field -> {
+            if ("type".equals(field)) return;
+            JsonNode original = snapshot.path(field);
+            if (original.isMissingNode() || original.isNull()) {
+                if (!"location".equals(field) && !"category".equals(field)) restore.put(field, "");
+                return;
+            }
+            if (Set.of("location", "category").contains(field) && original.asText().isBlank()) return;
+            restore.set(field, original.deepCopy());
+        });
+        if (restore.isEmpty()) return;
+        restore.put("operator", actor == null ? "系统" : actor.name());
+        restore.put("operatorAccount", actor == null ? "" : actor.account());
+        restore.put("operatorSubject", actor == null ? "" : actor.directorySubject());
+        restore.put("description", "盘点单“" + task.path("name").asText() + "”取消审核，恢复资产信息");
+        assetService.execute("stocktake-correction", List.of(assetId), restore);
     }
 
     private Mutation mutate(String id, Function<ObjectNode, ObjectNode> change) {
