@@ -10543,7 +10543,7 @@ button.self-service-category-chip.more:hover {
 .stocktake-employee-upload span { font-size: 13px; }
 .stocktake-employee-upload img { width: 100%; height: 86px; display: block; object-fit: contain; }
 .stocktake-employee-upload:has(img) { padding: 8px; }
-.stocktake-employee-serial { max-width: 460px; }
+.stocktake-employee-serial { max-width: 320px; }
 .stocktake-employee-count-dialog .el-button--danger.is-plain { color: #ef4444; border-color: #ff7676; background: #fff; }
 
 .stocktake-view--mobile {

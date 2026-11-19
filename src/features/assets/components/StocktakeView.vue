@@ -2101,7 +2101,6 @@ onMounted(() => void load())
           <section class="stocktake-employee-count-section">
             <h3>扩展信息</h3>
             <label class="stocktake-employee-count-field stocktake-employee-serial"><span>设备序列号</span><el-input :model-value="employeeCountAssetValue('sn')" disabled /></label>
-            <label class="stocktake-employee-count-field"><span>扩展信息</span><el-input :model-value="employeeCountExtendedInfo()" disabled /></label>
           </section>
         </div>
       </template>
