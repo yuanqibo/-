@@ -9687,6 +9687,18 @@ button.self-service-category-chip.more:hover {
 
 .stocktake-row-actions .danger-link { color: #d14343; }
 
+.stocktake-list-table .tag.stocktake-status-progress,
+.stocktake-list-table .tag.stocktake-status-done {
+  min-width: 68px;
+  justify-content: center;
+  border-radius: 3px;
+  color: #fff;
+  font-weight: 600;
+}
+
+.stocktake-list-table .tag.stocktake-status-progress { background: #1aa3e0; }
+.stocktake-list-table .tag.stocktake-status-done { background: #f5333f; }
+
 .stocktake-column-section {
   display: grid;
   gap: 0;

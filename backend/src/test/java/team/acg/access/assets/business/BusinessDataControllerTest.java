@@ -121,7 +121,7 @@ class BusinessDataControllerTest {
     void controlsStocktakeProgressAndRejectsInvalidCounts() throws Exception {
         String response = mvc.perform(post("/api/business-data/stocktakes").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"季度盘点\",\"scope\":\"总部\",\"owner\":\"管理员\",\"total\":10,\"date\":\"2026-07-10\"}"))
-            .andExpect(status().isCreated()).andExpect(jsonPath("$.item.progress").value("未开始"))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.item.progress").value("盘点中"))
             .andReturn().getResponse().getContentAsString();
         String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response).path("item").path("id").asText();
 

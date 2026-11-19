@@ -168,6 +168,18 @@ export const updateStocktake = async (id: string, value: Pick<BusinessRecord, 'c
   return updated
 }
 
+export const updateStocktakeDetail = async (id: string, value: StocktakeCreateInput): Promise<BusinessRecord[]> => {
+  const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(id)}`, { method: 'PATCH', body: value })).items || []
+  invalidateReads('business')
+  return updated
+}
+
+export const deleteStocktake = async (id: string): Promise<BusinessRecord[]> => {
+  const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(id)}`, { method: 'DELETE' })).items || []
+  invalidateReads('business')
+  return updated
+}
+
 export const withdrawStocktake = async (id: string): Promise<BusinessRecord[]> => {
   const updated = (await apiRequest<{ items: BusinessRecord[] }>(`/api/business-data/stocktakes/${encodeURIComponent(id)}/withdraw`, { method: 'POST' })).items || []
   invalidateReads('business')

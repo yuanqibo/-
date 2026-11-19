@@ -17,6 +17,7 @@ public final class AuditActionCatalog {
         rule("POST", "/api/business-data/requests/([^/]+)/decision", "审批", "审批申请", "申请单", 1),
         rule("POST", "/api/business-data/stocktakes", "盘点", "新增盘点单", "盘点单", 0),
         rule("PATCH", "/api/business-data/stocktakes/([^/]+)", "盘点", "修改盘点单", "盘点单", 1),
+        rule("DELETE", "/api/business-data/stocktakes/([^/]+)", "盘点", "删除盘点单", "盘点单", 1),
         rule("POST", "/api/business-data/stocktakes/([^/]+)/withdraw", "盘点", "撤回盘点单", "盘点单", 1),
         rule("POST", "/api/business-data/stocktakes/([^/]+)/items/([^/]+)/count", "盘点", "盘点计数", "资产", 2),
         rule("POST", "/api/business-data/stocktakes/([^/]+)/items/([^/]+)/exception/resolve", "盘点", "处理盘点异常", "资产", 2),

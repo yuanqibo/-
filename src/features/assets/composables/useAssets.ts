@@ -31,7 +31,9 @@ import {
   saveCatalog,
   saveLabelSettings,
   withdrawStocktake as withdrawStocktakeRequest,
-  updateStocktake as updateStocktakeRequest
+  updateStocktake as updateStocktakeRequest,
+  updateStocktakeDetail as updateStocktakeDetailRequest,
+  deleteStocktake as deleteStocktakeRequest
 } from '../api/assets.api'
 import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, PortalStoreValues } from '../types/assets'
 
@@ -933,6 +935,14 @@ const updateStocktake = async (id: string, value: Pick<BusinessRecord, 'checked'
   state.business.stocktakes = await updateStocktakeRequest(id, value)
 }
 
+const updateStocktakeDetail = async (id: string, value: Parameters<typeof updateStocktakeDetailRequest>[1]): Promise<void> => {
+  state.business.stocktakes = await updateStocktakeDetailRequest(id, value)
+}
+
+const deleteStocktake = async (id: string): Promise<void> => {
+  state.business.stocktakes = await deleteStocktakeRequest(id)
+}
+
 const withdrawStocktake = async (id: string): Promise<void> => {
   state.business.stocktakes = await withdrawStocktakeRequest(id)
 }
@@ -1093,6 +1103,8 @@ export const useAssets = (options: { autoRefresh?: boolean } = {}) => {
     saveLabels,
     createStocktake,
     updateStocktake,
+    updateStocktakeDetail,
+    deleteStocktake,
     withdrawStocktake,
     countStocktakeAsset,
     addStocktakeGain,

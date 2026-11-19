@@ -120,7 +120,7 @@ public class StocktakeService {
         item.set("scope", scope);
         item.put("scopeSummary", scopeSummary(scope));
         item.set("settings", settings);
-        item.put("progress", "未开始");
+        item.put("progress", "盘点中");
         item.put("settlementStatus", "PENDING");
         ArrayNode rows = mapper.createArrayNode();
         selected.forEach(asset -> rows.add(snapshot(asset)));
@@ -147,6 +147,80 @@ public class StocktakeService {
         repository.create("stocktakes", mapper.createArrayNode().add(item));
         if (notification != null) notifyAfterCommit(notifier, notification);
         return item;
+    }
+
+    @Transactional
+    public Mutation update(String id, UpdateCommand command, RequestIdentityService.Identity actor) {
+        String name = required(command.name(), MAX_NAME, "Stocktake name is required");
+        String type = normalizeType(command.type());
+        String manager = text(command.manager());
+        if (manager.isBlank() && actor != null) manager = actor.name();
+        manager = required(manager, 191, "Stocktake manager is required");
+        String reviewer = text(command.reviewer());
+        if (reviewer.isBlank()) reviewer = manager;
+        reviewer = required(reviewer, 191, "Stocktake reviewer is required");
+        ObjectNode settings = command.settings() == null || !command.settings().isObject()
+            ? mapper.createObjectNode() : (ObjectNode) command.settings().deepCopy();
+        if ("EMPLOYEE".equals(type)) normalizeEmployeeFields(settings);
+        ObjectNode scope = command.scope() != null && command.scope().isObject()
+            ? (ObjectNode) command.scope().deepCopy() : null;
+        String managerName = manager;
+        String reviewerName = reviewer;
+        return mutate(id, task -> {
+            ensureOpen(task);
+            task.put("name", name);
+            task.put("type", type);
+            task.put("manager", managerName);
+            task.put("managerSubject", text(command.managerSubject()));
+            task.put("owner", managerName);
+            task.put("reviewer", reviewerName);
+            task.put("reviewerSubject", text(command.reviewerSubject()));
+            task.put("plannedStart", text(command.plannedStart()));
+            task.put("plannedEnd", text(command.plannedEnd()));
+            if (!text(command.plannedStart()).isBlank()) task.put("date", text(command.plannedStart()));
+            task.set("settings", settings);
+            if (scope != null) {
+                task.set("scope", scope);
+                task.put("scopeSummary", scopeSummary(scope));
+                rebuildRows(task, scope);
+            }
+            if ("EMPLOYEE".equals(type)) validateEmployeeSnapshot(rows(task), settings);
+            return task;
+        });
+    }
+
+    private void rebuildRows(ObjectNode task, ObjectNode scope) {
+        Map<String, JsonNode> existing = new LinkedHashMap<>();
+        rows(task).forEach(row -> existing.put(text(row.path("assetId").asText()), row));
+        ArrayNode rebuilt = mapper.createArrayNode();
+        assetService.list().stream()
+            .filter(asset -> matchesScope(asset, scope))
+            .forEach(asset -> {
+                JsonNode kept = existing.get(text(asset.path("assetId").asText()));
+                rebuilt.add(kept != null ? kept : snapshot(asset));
+            });
+        task.set("items", rebuilt);
+    }
+
+    @Transactional
+    public Mutation remove(String id) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            BusinessDataRepository.Snapshot current = snapshot();
+            if (current == null || !current.document().isArray()) throw new IllegalArgumentException("Stocktake not found: " + id);
+            ArrayNode tasks = (ArrayNode) current.document().deepCopy();
+            boolean removed = false;
+            for (int index = 0; index < tasks.size(); index++) {
+                if (id.equals(tasks.get(index).path("id").asText())) {
+                    tasks.remove(index);
+                    removed = true;
+                    break;
+                }
+            }
+            if (!removed) throw new IllegalArgumentException("Stocktake not found: " + id);
+            BusinessDataRepository.Snapshot saved = repository.update("stocktakes", tasks, current.version()).orElse(null);
+            if (saved != null) return new Mutation(null, saved.document());
+        }
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "Stocktake was modified concurrently");
     }
 
     private FeishuStocktakeNotifier.Notification stocktakeNotification(ObjectNode item, ArrayNode rows, String type,
@@ -1101,7 +1175,7 @@ public class StocktakeService {
         if (Set.of("已归档", "已撤回", "待盈亏处理").contains(progress)) return;
         // A reviewed task is still open until the reviewer explicitly completes it.
         // That final action is what makes its gain/loss settlement available.
-        task.put("progress", checked == 0 ? "未开始" : checked < total ? "盘点中" : "待审核");
+        task.put("progress", total > 0 && checked >= total ? "待审核" : "盘点中");
     }
 
     private void validateSize(ObjectNode task) {
@@ -1155,6 +1229,10 @@ public class StocktakeService {
 
     public record CreateCommand(String name, String type, String manager, String managerSubject, String reviewer,
                                 String reviewerSubject, String plannedStart, String plannedEnd, Integer total,
+                                JsonNode scope, JsonNode settings) {}
+
+    public record UpdateCommand(String name, String type, String manager, String managerSubject, String reviewer,
+                                String reviewerSubject, String plannedStart, String plannedEnd,
                                 JsonNode scope, JsonNode settings) {}
     public record CountCommand(String result, String note, String photo, String scanCode, JsonNode fields) {}
     public record GainCommand(String note, JsonNode fields) {}

@@ -462,6 +462,26 @@ class StocktakeServiceTest {
             id, "空闲", asset.toString(), 1L, Timestamp.from(Instant.now()));
     }
 
+    @Test
+    void updatesOpenStocktakeBasicsAndDeletesIt() {
+        ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
+            "待编辑盘点", "NORMAL", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-11-19", "", null, mapper.createObjectNode(), mapper.createObjectNode()), manager);
+        String id = task.path("id").asText();
+        assertThat(task.path("progress").asText()).isEqualTo("盘点中");
+
+        var updated = stocktakes.update(id, new StocktakeService.UpdateCommand(
+            "已编辑盘点", "NORMAL", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-11-20", "", null, mapper.createObjectNode()), manager);
+        assertThat(updated.item().path("name").asText()).isEqualTo("已编辑盘点");
+        assertThat(updated.item().path("plannedStart").asText()).isEqualTo("2026-11-20");
+        assertThat(updated.item().path("progress").asText()).isEqualTo("盘点中");
+
+        stocktakes.remove(id);
+        businessData.find("stocktakes")
+            .ifPresent(snapshot -> assertThat(snapshot.document().findValuesAsText("id")).doesNotContain(id));
+    }
+
     private void insertLocationAsset(String id, String locationId, String location) {
         ObjectNode asset = mapper.createObjectNode();
         asset.put("id", id);

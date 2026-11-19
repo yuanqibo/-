@@ -19,12 +19,14 @@ const props = defineProps<{ mobile?: boolean }>()
 const {
   state, assets, operations, business, store, load, createStocktake, withdrawStocktake, countStocktakeAsset,
   addStocktakeGain, resolveStocktakeException, reviewStocktakeAsset, reviewStocktakeAssets,
-  submitEmployeeStocktake, completeStocktake, settleStocktake
+  submitEmployeeStocktake, completeStocktake, settleStocktake, updateStocktakeDetail, deleteStocktake
 } = useAssets()
 const { user } = usePortalSession()
 const { isEmployeeTerminal } = useTerminalMode()
 const detailId = ref('')
 const createOpen = ref(false)
+const editingId = ref('')
+const isEditing = computed(() => Boolean(editingId.value))
 const createStep = ref<1 | 2>(1)
 const countOpen = ref(false)
 const submitting = ref(false)
@@ -91,7 +93,7 @@ const stocktakeColumns: StocktakeColumn[] = [
   { key: 'plannedAt', label: '计划盘点时间', width: 184, required: true, defaultVisible: true },
   { key: 'creator', label: '创建人', width: 108, required: true, defaultVisible: true },
   { key: 'createdAt', label: '创建时间', width: 174, required: true, defaultVisible: true },
-  { key: 'actions', label: '操作', width: 64, required: true, defaultVisible: true }
+  { key: 'actions', label: '操作', width: 92, required: true, defaultVisible: true }
 ]
 const stocktakeDetailColumns: StocktakeDetailColumn[] = [
   { key: 'reviewStatus', label: '审核状态', width: 94, required: true, defaultVisible: true },
@@ -209,7 +211,7 @@ const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const can = (code: string): boolean => permissions.value.has(code)
 const rows = computed(() => business.value.stocktakes || [])
 const isEmployeeWorkspace = computed(() => !props.mobile && (isEmployeeTerminal.value || !can('asset:stocktake:update')))
-const stocktakeProgresses = computed(() => ['未开始', '盘点中', '已完成', '已撤回'])
+const stocktakeProgresses = computed(() => ['盘点中', '已完成', '已撤回'])
 const filteredRows = computed(() => rows.value.filter((item) => {
   const filter = stocktakeAdvanced
   const createdAt = formatStocktakeDate(stocktakeCreatedAt(item))
@@ -872,7 +874,7 @@ function updateLocationScope(): void {
 function stocktakeTextMatches(value: unknown, query: string): boolean {
   return !query.trim() || String(value || '').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
 }
-function stocktakeProgress(item: BusinessRecord): string { return String(item.progress || item.status || '未开始') }
+function stocktakeProgress(item: BusinessRecord): string { return String(item.progress || item.status || '盘点中') }
 function stocktakeType(item: BusinessRecord): string {
   return item.type === 'EMPLOYEE' ? '员工盘点' : item.type === 'NORMAL' ? '普通盘点' : String(item.type || '-')
 }
@@ -903,9 +905,9 @@ function stocktakePlanAt(item: BusinessRecord): string {
   return start ? `${start}${end ? ` 至 ${end}` : ''}` : '-'
 }
 function stocktakeProgressClass(progress: string): string {
-  if (progress === '已完成') return 'success'
+  if (progress === '已完成') return 'stocktake-status-done'
   if (progress === '已撤回') return 'muted'
-  return 'blue'
+  return 'stocktake-status-progress'
 }
 function openStocktakeAdvanced(tab: 'search' | 'columns'): void {
   advancedTab.value = tab
@@ -1027,8 +1029,8 @@ function labelResult(result: string | undefined): string {
 }
 
 function labelProgress(progress: string | undefined): string {
-  const value = String(progress || '未开始')
-  if (value === '未开始' || value === '已撤回') return value
+  const value = String(progress || '盘点中')
+  if (value === '已撤回') return value
   return ['待盈亏处理', '已完成', '已归档'].includes(value) ? '已完成' : '盘点中'
 }
 function resultClass(result: string | undefined): string {
@@ -1336,6 +1338,7 @@ function countCorrectionFields(): Record<string, string> {
 
 function openCreate(): void {
   const defaultAdministrator = currentStocktakeAdministrator.value
+  editingId.value = ''
   organizationScopeSelection.value = []
   categoryScopeSelection.value = []
   locationScopeSelection.value = []
@@ -1353,6 +1356,55 @@ function openCreate(): void {
   createOpen.value = true
   void loadStocktakeAdministrators()
   void loadStocktakeOrganization()
+}
+
+function openEdit(item: BusinessRecord): void {
+  openCreate()
+  editingId.value = item.id
+  const scope = (item.scope && typeof item.scope === 'object' ? item.scope : {}) as unknown as Partial<StocktakeScope>
+  const settings = recordValue(item.settings)
+  const fields = recordValue(settings.employeeFields)
+  const defaults = emptyEmployeeFields()
+  const employeeFields = Object.fromEntries(employeeFieldDefinitions.map(([field]) => {
+    const policy = recordValue(fields[field])
+    return [field, {
+      required: typeof policy.required === 'boolean' ? policy.required : defaults[field].required,
+      editable: employeeFieldEditableFixed(field) ? false
+        : typeof policy.editable === 'boolean' ? policy.editable : defaults[field].editable
+    }]
+  })) as Record<EmployeeFieldKey, EmployeeFieldPolicy>
+  Object.assign(createForm, {
+    name: String(item.name || ''), type: item.type === 'NORMAL' ? 'NORMAL' : 'EMPLOYEE',
+    manager: String(item.manager || ''), managerSubject: String(item.managerSubject || ''),
+    reviewer: String(item.reviewer || ''), reviewerSubject: String(item.reviewerSubject || ''),
+    plannedStart: String(item.plannedStart || ''), plannedEnd: String(item.plannedEnd || ''),
+    scope: { ...emptyScope(), ...scope },
+    allowUnassignedEmployee: Boolean(settings.allowUnassignedEmployee), adminScanOnly: Boolean(settings.adminScanOnly),
+    adminPhotoOnly: Boolean(settings.adminPhotoOnly), employeeScanOnly: Boolean(settings.employeeScanOnly),
+    employeePhotoOnly: Boolean(settings.employeePhotoOnly), allowEmployeeAdd: Boolean(settings.allowEmployeeAdd),
+    remindEmployee: Boolean(settings.remindEmployee), hideHistoricalImages: Boolean(settings.hideHistoricalImages),
+    overwriteAssetImage: Boolean(settings.overwriteAssetImage), employeeFields
+  })
+  organizationScopeSelection.value = (scope.organizationScopes || []).map(value => value.type === 'company'
+    ? `company:${value.companyUnionId || ''}`
+    : `department:${(value.departmentUnionIds || [])[0] || ''}`).filter(value => !value.endsWith(':'))
+  categoryScopeSelection.value = (scope.categoryScopes || [])
+    .map(value => `category:${(value.categoryIds || [])[0] || ''}`).filter(value => !value.endsWith(':'))
+  locationScopeSelection.value = (scope.locationScopes || [])
+    .map(value => `location:${(value.locationIds || [])[0] || ''}`).filter(value => !value.endsWith(':'))
+}
+
+async function removeStocktake(item: BusinessRecord): Promise<void> {
+  const confirmed = await ElMessageBox.confirm(`删除后不可恢复，确定删除“${item.name || item.id}”吗？`, '删除盘点单', {
+    confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning'
+  }).then(() => true).catch(() => false)
+  if (!confirmed) return
+  try {
+    await deleteStocktake(item.id)
+    ElMessage.success('盘点单已删除')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '删除盘点单失败')
+  }
 }
 
 function nextCreateStep(): void {
@@ -1374,7 +1426,7 @@ async function submitCreate(): Promise<void> {
       required: employeeFieldRequiredLocked(field) ? true : createForm.employeeFields[field].required,
       editable: employeeFieldEditableFixed(field) ? false : createForm.employeeFields[field].editable
     }])) as Record<EmployeeFieldKey, EmployeeFieldPolicy>
-    const created = await createStocktake({
+    const payload = {
       name: createForm.name.trim(), type: createForm.type, manager: createForm.manager.trim(), managerSubject: createForm.managerSubject,
       reviewer: createForm.reviewer.trim(), reviewerSubject: createForm.reviewerSubject, plannedStart: createForm.plannedStart, plannedEnd: createForm.plannedEnd,
       scope: createForm.scope,
@@ -1386,10 +1438,18 @@ async function submitCreate(): Promise<void> {
         overwriteAssetImage: createForm.overwriteAssetImage,
         employeeFields
       }
-    })
-    createOpen.value = false
-    openDetail(created)
-    ElMessage.success(`盘点任务已创建，共纳入 ${created.total || 0} 项资产`)
+    }
+    if (editingId.value) {
+      await updateStocktakeDetail(editingId.value, payload)
+      editingId.value = ''
+      createOpen.value = false
+      ElMessage.success('盘点单已更新')
+    } else {
+      const created = await createStocktake(payload)
+      createOpen.value = false
+      openDetail(created)
+      ElMessage.success(`盘点任务已创建，共纳入 ${created.total || 0} 项资产`)
+    }
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '创建盘点任务失败')
   } finally {
@@ -1711,11 +1771,12 @@ onMounted(() => void load())
                       <button v-if="item.progress === '待盈亏处理'" class="link" type="button" @click="openDetail(item, 'settlement')">盈亏处理</button>
                       <button v-if="can('asset:stocktake:update') && isEditable(item.progress)" class="link danger-link" type="button" @click="withdraw(item)">撤回</button>
                     </template>
-                    <el-dropdown v-else trigger="click">
+                    <button v-if="!props.mobile && can('asset:stocktake:update') && isEditable(item.progress)" class="link stocktake-row-edit" type="button" @click="openEdit(item)">编辑</button>
+                    <el-dropdown v-if="!props.mobile" trigger="click">
                       <button class="link stocktake-row-more" type="button" aria-label="盘点单操作">...<el-icon><ArrowDown /></el-icon></button>
                       <template #dropdown><el-dropdown-menu>
+                        <el-dropdown-item v-if="can('asset:stocktake:update')" @click="removeStocktake(item)">删除</el-dropdown-item>
                         <el-dropdown-item @click="showStocktakeScope(item)">盘点范围</el-dropdown-item>
-                        <el-dropdown-item @click="openDetail(item, 'settlement')">盈亏处理</el-dropdown-item>
                         <el-dropdown-item @click="downloadStocktakeReport(item)">下载盘点报告</el-dropdown-item>
                       </el-dropdown-menu></template>
                     </el-dropdown>
@@ -1945,7 +2006,7 @@ onMounted(() => void load())
       </template>
     </el-drawer>
 
-    <el-dialog v-model="createOpen" class="stocktake-create-dialog" :class="{ 'stocktake-mobile-layer': props.mobile }" title="新增盘点单" :width="props.mobile ? '100%' : 'min(960px, 96vw)'" append-to-body>
+    <el-dialog v-model="createOpen" class="stocktake-create-dialog" :class="{ 'stocktake-mobile-layer': props.mobile }" :title="isEditing ? '编辑盘点单' : '新增盘点单'" :width="props.mobile ? '100%' : 'min(960px, 96vw)'" append-to-body>
       <template v-if="createStep === 1">
         <section class="stocktake-form-section"><h3>基础信息</h3><el-form label-position="top" class="form-grid business-form"><el-form-item label="盘点名称" required><el-input v-model="createForm.name" maxlength="128" placeholder="请输入盘点名称" /></el-form-item><el-form-item label="盘点类型"><el-radio-group v-model="createForm.type" class="stocktake-type-radio"><el-radio value="EMPLOYEE">员工盘点</el-radio><el-radio value="NORMAL">普通盘点</el-radio></el-radio-group></el-form-item><el-form-item label="盘点管理员" required><el-select v-model="createForm.managerSubject" clearable filterable :loading="stocktakeAdministratorsLoading" placeholder="请选择系统管理员" @change="selectManagerSubject" @clear="clearManager"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.subject"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="审核人" required><el-select v-model="createForm.reviewerSubject" clearable filterable :loading="stocktakeAdministratorsLoading" placeholder="请选择系统管理员" @change="selectReviewerSubject" @clear="clearReviewer"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.subject"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="计划盘点日期"><el-date-picker v-model="plannedDateRange" class="stocktake-planned-date-range" :popper-class="props.mobile ? 'stocktake-mobile-date-popper' : undefined" type="daterange" value-format="YYYY-MM-DD" range-separator="→" start-placeholder="开始日期" end-placeholder="结束日期" style="width: 100%" /></el-form-item></el-form></section>
         <section class="stocktake-form-section"><div class="stocktake-section-heading"><h3>盘点范围</h3></div><el-form label-position="top" class="form-grid business-form"><el-form-item label="使用公司/部门" class="stocktake-organization-scope"><el-tree-select v-model="organizationScopeSelection" :data="stocktakeOrganizationOptions" node-key="value" multiple show-checkbox check-on-click-node filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" :loading="stocktakeOrganizationLoading" placement="bottom-start" placeholder="请选择" style="width: 100%" @change="updateOrganizationScope" /><span v-if="stocktakeOrganizationError" class="stocktake-organization-error">{{ stocktakeOrganizationError }}</span></el-form-item><el-form-item label="所属/承租公司"><el-select v-model="createForm.scope.ownerCompanies" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip placeholder="所属/承租公司" style="width: 100%"><el-option v-for="option in ownerCompanies" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产分类" class="stocktake-category-scope"><el-tree-select v-model="categoryScopeSelection" :data="stocktakeCategoryOptions" node-key="value" multiple show-checkbox check-on-click-node check-strictly filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="请选择" style="width: 100%" @change="updateCategoryScope" /></el-form-item><el-form-item label="所在位置" class="stocktake-location-scope"><el-tree-select v-model="locationScopeSelection" :data="stocktakeLocationOptions" node-key="value" multiple show-checkbox check-on-click-node check-strictly filterable persistent collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :default-expand-all="false" :render-after-expand="false" placement="bottom-start" placeholder="请选择" style="width: 100%" @change="updateLocationScope" /></el-form-item><el-form-item label="管理员" class="stocktake-administrator-scope"><el-select v-model="createForm.scope.administrators" multiple filterable collapse-tags :max-collapse-tags="2" collapse-tags-tooltip :loading="stocktakeAdministratorsLoading" placeholder="管理员" style="width: 100%"><el-option v-for="person in stocktakeAdministratorOptions" :key="person.subject" :label="person.name" :value="person.name"><div class="standard-person-option"><strong>{{ person.name }}</strong><span>{{ person.department || person.company || person.account }}</span></div></el-option></el-select></el-form-item><el-form-item label="使用人" class="stocktake-user-scope">
@@ -1984,7 +2045,7 @@ onMounted(() => void load())
           </tbody>
         </table>
       </section>
-      <template #footer><el-button @click="createOpen = false">取消</el-button><el-button v-if="createStep === 2" @click="createStep = 1">上一步</el-button><el-button v-if="createStep === 1" type="primary" @click="nextCreateStep">下一步</el-button><el-button v-else type="primary" :loading="submitting" @click="submitCreate">创建盘点单</el-button></template>
+      <template #footer><el-button @click="createOpen = false">取消</el-button><el-button v-if="createStep === 2" @click="createStep = 1">上一步</el-button><el-button v-if="createStep === 1" type="primary" @click="nextCreateStep">下一步</el-button><el-button v-else type="primary" :loading="submitting" @click="submitCreate">{{ isEditing ? '保存' : '创建盘点单' }}</el-button></template>
     </el-dialog>
 
     <el-dialog v-model="assetDetailOpen" title="资产详情" width="min(1180px, 96vw)" class="stocktake-asset-detail-dialog" append-to-body>

@@ -41,15 +41,24 @@ test('盘点资产编码打开资产详情且操作列固定', async ({ page, is
   await expect(page.locator('.stocktake-list-table')).toContainText('桌面盘点')
   const listMore = page.locator('.stocktake-list-table .stocktake-row-more')
   await expect(listMore).toBeVisible()
-  expect(await page.locator('th[data-column-key="actions"]').evaluate(element => element.getBoundingClientRect().width)).toBeLessThanOrEqual(70)
+  await expect(page.locator('.stocktake-list-table .stocktake-row-edit')).toBeVisible()
+  expect(await page.locator('th[data-column-key="actions"]').evaluate(element => element.getBoundingClientRect().width)).toBeLessThanOrEqual(100)
   await listMore.click()
+  await expect(page.getByRole('menuitem', { name: '删除', exact: true })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '盘点范围', exact: true })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: '盈亏处理', exact: true })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '下载盘点报告', exact: true })).toBeVisible()
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('menuitem', { name: '下载盘点报告', exact: true }).click()
   const download = await downloadPromise
   expect(download.suggestedFilename()).toContain('盘点报告')
+
+  await page.keyboard.press('Escape')
+  await page.locator('.stocktake-list-table .stocktake-row-edit').click()
+  const editDialog = page.getByRole('dialog', { name: '编辑盘点单', exact: true })
+  await expect(editDialog).toBeVisible()
+  await expect(editDialog.locator('input').first()).toHaveValue('桌面盘点')
+  await editDialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(editDialog).toBeHidden()
 
   await page.getByRole('button', { name: '桌面盘点', exact: true }).click()
 

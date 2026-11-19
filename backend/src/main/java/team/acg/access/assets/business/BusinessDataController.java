@@ -381,7 +381,15 @@ public class BusinessDataController {
 
     @PatchMapping("/stocktakes/{id}")
     @RequirePermission(permissions = "asset:stocktake:update")
-    public ResponseEntity<?> updateStocktake(@PathVariable String id, @RequestBody UpdateStocktake command) {
+    public ResponseEntity<?> updateStocktake(@PathVariable String id, @RequestBody UpdateStocktake command,
+                                             HttpServletRequest request) {
+        if (command.name() != null) {
+            var mutation = stocktakeService.update(id, new StocktakeService.UpdateCommand(
+                command.name(), command.type(), command.manager(), command.managerSubject(), command.reviewer(),
+                command.reviewerSubject(), command.plannedStart(), command.plannedEnd(),
+                command.scope(), command.settings()), identityService.current(request).orElse(null));
+            return ResponseEntity.ok(Map.of("item", mutation.item(), "items", mutation.items()));
+        }
         return updateItem("stocktakes", id, item -> {
             if (Set.of("待盈亏处理", "已完成", "已归档", "已撤回").contains(item.path("progress").asText())) {
                 throw new IllegalArgumentException("Completed or withdrawn stocktake cannot be updated");
@@ -396,9 +404,15 @@ public class BusinessDataController {
             if (diff < 0 || diff > checked) throw new IllegalArgumentException("Difference count must be between zero and checked");
             item.put("checked", checked);
             item.put("diff", diff);
-            item.put("progress", checked == 0 ? "未开始" : checked == total ? "已完成" : "盘点中");
+            item.put("progress", total > 0 && checked >= total ? "已完成" : "盘点中");
             return item;
         });
+    }
+
+    @DeleteMapping("/stocktakes/{id}")
+    @RequirePermission(permissions = "asset:stocktake:update")
+    public ResponseEntity<?> deleteStocktake(@PathVariable String id) {
+        return ResponseEntity.ok(Map.of("items", stocktakeService.remove(id).items()));
     }
 
     @PostMapping("/stocktakes/{id}/withdraw")
@@ -697,7 +711,9 @@ public class BusinessDataController {
     public record CreateStocktake(String name, String type, String owner, String manager, String managerSubject, String reviewer,
                                   String reviewerSubject, Integer total,
                                   String date, String plannedStart, String plannedEnd, JsonNode scope, JsonNode settings) {}
-    public record UpdateStocktake(Integer checked, Integer diff) {}
+    public record UpdateStocktake(Integer checked, Integer diff, String name, String type, String manager,
+                                  String managerSubject, String reviewer, String reviewerSubject,
+                                  String plannedStart, String plannedEnd, JsonNode scope, JsonNode settings) {}
     public record StocktakeCount(String result, String note, String photo, String scanCode, JsonNode fields) {}
     public record StocktakeGain(String note, JsonNode fields) {}
     public record StocktakeException(String note) {}
