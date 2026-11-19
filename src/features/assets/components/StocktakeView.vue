@@ -515,16 +515,31 @@ const purchaseMethods = computed(() => unique([
 const isGainForm = computed(() => gainMode.value || Boolean(countTarget.value?.createdAsGain))
 
 const employeeFieldDefinitions = [
-  ['name', '资产名称'], ['category', '资产分类'], ['brand', '品牌'], ['model', '规格型号'], ['sn', '设备序列号'],
-  ['assetTag', '资产标签'], ['location', '所在位置'], ['company', '使用公司'], ['department', '使用部门'],
-  ['ownerCompany', '所属/承租公司'], ['custodian', '管理员'], ['condition', '资产状态说明'], ['note', '盘点说明']
+  ['assetCode', '资产编码'], ['category', '资产分类'], ['name', '资产名称'], ['brand', '品牌'], ['model', '型号'],
+  ['sn', '设备序列号'], ['extendedInfo', '扩展信息'], ['location', '所在位置'], ['note', '备注信息'], ['image', '资产图片']
 ] as const
 type EmployeeFieldKey = typeof employeeFieldDefinitions[number][0]
 type EmployeeFieldPolicy = { required: boolean, editable: boolean }
 const employeeFieldLabels = Object.fromEntries(employeeFieldDefinitions) as Record<EmployeeFieldKey, string>
 const editableEmployeeCountFields = employeeFieldDefinitions.filter(([field]) => field !== 'note').map(([field]) => field) as EmployeeFieldKey[]
+const lockedRequiredEmployeeFields = new Set<EmployeeFieldKey>(['assetCode', 'name'])
+const lockedReadonlyEmployeeFields = new Set<EmployeeFieldKey>(['assetCode', 'category', 'name', 'brand', 'model', 'sn', 'extendedInfo', 'location', 'image'])
+function employeeFieldRequiredLocked(field: EmployeeFieldKey): boolean { return lockedRequiredEmployeeFields.has(field) }
+function employeeFieldEditableLocked(field: EmployeeFieldKey): boolean { return field !== 'note' }
+function employeeFieldEditableFixed(field: EmployeeFieldKey): boolean { return lockedReadonlyEmployeeFields.has(field) }
 function emptyEmployeeFields(): Record<EmployeeFieldKey, EmployeeFieldPolicy> {
-  return Object.fromEntries(employeeFieldDefinitions.map(([field]) => [field, { required: false, editable: field === 'location' || field === 'condition' || field === 'note' }])) as Record<EmployeeFieldKey, EmployeeFieldPolicy>
+  return {
+    assetCode: { required: true, editable: false },
+    category: { required: true, editable: false },
+    name: { required: true, editable: false },
+    brand: { required: true, editable: false },
+    model: { required: false, editable: false },
+    sn: { required: false, editable: false },
+    extendedInfo: { required: false, editable: false },
+    location: { required: true, editable: false },
+    note: { required: false, editable: true },
+    image: { required: false, editable: false }
+  }
 }
 const createForm = reactive({
   name: '', type: 'NORMAL' as 'NORMAL' | 'EMPLOYEE', manager: '', managerSubject: '', reviewer: '', reviewerSubject: '', plannedStart: '', plannedEnd: '',
@@ -1099,7 +1114,13 @@ function clearManager(): void { createForm.manager = ''; createForm.managerSubje
 function clearReviewer(): void { createForm.reviewer = ''; createForm.reviewerSubject = '' }
 function taskSetting(key: string): boolean { return Boolean(detail.value?.settings?.[key]) }
 function requiresScan(): boolean { return taskSetting(isEmployeeWorkspace.value ? 'employeeScanOnly' : 'adminScanOnly') }
-function requiresPhoto(): boolean { return taskSetting(isEmployeeWorkspace.value ? 'employeePhotoOnly' : 'adminPhotoOnly') }
+function requiresPhoto(): boolean {
+  if (!isEmployeeWorkspace.value) return taskSetting('adminPhotoOnly')
+  const settings = detail.value?.settings?.employeeFields
+  const image = settings && typeof settings === 'object' ? (settings as Record<string, unknown>).image : undefined
+  if (image && typeof image === 'object') return Boolean((image as Record<string, unknown>).required)
+  return taskSetting('employeePhotoOnly')
+}
 function isEmployeeCount(): boolean { return isEmployeeWorkspace.value }
 function employeeFieldPolicy(field: EmployeeFieldKey): EmployeeFieldPolicy {
   if (!isEmployeeCount() || isGainForm.value) return { required: false, editable: true }
@@ -1112,6 +1133,22 @@ function employeeFieldPolicy(field: EmployeeFieldKey): EmployeeFieldPolicy {
 }
 function employeeFieldRequired(field: EmployeeFieldKey): boolean { return employeeFieldPolicy(field).required }
 function employeeFieldEditable(field: EmployeeFieldKey): boolean { return employeeFieldPolicy(field).editable }
+function employeeCountExtendedInfo(): string {
+  const snapshot = countTarget.value?.assetSnapshot as Record<string, unknown> | undefined
+  const assetTag = String(snapshot?.assetTag ?? '').trim()
+  if (assetTag) return assetTag
+  const tags = snapshot?.tags
+  const tagText = Array.isArray(tags) ? tags.map(value => String(value || '').trim()).filter(Boolean).join('、') : ''
+  return tagText || '-'
+}
+function employeeCountFieldValue(field: EmployeeFieldKey): string {
+  if (field === 'note') return countForm.note
+  if (field === 'image') return countForm.photo
+  if (field === 'assetCode') return employeeCountAssetValue('assetCode')
+  if (field === 'extendedInfo') return employeeCountExtendedInfo()
+  const value = (countForm.fields as Record<string, string>)[field]
+  return value === undefined || value === null ? '' : String(value)
+}
 function canAddGain(): boolean { return !isEmployeeCount() || taskSetting('allowEmployeeAdd') }
 function scanMatches(item: StocktakeItem, code: string): boolean {
   return matchesAssetScan(item, code)
@@ -1201,6 +1238,10 @@ async function submitCreate(): Promise<void> {
   }
   submitting.value = true
   try {
+    const employeeFields = Object.fromEntries(employeeFieldDefinitions.map(([field]) => [field, {
+      required: employeeFieldRequiredLocked(field) ? true : createForm.employeeFields[field].required,
+      editable: employeeFieldEditableLocked(field) ? false : createForm.employeeFields[field].editable
+    }])) as Record<EmployeeFieldKey, EmployeeFieldPolicy>
     const created = await createStocktake({
       name: createForm.name.trim(), type: createForm.type, manager: createForm.manager.trim(), managerSubject: createForm.managerSubject,
       reviewer: createForm.reviewer.trim(), reviewerSubject: createForm.reviewerSubject, plannedStart: createForm.plannedStart, plannedEnd: createForm.plannedEnd,
@@ -1211,7 +1252,7 @@ async function submitCreate(): Promise<void> {
         employeePhotoOnly: createForm.employeePhotoOnly, allowEmployeeAdd: createForm.allowEmployeeAdd,
         remindEmployee: createForm.remindEmployee, hideHistoricalImages: createForm.hideHistoricalImages,
         overwriteAssetImage: createForm.overwriteAssetImage,
-        employeeFields: createForm.employeeFields
+        employeeFields
       }
     })
     createOpen.value = false
@@ -1286,11 +1327,14 @@ async function submitCount(): Promise<void> {
     ElMessage.warning('存疑或盘亏必须填写说明')
     return
   }
-  if (requiresPhoto() && !countForm.photo) { ElMessage.warning('此任务要求上传盘点照片'); return }
-  const requiredEmployeeFields = employeeFieldDefinitions.map(([field]) => [field,
-    field === 'note' ? countForm.note : countForm.fields[field]] as [EmployeeFieldKey, string])
+  if (requiresPhoto() && !countForm.photo) { ElMessage.warning('此任务要求上传资产图片'); return }
+  const requiredEmployeeFields = employeeFieldDefinitions.map(([field]) =>
+    [field, employeeCountFieldValue(field)] as [EmployeeFieldKey, string])
   const missingEmployeeField = requiredEmployeeFields.find(([field, value]) => employeeFieldRequired(field) && !value.trim())
-  if (missingEmployeeField) { ElMessage.warning(`请填写${employeeFieldLabels[missingEmployeeField[0]]}`); return }
+  if (missingEmployeeField) {
+    ElMessage.warning(missingEmployeeField[0] === 'image' ? '请上传资产图片' : `请填写${employeeFieldLabels[missingEmployeeField[0]]}`)
+    return
+  }
   if (isGainForm.value && (!countForm.fields.name.trim() || !countForm.fields.category.trim() || !countForm.fields.location.trim())) {
     ElMessage.warning('盘盈资产需要填写名称、分类和位置')
     return
@@ -1730,7 +1774,19 @@ onMounted(() => void load())
             </el-form-item><el-form-item label="购置方式"><el-select v-model="createForm.scope.purchaseMethods" multiple collapse-tags :max-collapse-tags="2" collapse-tags-tooltip placeholder="请选择" style="width: 100%"><el-option v-for="option in purchaseMethods" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="资产状态"><el-select v-model="createForm.scope.statuses" multiple collapse-tags :max-collapse-tags="2" collapse-tags-tooltip placeholder="请选择" style="width: 100%"><el-option v-for="option in statuses" :key="option" :label="option" :value="option" /></el-select></el-form-item><el-form-item label="购置/起租日期"><el-date-picker v-model="purchaseDateRange" class="stocktake-purchase-date-range" :popper-class="props.mobile ? 'stocktake-mobile-date-popper' : undefined" type="daterange" value-format="YYYY-MM-DD" range-separator="→" start-placeholder="开始日期" end-placeholder="结束日期" style="width: 100%" /></el-form-item></el-form><div class="stocktake-scope-preview"><span>已设置 {{ scopeFilterCount }} 个范围条件</span><strong>预计纳入 {{ scopePreviewCount }} 项当前可见资产</strong></div></section>
         <section class="stocktake-settings-grid"><div><h3>管理员端设置</h3><el-checkbox v-model="createForm.adminScanOnly">盘点管理员仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.adminPhotoOnly">盘点管理员仅允许拍照上传图片</el-checkbox></div><div><h3>图片设置</h3><el-checkbox v-model="createForm.hideHistoricalImages">不展示历史图片</el-checkbox><el-checkbox v-model="createForm.overwriteAssetImage">本次盘点上传图片覆盖原资产图片</el-checkbox></div><div v-if="createForm.type === 'EMPLOYEE'" class="stocktake-settings-wide"><h3>员工端设置</h3><el-checkbox v-model="createForm.employeeScanOnly">盘点仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.employeePhotoOnly">资产图片仅允许拍照上传图片</el-checkbox><el-checkbox v-model="createForm.allowEmployeeAdd">允许员工添加资产</el-checkbox><el-checkbox v-model="createForm.allowUnassignedEmployee">允许盘点范围内无领用资产员工参与盘点</el-checkbox><el-checkbox v-model="createForm.remindEmployee">发送盘点提醒（站内 + 飞书）</el-checkbox></div></section>
       </template>
-      <section v-else class="stocktake-field-policy-step"><div class="stocktake-section-heading"><div><h3>员工盘点信息设置</h3><span>为员工端字段设置必填和修改权限</span></div><span v-if="createForm.type === 'NORMAL'" class="panel-subtitle">普通盘点无需配置，仍可直接创建。</span></div><table><thead><tr><th>盘点字段</th><th>必填</th><th>允许修改</th></tr></thead><tbody><tr v-for="[field, label] in employeeFieldDefinitions" :key="field"><td>{{ label }}</td><td><el-checkbox v-model="createForm.employeeFields[field].required" :disabled="createForm.type === 'NORMAL'" aria-label="设为必填" /></td><td><el-checkbox v-model="createForm.employeeFields[field].editable" :disabled="createForm.type === 'NORMAL'" aria-label="允许修改" /></td></tr></tbody></table></section>
+      <section v-else class="stocktake-field-policy-step">
+        <div class="stocktake-section-heading"><div><h3>员工盘点信息设置</h3><span>默认按老系统策略配置，资产名称等关键字段不可修改</span></div><span v-if="createForm.type === 'NORMAL'" class="panel-subtitle">普通盘点无需配置，仍可直接创建。</span></div>
+        <table>
+          <thead><tr><th>盘点字段</th><th>必填</th><th>允许修改</th></tr></thead>
+          <tbody>
+            <tr v-for="[field, label] in employeeFieldDefinitions" :key="field">
+              <td>{{ label }}</td>
+              <td><el-checkbox v-model="createForm.employeeFields[field].required" :disabled="createForm.type === 'NORMAL' || employeeFieldRequiredLocked(field)" aria-label="设为必填" /></td>
+              <td><span v-if="employeeFieldEditableFixed(field)">-</span><el-checkbox v-else v-model="createForm.employeeFields[field].editable" :disabled="createForm.type === 'NORMAL' || field === 'note'" aria-label="允许修改" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
       <template #footer><el-button @click="createOpen = false">取消</el-button><el-button v-if="createStep === 2" @click="createStep = 1">上一步</el-button><el-button v-if="createStep === 1" type="primary" @click="nextCreateStep">下一步</el-button><el-button v-else type="primary" :loading="submitting" @click="submitCreate">创建盘点单</el-button></template>
     </el-dialog>
 
@@ -1741,13 +1797,13 @@ onMounted(() => void load())
           <section class="stocktake-employee-count-section">
             <h3>基本信息</h3>
             <div v-if="employeeOwnership === 'MINE'" class="stocktake-employee-count-grid">
-              <label class="stocktake-employee-count-field required"><span>资产编码</span><el-input :model-value="employeeCountAssetValue('assetCode')" disabled /></label>
-              <label class="stocktake-employee-count-field required"><span>资产分类</span><el-select v-model="countForm.fields.category" :disabled="!employeeFieldEditable('category')" class="stocktake-employee-count-select"><el-option :label="countForm.fields.category || '-'" :value="countForm.fields.category" /></el-select></label>
-              <label class="stocktake-employee-count-field"><span>资产名称</span><el-input v-model="countForm.fields.name" :disabled="!employeeFieldEditable('name')" /></label>
-              <label class="stocktake-employee-count-field required"><span>品牌</span><el-input v-model="countForm.fields.brand" :disabled="!employeeFieldEditable('brand')" /></label>
-              <label class="stocktake-employee-count-field"><span>型号</span><el-input v-model="countForm.fields.model" :disabled="!employeeFieldEditable('model')" /></label>
-              <label class="stocktake-employee-count-field required"><span>所在位置</span><el-select v-model="countForm.fields.location" :disabled="!employeeFieldEditable('location')" class="stocktake-employee-count-select"><el-option :label="countForm.fields.location || '-'" :value="countForm.fields.location" /></el-select></label>
-              <label class="stocktake-employee-count-field stocktake-employee-count-note"><span>盘点备注</span><el-input v-model="countForm.note" type="textarea" :rows="3" :disabled="!employeeFieldEditable('note')" placeholder="请输入" /></label>
+              <label class="stocktake-employee-count-field" :class="{ required: employeeFieldRequired('assetCode') }"><span>资产编码</span><el-input :model-value="employeeCountAssetValue('assetCode')" disabled /></label>
+              <label class="stocktake-employee-count-field" :class="{ required: employeeFieldRequired('category') }"><span>资产分类</span><el-select v-model="countForm.fields.category" :disabled="!employeeFieldEditable('category')" class="stocktake-employee-count-select"><el-option :label="countForm.fields.category || '-'" :value="countForm.fields.category" /></el-select></label>
+              <label class="stocktake-employee-count-field" :class="{ required: employeeFieldRequired('name') }"><span>资产名称</span><el-input v-model="countForm.fields.name" :disabled="!employeeFieldEditable('name')" /></label>
+              <label class="stocktake-employee-count-field" :class="{ required: employeeFieldRequired('brand') }"><span>品牌</span><el-input v-model="countForm.fields.brand" :disabled="!employeeFieldEditable('brand')" /></label>
+              <label class="stocktake-employee-count-field" :class="{ required: employeeFieldRequired('model') }"><span>型号</span><el-input v-model="countForm.fields.model" :disabled="!employeeFieldEditable('model')" /></label>
+              <label class="stocktake-employee-count-field" :class="{ required: employeeFieldRequired('location') }"><span>所在位置</span><el-select v-model="countForm.fields.location" :disabled="!employeeFieldEditable('location')" class="stocktake-employee-count-select"><el-option :label="countForm.fields.location || '-'" :value="countForm.fields.location" /></el-select></label>
+              <label class="stocktake-employee-count-field stocktake-employee-count-note" :class="{ required: employeeFieldRequired('note') }"><span>备注信息</span><el-input v-model="countForm.note" type="textarea" :rows="3" :disabled="!employeeFieldEditable('note')" placeholder="请输入" /></label>
             </div>
             <div v-else class="stocktake-employee-count-grid stocktake-employee-count-grid-compact">
               <label class="stocktake-employee-count-field required"><span>资产编码</span><el-input :model-value="employeeCountAssetValue('assetCode')" disabled /></label>
@@ -1755,12 +1811,13 @@ onMounted(() => void load())
             </div>
           </section>
           <section v-if="employeeOwnership === 'MINE'" class="stocktake-employee-count-section">
-            <h3>图片信息</h3>
-            <label class="stocktake-employee-upload"><input type="file" accept="image/png,image/jpeg" capture="environment" @change="readPhoto"><template v-if="countForm.photo"><img :src="countForm.photo" alt="盘点照片"><span>重新上传</span></template><template v-else><strong>+</strong><span>上传图片</span></template></label>
+            <h3>资产图片</h3>
+            <label class="stocktake-employee-upload" :class="{ required: employeeFieldRequired('image') }"><input type="file" accept="image/png,image/jpeg" :capture="taskSetting('employeePhotoOnly') ? 'environment' : undefined" @change="readPhoto"><template v-if="countForm.photo"><img :src="countForm.photo" alt="盘点照片"><span>重新上传</span></template><template v-else><strong>+</strong><span>上传图片</span></template></label>
           </section>
           <section class="stocktake-employee-count-section">
             <h3>扩展信息</h3>
             <label class="stocktake-employee-count-field stocktake-employee-serial"><span>设备序列号</span><el-input :model-value="employeeCountAssetValue('sn')" disabled /></label>
+            <label class="stocktake-employee-count-field"><span>扩展信息</span><el-input :model-value="employeeCountExtendedInfo()" disabled /></label>
           </section>
         </div>
       </template>
@@ -1794,7 +1851,7 @@ onMounted(() => void load())
         </template>
         <div v-if="!isGainForm" class="stocktake-count-media" :class="{ 'is-single': !historicalImage(countTarget) }">
           <el-form-item v-if="historicalImage(countTarget)" label="历史图片"><img class="stocktake-historical-image" :src="historicalImage(countTarget)" alt="资产历史图片"></el-form-item>
-          <el-form-item label="盘点照片" :required="requiresPhoto()"><input type="file" accept="image/png,image/jpeg" capture="environment" @change="readPhoto"></el-form-item>
+          <el-form-item label="盘点照片" :required="requiresPhoto()"><input type="file" accept="image/png,image/jpeg" :capture="taskSetting('adminPhotoOnly') ? 'environment' : undefined" @change="readPhoto"></el-form-item>
         </div>
         <el-form-item label="说明" :required="countForm.result === 'SUSPECT' || countForm.result === 'LOSS' || employeeFieldRequired('note')"><el-input v-model="countForm.note" type="textarea" :rows="2" :disabled="isEmployeeCount() && !employeeFieldEditable('note') && countForm.result !== 'SUSPECT' && countForm.result !== 'LOSS'" /></el-form-item>
       </el-form>

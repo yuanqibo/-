@@ -40,11 +40,26 @@ public class StocktakeService {
     private static final int MAX_NOTE = 4_000;
     private static final Set<String> RESULTS = Set.of("FOUND", "SUSPECT", "LOSS");
     private static final Set<String> EMPLOYEE_CONFIGURABLE_FIELDS = Set.of(
-        "name", "category", "type", "model", "brand", "sn", "assetTag", "location", "company", "department",
-        "ownerCompany", "custodian", "condition", "note", "purchaseMethod", "purchaseDate", "price", "rent");
+        "assetCode", "category", "name", "brand", "model", "sn", "extendedInfo", "location", "note", "image");
     private static final Set<String> CORRECTABLE_FIELDS = Set.of(
         "name", "category", "type", "model", "brand", "sn", "assetTag", "location", "company", "department",
         "ownerCompany", "custodian", "condition", "note", "image", "purchaseMethod", "purchaseDate", "price", "rent");
+    private static final Map<String, EmployeeFieldPolicy> DEFAULT_EMPLOYEE_FIELDS = new LinkedHashMap<>();
+    private static final Set<String> LOCKED_EMPLOYEE_REQUIRED_FIELDS = Set.of("assetCode", "name");
+    private static final Set<String> CONFIGURABLE_EMPLOYEE_EDITABLE_FIELDS = Set.of("note");
+
+    static {
+        DEFAULT_EMPLOYEE_FIELDS.put("assetCode", new EmployeeFieldPolicy(true, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("category", new EmployeeFieldPolicy(true, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("name", new EmployeeFieldPolicy(true, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("brand", new EmployeeFieldPolicy(true, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("model", new EmployeeFieldPolicy(false, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("sn", new EmployeeFieldPolicy(false, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("extendedInfo", new EmployeeFieldPolicy(false, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("location", new EmployeeFieldPolicy(true, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("note", new EmployeeFieldPolicy(false, true));
+        DEFAULT_EMPLOYEE_FIELDS.put("image", new EmployeeFieldPolicy(false, false));
+    }
 
     private final BusinessDataRepository repository;
     private final ObjectMapper mapper;
@@ -76,8 +91,9 @@ public class StocktakeService {
         String reviewerSubject = text(command.reviewerSubject());
         JsonNode scope = command.scope() == null || !command.scope().isObject()
             ? mapper.createObjectNode() : command.scope().deepCopy();
-        JsonNode settings = command.settings() == null || !command.settings().isObject()
-            ? mapper.createObjectNode() : command.settings().deepCopy();
+        ObjectNode settings = command.settings() == null || !command.settings().isObject()
+            ? mapper.createObjectNode() : (ObjectNode) command.settings().deepCopy();
+        if ("EMPLOYEE".equals(type)) normalizeEmployeeFields(settings);
         // A string scope denotes the pre-snapshot mobile payload. Keep it on the
         // compatibility counter path; object scopes opt into the detailed rules.
         boolean detailed = command.scope() != null && command.scope().isObject();
@@ -108,6 +124,7 @@ public class StocktakeService {
         item.put("settlementStatus", "PENDING");
         ArrayNode rows = mapper.createArrayNode();
         selected.forEach(asset -> rows.add(snapshot(asset)));
+        if ("EMPLOYEE".equals(type)) validateEmployeeSnapshot(rows, settings);
         item.set("items", rows);
         if ("EMPLOYEE".equals(type) && settings.path("remindEmployee").asBoolean(false)) {
             Set<String> recipientSubjects = new LinkedHashSet<>();
@@ -295,9 +312,14 @@ public class StocktakeService {
                     throw new IllegalArgumentException("Employee cannot modify stocktake fields: " + unsupported);
                 }
             }
-            enforceEmployeeFieldPolicy(task, changes, note, row, actor);
+            enforceEmployeeFieldPolicy(task, changes, note, command.photo(), row, actor);
+            boolean employeeActor = actor != null && "EMPLOYEE".equals(task.path("type").asText())
+                && !isAssigned(task, "managerSubject", actor);
+            boolean employeeImageEditable = task.path("settings").path("employeeFields").path("image")
+                .path("editable").asBoolean(false);
             if (task.path("settings").path("overwriteAssetImage").asBoolean(false)
-                && command.photo() != null && !command.photo().isBlank()) {
+                && command.photo() != null && !command.photo().isBlank()
+                && (!employeeActor || employeeImageEditable)) {
                 changes.put("image", command.photo());
             }
             row.set("changes", changes);
@@ -707,32 +729,116 @@ public class StocktakeService {
 
     private void enforcePhotoRequirement(ObjectNode task, String photo, RequestIdentityService.Identity actor) {
         boolean manager = actor == null || isAssigned(task, "managerSubject", actor);
-        boolean required = task.path("settings").path(manager ? "adminPhotoOnly" : "employeePhotoOnly").asBoolean(false);
+        JsonNode imagePolicy = task.path("settings").path("employeeFields").path("image");
+        boolean required = manager
+            ? task.path("settings").path("adminPhotoOnly").asBoolean(false)
+            : imagePolicy.isObject() ? imagePolicy.path("required").asBoolean(false)
+                : task.path("settings").path("employeePhotoOnly").asBoolean(false);
         if (required && text(photo).isBlank()) throw new IllegalArgumentException("A stocktake photo is required for this task");
     }
 
-    private void enforceEmployeeFieldPolicy(ObjectNode task, ObjectNode changes, String note, ObjectNode row,
-                                            RequestIdentityService.Identity actor) {
+    private void enforceEmployeeFieldPolicy(ObjectNode task, ObjectNode changes, String note, String photo,
+                                            ObjectNode row, RequestIdentityService.Identity actor) {
         if (actor == null || !"EMPLOYEE".equals(task.path("type").asText()) || isAssigned(task, "managerSubject", actor)) return;
         JsonNode fields = task.path("settings").path("employeeFields");
         if (!fields.isObject()) return;
         EMPLOYEE_CONFIGURABLE_FIELDS.forEach(field -> {
             JsonNode policy = fields.path(field);
             if (!policy.isObject()) return;
-            String value = "note".equals(field) ? text(note) : text(changes.path(field).asText());
+            String value = switch (field) {
+                case "note" -> text(note);
+                case "image" -> text(photo);
+                case "extendedInfo" -> employeeExtendedInfo(row.path("assetSnapshot"));
+                default -> text(changes.path(field).asText());
+            };
             boolean supplied = !value.isBlank();
-            boolean editable = policy.path("editable").asBoolean(true);
+            boolean editable = policy.path("editable").asBoolean(false);
             // The note is a stocktake record, not an asset-master-data edit. An
             // employee must still be able to describe a suspected or lost asset.
-            if (!"note".equals(field) && !editable && supplied) {
+            // The photo is a stocktake attachment, not an asset-master-data edit.
+            if (!"note".equals(field) && !"image".equals(field) && !editable && supplied) {
                 throw new IllegalArgumentException("Employee cannot modify stocktake field: " + field);
             }
-            String snapshotValue = "note".equals(field) ? text(row.path("note").asText())
-                : text(row.path("assetSnapshot").path(field).asText());
+            if ("image".equals(field)) {
+                if (policy.path("required").asBoolean(false) && !supplied) {
+                    throw new IllegalArgumentException("Employee must upload a stocktake photo");
+                }
+                return;
+            }
+            String snapshotValue = switch (field) {
+                case "note" -> text(row.path("note").asText());
+                case "extendedInfo" -> employeeExtendedInfo(row.path("assetSnapshot"));
+                case "assetCode" -> text(row.path("assetCode").asText());
+                default -> text(row.path("assetSnapshot").path(field).asText());
+            };
             if (policy.path("required").asBoolean(false) && !supplied && (editable || snapshotValue.isBlank())) {
                 throw new IllegalArgumentException("Employee must provide stocktake field: " + field);
             }
         });
+    }
+
+    private void normalizeEmployeeFields(ObjectNode settings) {
+        ObjectNode fields = settings.path("employeeFields").isObject()
+            ? (ObjectNode) settings.get("employeeFields") : settings.putObject("employeeFields");
+        List<String> obsolete = new ArrayList<>();
+        fields.fieldNames().forEachRemaining(field -> {
+            if (!DEFAULT_EMPLOYEE_FIELDS.containsKey(field)) obsolete.add(field);
+        });
+        obsolete.forEach(fields::remove);
+        DEFAULT_EMPLOYEE_FIELDS.forEach((field, defaults) -> {
+            ObjectNode policy = fields.path(field).isObject()
+                ? (ObjectNode) fields.get(field) : fields.putObject(field);
+            boolean required = policy.path("required").asBoolean(defaults.required());
+            if (LOCKED_EMPLOYEE_REQUIRED_FIELDS.contains(field)) required = true;
+            boolean editable = CONFIGURABLE_EMPLOYEE_EDITABLE_FIELDS.contains(field);
+            policy.put("required", required);
+            policy.put("editable", editable);
+        });
+    }
+
+    private void validateEmployeeSnapshot(ArrayNode rows, JsonNode settings) {
+        JsonNode fields = settings.path("employeeFields");
+        List<String> missingAssets = new ArrayList<>();
+        for (JsonNode row : rows) {
+            List<String> missing = new ArrayList<>();
+            for (String field : List.of("name", "category", "brand", "location")) {
+                if (fields.path(field).path("required").asBoolean(false)
+                    && text(row.path("assetSnapshot").path(field).asText()).isBlank()) {
+                    missing.add(employeeFieldLabel(field));
+                }
+            }
+            if (!missing.isEmpty()) {
+                missingAssets.add(text(row.path("assetCode").asText()) + "（缺少" + String.join("、", missing) + "）");
+                if (missingAssets.size() >= 5) break;
+            }
+        }
+        if (!missingAssets.isEmpty()) {
+            throw new IllegalArgumentException("以下资产缺少员工盘点必填信息，请先在资产台账补全："
+                + String.join("；", missingAssets));
+        }
+    }
+
+    private String employeeFieldLabel(String field) {
+        return switch (field) {
+            case "name" -> "资产名称";
+            case "category" -> "资产分类";
+            case "brand" -> "品牌";
+            case "location" -> "所在位置";
+            default -> field;
+        };
+    }
+
+    private String employeeExtendedInfo(JsonNode snapshot) {
+        String assetTag = text(snapshot.path("assetTag").asText());
+        if (!assetTag.isBlank()) return assetTag;
+        JsonNode tags = snapshot.path("tags");
+        if (!tags.isArray()) return "";
+        List<String> values = new ArrayList<>();
+        tags.forEach(tag -> {
+            String value = text(tag.asText());
+            if (!value.isBlank()) values.add(value);
+        });
+        return String.join("、", values);
     }
 
     private ObjectNode snapshot(JsonNode asset) {
@@ -956,6 +1062,8 @@ public class StocktakeService {
     }
 
     private String text(String value) { return value == null ? "" : value.trim(); }
+
+    private record EmployeeFieldPolicy(boolean required, boolean editable) {}
 
     public record CreateCommand(String name, String type, String manager, String managerSubject, String reviewer,
                                 String reviewerSubject, String plannedStart, String plannedEnd, Integer total,

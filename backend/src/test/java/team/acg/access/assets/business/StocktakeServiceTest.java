@@ -48,6 +48,7 @@ class StocktakeServiceTest {
         asset.put("assetCode", "ASSET-1001");
         asset.put("name", "测试笔记本");
         asset.put("category", "笔记本电脑");
+        asset.put("brand", "联想");
         asset.put("type", "笔记本电脑");
         asset.put("location", "杭州公司 / 19幢1楼");
         asset.put("status", "空闲");
@@ -125,7 +126,7 @@ class StocktakeServiceTest {
     }
 
     @Test
-    void enforcesEmployeeFieldPoliciesAndRejectsUnconfiguredAssetEdits() {
+    void appliesLegacyEmployeeFieldDefaultsAndRejectsUnconfiguredAssetEdits() {
         String asset = jdbc.queryForObject("SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1");
         try {
             ObjectNode updated = (ObjectNode) mapper.readTree(asset);
@@ -136,24 +137,81 @@ class StocktakeServiceTest {
             throw new AssertionError(error);
         }
         ObjectNode settings = mapper.createObjectNode();
-        ObjectNode employeeFields = settings.putObject("employeeFields");
-        employeeFields.putObject("condition").put("required", true).put("editable", true);
+        settings.putObject("employeeFields").putObject("condition").put("required", true).put("editable", true);
         ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
             "员工盘点", "EMPLOYEE", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, mapper.createObjectNode(), settings), manager);
+        String taskId = task.path("id").asText();
+        JsonNode fields = task.path("settings").path("employeeFields");
+        assertThat(fields.size()).isEqualTo(10);
+        assertThat(fields.path("condition").isMissingNode()).isTrue();
+        assertThat(fields.path("assetCode").path("required").asBoolean()).isTrue();
+        assertThat(fields.path("assetCode").path("editable").asBoolean()).isFalse();
+        assertThat(fields.path("name").path("required").asBoolean()).isTrue();
+        assertThat(fields.path("name").path("editable").asBoolean()).isFalse();
+        assertThat(fields.path("brand").path("required").asBoolean()).isTrue();
+        assertThat(fields.path("model").path("required").asBoolean()).isFalse();
+        assertThat(fields.path("note").path("editable").asBoolean()).isTrue();
+        assertThat(fields.path("image").path("editable").asBoolean()).isFalse();
+
+        ObjectNode unconfiguredEdit = mapper.createObjectNode();
+        unconfiguredEdit.put("name", "被篡改的资产名称");
+        assertThatThrownBy(() -> stocktakes.count(taskId, "STK-ENFORCED-1",
+            new StocktakeService.CountCommand("FOUND", "", "", "", unconfiguredEdit), employee))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Employee cannot modify stocktake fields");
+
+        var counted = stocktakes.count(taskId, "STK-ENFORCED-1",
+            new StocktakeService.CountCommand("FOUND", "现场确认", "", "", mapper.createObjectNode()), employee);
+        assertThat(counted.item().path("items").get(0).path("note").asText()).isEqualTo("现场确认");
+        assertThat(counted.item().path("items").get(0).path("changes").has("name")).isFalse();
+    }
+
+    @Test
+    void employeePhotoRequirementFollowsImagePolicyAndNeverOverwritesAssetImage() throws Exception {
+        String asset = jdbc.queryForObject("SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1");
+        ObjectNode assigned = (ObjectNode) mapper.readTree(asset);
+        assigned.put("owner", employee.name());
+        assigned.put("ownerSubject", employee.subject());
+        jdbc.update("UPDATE asset_record SET document = ? WHERE asset_id = ?", assigned.toString(), "STK-ENFORCED-1");
+        ObjectNode settings = mapper.createObjectNode();
+        settings.put("overwriteAssetImage", true);
+        settings.putObject("employeeFields").putObject("image").put("required", true).put("editable", false);
+        ObjectNode task = stocktakes.create(new StocktakeService.CreateCommand(
+            "员工图片必填", "EMPLOYEE", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
             "2026-09-21", "", null, mapper.createObjectNode(), settings), manager);
         String taskId = task.path("id").asText();
 
         assertThatThrownBy(() -> stocktakes.count(taskId, "STK-ENFORCED-1",
             new StocktakeService.CountCommand("FOUND", "", "", "", mapper.createObjectNode()), employee))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("must provide stocktake field: condition");
-        ObjectNode unconfiguredEdit = mapper.createObjectNode();
-        unconfiguredEdit.put("condition", "正常");
-        unconfiguredEdit.put("assetTag", "NOT-ALLOWED");
-        assertThatThrownBy(() -> stocktakes.count(taskId, "STK-ENFORCED-1",
-            new StocktakeService.CountCommand("FOUND", "", "", "", unconfiguredEdit), employee))
+            .hasMessageContaining("photo is required");
+
+        String photo = "data:image/png;base64,AA==";
+        var counted = stocktakes.count(taskId, "STK-ENFORCED-1",
+            new StocktakeService.CountCommand("FOUND", "", photo, "", mapper.createObjectNode()), employee);
+        JsonNode row = counted.item().path("items").get(0);
+        assertThat(row.path("photo").asText()).isEqualTo(photo);
+        assertThat(row.path("changes").has("image")).isFalse();
+
+        var managerCounted = stocktakes.count(taskId, "STK-ENFORCED-1",
+            new StocktakeService.CountCommand("FOUND", "", photo, "", mapper.createObjectNode()), manager);
+        assertThat(managerCounted.item().path("items").get(0).path("changes").path("image").asText()).isEqualTo(photo);
+    }
+
+    @Test
+    void rejectsEmployeeStocktakeWhenSnapshotLacksLockedRequiredFields() throws Exception {
+        String asset = jdbc.queryForObject("SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1");
+        ObjectNode missingBrand = (ObjectNode) mapper.readTree(asset);
+        missingBrand.remove("brand");
+        jdbc.update("UPDATE asset_record SET document = ? WHERE asset_id = ?", missingBrand.toString(), "STK-ENFORCED-1");
+
+        assertThatThrownBy(() -> stocktakes.create(new StocktakeService.CreateCommand(
+            "缺少品牌", "EMPLOYEE", manager.name(), manager.subject(), reviewer.name(), reviewer.subject(),
+            "2026-09-21", "", null, mapper.createObjectNode(), mapper.createObjectNode()), manager))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Employee cannot modify stocktake fields");
+            .hasMessageContaining("ASSET-1001")
+            .hasMessageContaining("品牌");
     }
 
     @Test

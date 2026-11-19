@@ -103,7 +103,9 @@ class StocktakeNotificationTest {
         asset.put("assetCode", id);
         asset.put("name", "测试资产-" + id);
         asset.put("category", "笔记本电脑");
+        asset.put("brand", "联想");
         asset.put("type", "笔记本电脑");
+        asset.put("location", "杭州公司 / 19幢1楼");
         asset.put("status", "使用中");
         asset.put("owner", owner);
         asset.put("ownerSubject", ownerSubject);
