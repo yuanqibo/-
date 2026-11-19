@@ -530,7 +530,7 @@ const createForm = reactive({
   name: '', type: 'NORMAL' as 'NORMAL' | 'EMPLOYEE', manager: '', managerSubject: '', reviewer: '', reviewerSubject: '', plannedStart: '', plannedEnd: '',
   scope: emptyScope(), allowUnassignedEmployee: false, adminScanOnly: false, adminPhotoOnly: false,
   employeeScanOnly: false, employeePhotoOnly: false, allowEmployeeAdd: false, remindEmployee: true,
-  hideHistoricalImages: false, overwriteAssetImage: true,
+  hideHistoricalImages: true, overwriteAssetImage: true,
   employeeFields: emptyEmployeeFields()
 })
 const USER_SCOPE_VISIBLE_LIMIT = 2
@@ -1174,7 +1174,7 @@ function openCreate(): void {
     name: '', type: 'NORMAL', manager: defaultAdministrator?.name || '', managerSubject: defaultAdministrator?.subject || '', reviewer: defaultAdministrator?.name || '', reviewerSubject: defaultAdministrator?.subject || '',
     plannedStart: new Date().toISOString().slice(0, 10), plannedEnd: '', scope: emptyScope(),
     allowUnassignedEmployee: false, adminScanOnly: false, adminPhotoOnly: false, employeeScanOnly: false,
-    employeePhotoOnly: false, allowEmployeeAdd: false, remindEmployee: true, hideHistoricalImages: false, overwriteAssetImage: true,
+    employeePhotoOnly: false, allowEmployeeAdd: false, remindEmployee: true, hideHistoricalImages: true, overwriteAssetImage: true,
     employeeFields: emptyEmployeeFields()
   })
   createStep.value = 1

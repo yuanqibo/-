@@ -2716,6 +2716,8 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
     const overwriteImages = stocktakeDialog.locator('.stocktake-settings-grid label').filter({ hasText: '本次盘点上传图片覆盖原资产图片' })
     await expect(overwriteImages.locator('input[type="checkbox"]')).toBeChecked()
+    const hideHistoricalImages = stocktakeDialog.locator('.stocktake-settings-grid label').filter({ hasText: '不展示历史图片' })
+    await expect(hideHistoricalImages.locator('input[type="checkbox"]')).toBeChecked()
     const userSearch = userScope.getByRole('textbox', { name: '搜索使用人' })
     await userSearch.fill('张')
     const userSuggestions = userScope.locator('.stocktake-user-suggestions')
