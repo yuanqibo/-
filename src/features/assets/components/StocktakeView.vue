@@ -91,7 +91,7 @@ const stocktakeColumns: StocktakeColumn[] = [
   { key: 'plannedAt', label: '计划盘点时间', width: 184, required: true, defaultVisible: true },
   { key: 'creator', label: '创建人', width: 108, required: true, defaultVisible: true },
   { key: 'createdAt', label: '创建时间', width: 174, required: true, defaultVisible: true },
-  { key: 'actions', label: '操作', width: 136, required: true, defaultVisible: true }
+  { key: 'actions', label: '操作', width: 64, required: true, defaultVisible: true }
 ]
 const stocktakeDetailColumns: StocktakeDetailColumn[] = [
   { key: 'reviewStatus', label: '审核状态', width: 94, required: true, defaultVisible: true },
@@ -1607,6 +1607,38 @@ async function withdraw(item: BusinessRecord): Promise<void> {
   }
 }
 
+function showStocktakeScope(item: BusinessRecord): void {
+  const summary = String(item.scopeSummary || '').trim()
+  const scope = scopeLabel(item.scope)
+  void ElMessageBox.alert(summary || scope || '全部资产', `盘点范围 · ${item.name || item.id}`, {
+    confirmButtonText: '知道了'
+  })
+}
+
+function csvCell(value: unknown): string {
+  const text = String(value ?? '')
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+function downloadStocktakeReport(item: BusinessRecord): void {
+  const rows = (item.items || []).map(row => [
+    item.id, item.name || '', stocktakeDetailCell(row, 'assetCode'), stocktakeDetailCell(row, 'name'),
+    stocktakeDetailCell(row, 'category'), stocktakeDetailCell(row, 'owner'), stocktakeDetailCell(row, 'department'),
+    stocktakeDetailCell(row, 'location'), labelResult(row.result), reviewLabel(row.reviewStatus),
+    stocktakeDetailCell(row, 'counter'), formatStocktakeDateTime(row.countedAt),
+    stocktakeDetailCell(row, 'reviewer'), formatStocktakeDateTime(row.reviewedAt), row.note || ''
+  ])
+  const header = ['盘点单号', '盘点单名称', '资产编码', '资产名称', '资产分类', '使用人', '部门', '所在位置',
+    '盘点结果', '审核状态', '盘点人', '盘点时间', '审核人', '审核时间', '盘点备注']
+  const csv = '\ufeff' + [header, ...rows].map(line => line.map(csvCell).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `${String(item.name || item.id).replace(/[\\/:*?"<>|]/g, '_')}-盘点报告.csv`
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
 onMounted(() => void load())
 </script>
 
@@ -1674,7 +1706,21 @@ onMounted(() => void load())
                   <span v-else-if="column.key === 'plannedAt'">{{ stocktakePlanAt(item) }}</span>
                   <span v-else-if="column.key === 'creator'">{{ stocktakeCreator(item) }}</span>
                   <span v-else-if="column.key === 'createdAt'">{{ formatStocktakeDateTime(stocktakeCreatedAt(item)) }}</span>
-                  <div v-else class="stocktake-row-actions"><button class="link" type="button" @click="openDetail(item)">查看</button><button v-if="item.progress === '待盈亏处理'" class="link" type="button" @click="openDetail(item, 'settlement')">盈亏处理</button><button v-if="can('asset:stocktake:update') && isEditable(item.progress)" class="link danger-link" type="button" @click="withdraw(item)">撤回</button></div>
+                  <div v-else class="stocktake-row-actions">
+                    <template v-if="props.mobile">
+                      <button class="link" type="button" @click="openDetail(item)">查看</button>
+                      <button v-if="item.progress === '待盈亏处理'" class="link" type="button" @click="openDetail(item, 'settlement')">盈亏处理</button>
+                      <button v-if="can('asset:stocktake:update') && isEditable(item.progress)" class="link danger-link" type="button" @click="withdraw(item)">撤回</button>
+                    </template>
+                    <el-dropdown v-else trigger="click">
+                      <button class="link stocktake-row-more" type="button" aria-label="盘点单操作">...<el-icon><ArrowDown /></el-icon></button>
+                      <template #dropdown><el-dropdown-menu>
+                        <el-dropdown-item @click="showStocktakeScope(item)">盘点范围</el-dropdown-item>
+                        <el-dropdown-item @click="openDetail(item, 'settlement')">盈亏处理</el-dropdown-item>
+                        <el-dropdown-item @click="downloadStocktakeReport(item)">下载盘点报告</el-dropdown-item>
+                      </el-dropdown-menu></template>
+                    </el-dropdown>
+                  </div>
                 </td>
               </tr>
               <tr v-if="!visibleTaskRows.length" class="empty-row"><td :colspan="displayedStocktakeColumns.length + 1">{{ props.mobile ? (mobileTaskQuery.trim() ? '未找到匹配的盘点任务。' : mobileTaskTab === 'OPEN' ? '当前没有进行中的盘点任务。' : '暂无已完成的盘点任务。') : '当前筛选条件下没有盘点任务。' }}</td></tr>
@@ -1787,7 +1833,7 @@ onMounted(() => void load())
             <button class="btn" type="button" @click="detailTab = 'exceptions'">异常情况</button>
             <el-dropdown trigger="click">
               <button class="stocktake-more-button" type="button" aria-label="更多操作"><el-icon><MoreFilled /></el-icon></button>
-              <template #dropdown><el-dropdown-menu><el-dropdown-item @click="detailTab = 'items'">盘点资产清单</el-dropdown-item><el-dropdown-item v-if="detail.type === 'EMPLOYEE'" @click="detailTab = 'employees'">员工盘点查询</el-dropdown-item><el-dropdown-item @click="detailTab = 'exceptions'">异常处理</el-dropdown-item><el-dropdown-item v-if="detail.progress === '待盈亏处理' || detail.settlementStatus === 'APPLIED'" @click="detailTab = 'settlement'">盈亏处理</el-dropdown-item></el-dropdown-menu></template>
+              <template #dropdown><el-dropdown-menu><el-dropdown-item @click="detailTab = 'items'">盘点资产清单</el-dropdown-item><el-dropdown-item v-if="detail.type === 'EMPLOYEE'" @click="detailTab = 'employees'">员工盘点查询</el-dropdown-item><el-dropdown-item @click="detailTab = 'exceptions'">异常处理</el-dropdown-item><el-dropdown-item v-if="detail.progress === '待盈亏处理' || detail.settlementStatus === 'APPLIED'" @click="detailTab = 'settlement'">盈亏处理</el-dropdown-item><el-dropdown-item v-if="can('asset:stocktake:update') && isEditable(detail.progress)" @click="withdraw(detail)">撤回盘点</el-dropdown-item></el-dropdown-menu></template>
             </el-dropdown>
             <button v-if="props.mobile && can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" :disabled="scanBusy" @click="scanMobileAsset"><el-icon><FullScreen /></el-icon>{{ scanBusy ? '正在扫码' : '扫码盘点' }}</button>
             <el-input v-model="detailKeyword" class="stocktake-detail-search" clearable placeholder="模糊查询" :prefix-icon="Search" />

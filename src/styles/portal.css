@@ -9670,6 +9670,21 @@ button.self-service-category-chip.more:hover {
   cursor: pointer;
 }
 
+.stocktake-row-actions .stocktake-row-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  padding: 0;
+  color: #1296db;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.stocktake-row-actions .stocktake-row-more .el-icon { font-size: 12px; }
+
 .stocktake-row-actions .danger-link { color: #d14343; }
 
 .stocktake-column-section {
