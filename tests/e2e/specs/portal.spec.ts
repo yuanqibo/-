@@ -2697,10 +2697,10 @@ test.describe('登录后门户质量回归', () => {
       }, settings: {
         employeeFields: {
           assetCode: { required: true, editable: false }, category: { required: true, editable: false },
-          name: { required: true, editable: true }, brand: { required: true, editable: false },
-          model: { required: false, editable: true }, sn: { required: false, editable: true },
-          extendedInfo: { required: false, editable: true }, location: { required: true, editable: false },
-          note: { required: false, editable: true }, image: { required: false, editable: true }
+          name: { required: false, editable: false }, brand: { required: true, editable: false },
+          model: { required: false, editable: false }, sn: { required: false, editable: false },
+          extendedInfo: { required: false, editable: false }, location: { required: true, editable: false },
+          note: { required: false, editable: true }, image: { required: false, editable: false }
         }
       }
     })

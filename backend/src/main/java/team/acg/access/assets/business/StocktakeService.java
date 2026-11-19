@@ -45,20 +45,20 @@ public class StocktakeService {
         "name", "category", "type", "model", "brand", "sn", "assetTag", "location", "company", "department",
         "ownerCompany", "custodian", "condition", "note", "image", "purchaseMethod", "purchaseDate", "price", "rent");
     private static final Map<String, EmployeeFieldPolicy> DEFAULT_EMPLOYEE_FIELDS = new LinkedHashMap<>();
-    private static final Set<String> LOCKED_EMPLOYEE_REQUIRED_FIELDS = Set.of("assetCode", "name");
+    private static final Set<String> LOCKED_EMPLOYEE_REQUIRED_FIELDS = Set.of("assetCode");
     private static final Set<String> LOCKED_EMPLOYEE_READONLY_FIELDS = Set.of("assetCode", "category", "brand", "location");
 
     static {
         DEFAULT_EMPLOYEE_FIELDS.put("assetCode", new EmployeeFieldPolicy(true, false));
         DEFAULT_EMPLOYEE_FIELDS.put("category", new EmployeeFieldPolicy(true, false));
-        DEFAULT_EMPLOYEE_FIELDS.put("name", new EmployeeFieldPolicy(true, true));
+        DEFAULT_EMPLOYEE_FIELDS.put("name", new EmployeeFieldPolicy(false, false));
         DEFAULT_EMPLOYEE_FIELDS.put("brand", new EmployeeFieldPolicy(true, false));
-        DEFAULT_EMPLOYEE_FIELDS.put("model", new EmployeeFieldPolicy(false, true));
-        DEFAULT_EMPLOYEE_FIELDS.put("sn", new EmployeeFieldPolicy(false, true));
-        DEFAULT_EMPLOYEE_FIELDS.put("extendedInfo", new EmployeeFieldPolicy(false, true));
+        DEFAULT_EMPLOYEE_FIELDS.put("model", new EmployeeFieldPolicy(false, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("sn", new EmployeeFieldPolicy(false, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("extendedInfo", new EmployeeFieldPolicy(false, false));
         DEFAULT_EMPLOYEE_FIELDS.put("location", new EmployeeFieldPolicy(true, false));
         DEFAULT_EMPLOYEE_FIELDS.put("note", new EmployeeFieldPolicy(false, true));
-        DEFAULT_EMPLOYEE_FIELDS.put("image", new EmployeeFieldPolicy(false, true));
+        DEFAULT_EMPLOYEE_FIELDS.put("image", new EmployeeFieldPolicy(false, false));
     }
 
     private final BusinessDataRepository repository;

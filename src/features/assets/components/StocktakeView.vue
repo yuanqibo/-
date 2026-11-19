@@ -530,7 +530,7 @@ type EmployeeFieldKey = typeof employeeFieldDefinitions[number][0]
 type EmployeeFieldPolicy = { required: boolean, editable: boolean }
 const employeeFieldLabels = Object.fromEntries(employeeFieldDefinitions) as Record<EmployeeFieldKey, string>
 const editableEmployeeCountFields = employeeFieldDefinitions.filter(([field]) => field !== 'note').map(([field]) => field) as EmployeeFieldKey[]
-const lockedRequiredEmployeeFields = new Set<EmployeeFieldKey>(['assetCode', 'name'])
+const lockedRequiredEmployeeFields = new Set<EmployeeFieldKey>(['assetCode'])
 const lockedReadonlyEmployeeFields = new Set<EmployeeFieldKey>(['assetCode', 'category', 'brand', 'location'])
 function employeeFieldRequiredLocked(field: EmployeeFieldKey): boolean { return lockedRequiredEmployeeFields.has(field) }
 function employeeFieldEditableFixed(field: EmployeeFieldKey): boolean { return lockedReadonlyEmployeeFields.has(field) }
@@ -538,14 +538,14 @@ function emptyEmployeeFields(): Record<EmployeeFieldKey, EmployeeFieldPolicy> {
   return {
     assetCode: { required: true, editable: false },
     category: { required: true, editable: false },
-    name: { required: true, editable: true },
+    name: { required: false, editable: false },
     brand: { required: true, editable: false },
-    model: { required: false, editable: true },
-    sn: { required: false, editable: true },
-    extendedInfo: { required: false, editable: true },
+    model: { required: false, editable: false },
+    sn: { required: false, editable: false },
+    extendedInfo: { required: false, editable: false },
     location: { required: true, editable: false },
     note: { required: false, editable: true },
-    image: { required: false, editable: true }
+    image: { required: false, editable: false }
   }
 }
 const createForm = reactive({

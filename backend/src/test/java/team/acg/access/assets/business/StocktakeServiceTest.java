@@ -147,14 +147,14 @@ class StocktakeServiceTest {
         assertThat(fields.path("condition").isMissingNode()).isTrue();
         assertThat(fields.path("assetCode").path("required").asBoolean()).isTrue();
         assertThat(fields.path("assetCode").path("editable").asBoolean()).isFalse();
-        assertThat(fields.path("name").path("required").asBoolean()).isTrue();
-        assertThat(fields.path("name").path("editable").asBoolean()).isTrue();
+        assertThat(fields.path("name").path("required").asBoolean()).isFalse();
+        assertThat(fields.path("name").path("editable").asBoolean()).isFalse();
         assertThat(fields.path("brand").path("required").asBoolean()).isTrue();
         assertThat(fields.path("brand").path("editable").asBoolean()).isFalse();
         assertThat(fields.path("model").path("required").asBoolean()).isFalse();
-        assertThat(fields.path("model").path("editable").asBoolean()).isTrue();
+        assertThat(fields.path("model").path("editable").asBoolean()).isFalse();
         assertThat(fields.path("note").path("editable").asBoolean()).isTrue();
-        assertThat(fields.path("image").path("editable").asBoolean()).isTrue();
+        assertThat(fields.path("image").path("editable").asBoolean()).isFalse();
 
         ObjectNode unconfiguredEdit = mapper.createObjectNode();
         unconfiguredEdit.put("brand", "被篡改的品牌");
