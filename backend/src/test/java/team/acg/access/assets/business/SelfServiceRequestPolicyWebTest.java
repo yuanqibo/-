@@ -468,8 +468,12 @@ class SelfServiceRequestPolicyWebTest {
             .andReturn().getResponse().getContentAsString();
 
         ObjectNode pending = asset("A-GIVE-BACK");
-        org.assertj.core.api.Assertions.assertThat(pending.path("status").asText()).isEqualTo("借用");
+        // Legacy labels are migrated once at startup; the read path normalizes them in memory.
+        org.assertj.core.api.Assertions.assertThat(pending.path("status").asText()).isIn("借用", "借用中");
         org.assertj.core.api.Assertions.assertThat(pending.path("ownerSubject").asText()).isEqualTo("user-1");
+        mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[?(@.id == 'A-GIVE-BACK')].status").value("借用"));
 
         String requestId = mapper.readTree(response).path("item").path("id").asText();
         useIdentity(manager());

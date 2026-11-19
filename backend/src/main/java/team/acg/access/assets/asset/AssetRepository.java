@@ -56,6 +56,16 @@ public class AssetRepository {
               version BIGINT NOT NULL
             )
             """);
+        try {
+            jdbc.execute("CREATE INDEX idx_asset_record_updated_at ON asset_record (updated_at)");
+        } catch (RuntimeException ignored) {
+            // Index already exists on an initialized database.
+        }
+        try {
+            jdbc.execute("CREATE INDEX idx_asset_record_status ON asset_record (status)");
+        } catch (RuntimeException ignored) {
+            // Index already exists on an initialized database.
+        }
         if (jdbc.queryForObject("SELECT COUNT(*) FROM asset_write_guard WHERE guard_id = 1", Integer.class) == 0) {
             try {
                 jdbc.update("INSERT INTO asset_write_guard (guard_id, version) VALUES (1, 0)");

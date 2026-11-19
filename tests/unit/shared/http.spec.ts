@@ -74,7 +74,7 @@ describe('apiRequest', () => {
     }))
 
     const pending = apiRequest('/api/assets').catch((reason: unknown) => reason)
-    await vi.advanceTimersByTimeAsync(12_000)
+    await vi.advanceTimersByTimeAsync(30_000)
 
     await expect(pending).resolves.toBeInstanceOf(ApiTimeoutError)
     vi.useRealTimers()

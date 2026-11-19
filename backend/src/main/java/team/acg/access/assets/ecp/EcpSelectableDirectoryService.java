@@ -42,7 +42,7 @@ public class EcpSelectableDirectoryService {
     private static final int PAGE_SIZE = 100;
     private static final int MAX_PAGES = 100;
     private static final int MAX_ORGANIZATION_NODES = 2_000;
-    private static final long CACHE_TTL_MILLIS = Duration.ofMinutes(2).toMillis();
+    private static final long CACHE_TTL_MILLIS = Duration.ofMinutes(10).toMillis();
     private static final long PROFILE_CACHE_TTL_MILLIS = Duration.ofMinutes(5).toMillis();
     private static final long PROFILE_HYDRATION_BACKOFF_MILLIS = Duration.ofMinutes(1).toMillis();
 
@@ -411,7 +411,7 @@ public class EcpSelectableDirectoryService {
 
     private JsonNode send(URI uri, String bearer) {
         HttpRequest request = HttpRequest.newBuilder(uri)
-            .timeout(Duration.ofSeconds(20))
+            .timeout(Duration.ofSeconds(8))
             .header("Authorization", bearer)
             .header("Accept", "application/json")
             .header("Accept-Encoding", "identity")

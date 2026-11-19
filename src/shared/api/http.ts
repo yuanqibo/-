@@ -7,7 +7,7 @@ type ApiErrorPayload = {
   title?: string
 }
 
-const DEFAULT_REQUEST_TIMEOUT_MS = 12_000
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 
 export class ApiError extends Error {
   readonly status: number

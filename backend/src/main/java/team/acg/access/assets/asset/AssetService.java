@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.http.HttpStatus;
@@ -117,10 +118,24 @@ public class AssetService {
     }
 
     public List<JsonNode> list() {
-        repository.normalizeLegacyBorrowStatuses(Instant.now());
         return repository.findActive().stream()
             .map(this::normalizeStatusAliases)
             .toList();
+    }
+
+    /**
+     * The former borrow label is migrated once at startup. Running the table-wide update on
+     * every list request took a write lock that collided with inbound writes and produced
+     * request timeouts under concurrent refreshes; live reads still normalize the label
+     * in memory so an unmigrated row never leaks to the UI.
+     */
+    @PostConstruct
+    void normalizeLegacyBorrowStatusesOnStartup() {
+        try {
+            repository.normalizeLegacyBorrowStatuses(Instant.now());
+        } catch (RuntimeException ignored) {
+            // The list path normalizes the label in memory, so startup must not fail here.
+        }
     }
 
     /** Keep legacy persisted labels from leaking into API responses and UI filters. */
