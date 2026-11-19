@@ -257,6 +257,8 @@ class StocktakeServiceTest {
         JsonNode row = cancelled.item().path("items").get(0);
         assertThat(row.path("reviewStatus").asText()).isEqualTo("PENDING");
         assertThat(row.path("assetAppliedAt").asText("")).isBlank();
+        assertThat(row.path("history").findValuesAsText("action"))
+            .containsExactly("盘点", "审核通过", "取消审核");
         ObjectNode restoredAsset = (ObjectNode) mapper.readTree(jdbc.queryForObject(
             "SELECT document FROM asset_record WHERE asset_id = ?", String.class, "STK-ENFORCED-1"));
         assertThat(restoredAsset.path("condition").asText()).isEqualTo("待确认");
@@ -264,6 +266,8 @@ class StocktakeServiceTest {
         var reapproved = stocktakes.reviewBatch(taskId, new StocktakeService.BatchReviewCommand(
             List.of("STK-ENFORCED-1"), "APPROVED", ""), reviewer);
         assertThat(reapproved.item().path("items").get(0).path("reviewStatus").asText()).isEqualTo("APPROVED");
+        assertThat(reapproved.item().path("items").get(0).path("history").findValuesAsText("action"))
+            .containsExactly("盘点", "审核通过", "取消审核", "审核通过");
     }
 
     @Test

@@ -50,6 +50,8 @@ const employeeOwnership = ref<'MINE' | 'NOT_MINE'>('MINE')
 const assetDetailOpen = ref(false)
 const assetDetailTarget = ref<StocktakeItem | null>(null)
 const assetDetailPhoto = ref('')
+const assetDetailLogPage = ref(1)
+const assetDetailLogPageSize = 20
 const assetDetailForm = reactive<Record<string, string>>({})
 const assetDetailEditableFields = [
   'name', 'category', 'brand', 'model', 'custodian', 'ownerCompany',
@@ -1082,16 +1084,52 @@ const assetDetailImages = computed(() => {
   const master = String(assetDetailAsset.value?.image || assetDetailSnapshot.value.image || '')
   return Array.from(new Set([primary, master].filter(Boolean)))
 })
-const assetDetailOperations = computed(() => {
+type AssetDetailLogRow = { time: string; operator: string; channel: string; action: string; content: string }
+const assetDetailLogs = computed<AssetDetailLogRow[]>(() => {
   const target = assetDetailTarget.value
+  const task = detail.value
   if (!target) return []
-  return operations.value
+  const prefix = task ? `【盘点单号】${task.id};` : ''
+  const rows: AssetDetailLogRow[] = []
+  const history = Array.isArray(target.history) ? target.history as Array<Record<string, unknown>> : []
+  for (const entry of history) {
+    rows.push({
+      time: String(entry.at || ''),
+      operator: String(entry.by || '-'),
+      channel: '网页',
+      action: String(entry.action || '-'),
+      content: prefix + String(entry.content || entry.action || '')
+    })
+  }
+  if (!history.length) {
+    if (target.countedAt) {
+      rows.push({
+        time: String(target.countedAt), operator: String(target.countedBy || '-'), channel: '网页', action: '盘点',
+        content: `${prefix}盘点结果：${labelResult(target.result)}`
+      })
+    }
+    if (target.reviewedAt) {
+      const action = target.reviewStatus === 'REJECTED' ? '审核驳回' : '审核通过'
+      rows.push({ time: String(target.reviewedAt), operator: String(target.reviewedBy || '-'), channel: '网页', action, content: prefix + action })
+    }
+  }
+  operations.value
     .filter(record => record.assetId === target.assetId
       || Boolean(target.assetCode) && record.assetCode === target.assetCode)
-    .slice()
-    .sort((left, right) => String(right.date || right.createdAt || '').localeCompare(String(left.date || left.createdAt || '')))
-    .slice(0, 20)
+    .forEach(record => rows.push({
+      time: String(record.date || record.createdAt || ''),
+      operator: record.operator || '-',
+      channel: record.sourceType || '系统',
+      action: assetDetailOperationLabel(record),
+      content: assetDetailOperationContent(record)
+    }))
+  return rows.sort((left, right) => right.time.localeCompare(left.time))
 })
+const assetDetailLogPageCount = computed(() => Math.max(1, Math.ceil(assetDetailLogs.value.length / assetDetailLogPageSize)))
+const assetDetailLogRows = computed(() => assetDetailLogs.value.slice(
+  (assetDetailLogPage.value - 1) * assetDetailLogPageSize,
+  assetDetailLogPage.value * assetDetailLogPageSize
+))
 function assetDetailRaw(key: string): string {
   const record = assetDetailAsset.value as Record<string, unknown> | null
   const target = assetDetailTarget.value as Record<string, unknown> | null
@@ -1117,6 +1155,7 @@ function assetDetailOperationContent(record: AssetOperationRecord): string {
 function openStocktakeAssetDetail(item: StocktakeItem): void {
   assetDetailTarget.value = item
   assetDetailPhoto.value = ''
+  assetDetailLogPage.value = 1
   for (const key of assetDetailEditableFields) assetDetailForm[key] = assetDetailRaw(key)
   assetDetailOpen.value = true
 }
@@ -1951,22 +1990,28 @@ onMounted(() => void load())
           <h3>扩展信息</h3>
           <div class="stocktake-asset-detail-form">
             <label><span>设备序列号</span><el-input v-model="assetDetailForm.sn" /></label>
-            <label><span>扩展信息</span><el-input :model-value="assetDetailValue('extendedInfo')" disabled /></label>
           </div>
         </section>
         <section class="stocktake-asset-detail-section">
           <h3>操作记录</h3>
           <div class="stocktake-asset-detail-operations">
             <table><thead><tr><th>操作时间</th><th>操作人</th><th>渠道</th><th>操作类型</th><th>操作内容</th></tr></thead><tbody>
-              <tr v-for="record in assetDetailOperations" :key="record.id">
-                <td>{{ formatStocktakeDateTime(record.date || record.createdAt) }}</td>
-                <td>{{ record.operator || '-' }}</td>
-                <td>{{ record.sourceType || '系统' }}</td>
-                <td>{{ assetDetailOperationLabel(record) }}</td>
-                <td :title="assetDetailOperationContent(record)">{{ assetDetailOperationContent(record) }}</td>
+              <tr v-for="(record, index) in assetDetailLogRows" :key="index">
+                <td>{{ formatStocktakeDateTime(record.time) }}</td>
+                <td>{{ record.operator }}</td>
+                <td>{{ record.channel }}</td>
+                <td>{{ record.action }}</td>
+                <td :title="record.content">{{ record.content }}</td>
               </tr>
-              <tr v-if="!assetDetailOperations.length"><td colspan="5" class="empty-row">暂无操作记录</td></tr>
+              <tr v-if="!assetDetailLogRows.length"><td colspan="5" class="empty-row">暂无操作记录</td></tr>
             </tbody></table>
+          </div>
+          <div class="stocktake-asset-detail-log-footer">
+            <span>共 {{ assetDetailLogs.length }} 条</span>
+            <button type="button" :disabled="assetDetailLogPage <= 1" @click="assetDetailLogPage -= 1">‹</button>
+            <button type="button" class="active">{{ assetDetailLogPage }}</button>
+            <button type="button" :disabled="assetDetailLogPage >= assetDetailLogPageCount" @click="assetDetailLogPage += 1">›</button>
+            <el-select :model-value="assetDetailLogPageSize" class="stocktake-asset-detail-page-size" aria-label="每页条数" disabled><el-option :label="`${assetDetailLogPageSize} 条/页`" :value="assetDetailLogPageSize" /></el-select>
           </div>
         </section>
       </div>

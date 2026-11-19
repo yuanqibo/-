@@ -10106,6 +10106,32 @@ button.self-service-category-chip.more:hover {
 
 .stocktake-asset-detail-operations th { color: #667085; font-weight: 600; background: #f9fafb; }
 
+.stocktake-asset-detail-log-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+  color: #475467;
+  font-size: 13px;
+}
+
+.stocktake-asset-detail-log-footer button {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid #d0d5dd;
+  border-radius: 4px;
+  color: #344054;
+  background: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.stocktake-asset-detail-log-footer button:disabled { color: #cbd5e1; cursor: not-allowed; }
+.stocktake-asset-detail-log-footer button.active { border-color: #1296db; color: #1296db; }
+.stocktake-asset-detail-page-size { width: 108px; }
+
 .stocktake-detail-drawer .stocktake-items th,
 .stocktake-detail-drawer .stocktake-items td {
   height: auto;

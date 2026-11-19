@@ -14,6 +14,10 @@ test('盘点资产编码打开资产详情且操作列固定', async ({ page, is
       assetId: 'AST-0001', assetCode: '010100624', name: '测试笔记本', category: '笔记本电脑',
       owner: '张三', company: '默认公司', department: '行政管理', location: '杭州公司',
       result: 'FOUND', reviewStatus: 'PENDING', photo: image,
+      history: [
+        { at: '2026-11-19T14:56:00+08:00', by: '袁其博', action: '审核通过', content: '审核通过' },
+        { at: '2026-11-19T14:36:00+08:00', by: '袁其博', action: '取消审核', content: '取消审核' }
+      ],
       assetSnapshot: { image, brand: '联想', model: 'ThinkBook 14', sn: 'SN-001', location: '杭州公司' }
     }]
   }
@@ -49,6 +53,10 @@ test('盘点资产编码打开资产详情且操作列固定', async ({ page, is
   await expect(dialog).toContainText('资产图片')
   await expect(dialog.locator('.stocktake-asset-detail-thumb img').first()).toHaveAttribute('src', image)
   await expect(dialog).toContainText('操作记录')
+  await expect(dialog).toContainText('【盘点单号】STK-DETAIL')
+  await expect(dialog).toContainText('取消审核')
+  await expect(dialog.locator('.stocktake-asset-detail-log-footer')).toContainText(/共 \d+ 条/)
+  await expect(dialog.locator('.stocktake-asset-detail-section').filter({ hasText: '扩展信息' }).locator('label')).toHaveCount(1)
   await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeVisible()
   await expect(dialog.locator('.stocktake-asset-detail-form input').first()).toBeVisible()
   const footerVisible = await dialog.locator('.el-dialog__footer').evaluate(element => {

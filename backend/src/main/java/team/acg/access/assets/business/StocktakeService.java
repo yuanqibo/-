@@ -275,10 +275,11 @@ public class StocktakeService {
             enforceCountScope(task, row, actor);
             enforceScanRequirement(task, row, command.scanCode(), actor);
             enforcePhotoRequirement(task, command.photo(), actor);
+            Instant countedAt = Instant.now();
             row.put("result", result);
             row.put("reviewStatus", "PENDING");
             row.put("exceptionResolved", false);
-            row.put("countedAt", Instant.now().toString());
+            row.put("countedAt", countedAt.toString());
             row.put("countedBy", actor == null ? "系统" : actor.name());
             if (!note.isBlank()) row.put("note", note); else row.remove("note");
             if (command.photo() != null && !command.photo().isBlank()) {
@@ -323,6 +324,8 @@ public class StocktakeService {
                 changes.put("image", command.photo());
             }
             row.set("changes", changes);
+            appendHistory(row, "盘点", "盘点结果：" + stocktakeResultLabel(result)
+                + (note.isBlank() ? "" : "；说明：" + note), actor, countedAt);
             if ("GAIN".equals(result)) {
                 if (!changes.hasNonNull("name") || !changes.hasNonNull("category") || !changes.hasNonNull("location")) {
                     throw new IllegalArgumentException("Gain asset details are required");
@@ -347,10 +350,14 @@ public class StocktakeService {
                 throw new IllegalArgumentException("Stocktake exception must be resolved before review");
             }
             row.put("reviewStatus", decision);
-            row.put("reviewedAt", Instant.now().toString());
+            Instant reviewedAt = Instant.now();
+            row.put("reviewedAt", reviewedAt.toString());
             row.put("reviewedBy", actor == null ? "系统" : actor.name());
             String reason = bounded(command.reason(), MAX_NOTE, "Review reason is too long");
             if (!reason.isBlank()) row.put("reviewReason", reason);
+            appendHistory(row, "APPROVED".equals(decision) ? "审核通过" : "审核驳回",
+                ("APPROVED".equals(decision) ? "审核通过" : "审核驳回") + (reason.isBlank() ? "" : "；原因：" + reason),
+                actor, reviewedAt);
             recalculate(task);
             return task;
         });
@@ -402,7 +409,7 @@ public class StocktakeService {
                     revertAssetIds.add(row.path("assetId").asText());
                 }
             }
-            String reviewedAt = Instant.now().toString();
+            Instant reviewedAt = Instant.now();
             for (ObjectNode row : reviewRows) {
                 if ("PENDING".equals(decision)) {
                     row.put("reviewStatus", "PENDING");
@@ -411,11 +418,15 @@ public class StocktakeService {
                     row.remove("reviewReason");
                     row.remove("assetAppliedAt");
                     row.remove("assetCorrectionDeferred");
+                    appendHistory(row, "取消审核", "取消审核", actor, reviewedAt);
                 } else {
                     row.put("reviewStatus", decision);
-                    row.put("reviewedAt", reviewedAt);
+                    row.put("reviewedAt", reviewedAt.toString());
                     row.put("reviewedBy", actor == null ? "系统" : actor.name());
                     if (!reason.isBlank()) row.put("reviewReason", reason); else row.remove("reviewReason");
+                    appendHistory(row, "APPROVED".equals(decision) ? "审核通过" : "审核驳回",
+                        ("APPROVED".equals(decision) ? "审核通过" : "审核驳回") + (reason.isBlank() ? "" : "；原因：" + reason),
+                        actor, reviewedAt);
                     if ("REJECTED".equals(decision)) {
                         row.remove("assetAppliedAt");
                         row.remove("assetCorrectionDeferred");
@@ -539,14 +550,16 @@ public class StocktakeService {
             if (Set.of("已归档", "已撤回", "待盈亏处理").contains(task.path("progress").asText())) throw new IllegalArgumentException("Stocktake is already finalized");
             enforceReviewer(task, actor);
             ArrayNode rows = rows(task);
+            Instant completedAt = Instant.now();
             rows.forEach(value -> {
                 ObjectNode row = (ObjectNode) value;
                 if ("PENDING".equals(row.path("result").asText())) {
                     row.put("result", "LOSS");
                     row.put("reviewStatus", "PENDING");
-                    row.put("countedAt", Instant.now().toString());
+                    row.put("countedAt", completedAt.toString());
                     row.put("countedBy", actor == null ? "系统" : actor.name());
                     row.put("note", "整单完成时未盘资产自动标记为盘亏");
+                    appendHistory(row, "整单完成", "整单完成时未盘资产自动标记为盘亏", actor, completedAt);
                 }
             });
             recalculate(task);
@@ -1109,6 +1122,28 @@ public class StocktakeService {
         String result = text(value);
         if (result.length() > max) throw new IllegalArgumentException(message);
         return result;
+    }
+
+    private void appendHistory(ObjectNode row, String action, String content,
+                               RequestIdentityService.Identity actor, Instant at) {
+        JsonNode existing = row.get("history");
+        ArrayNode history = existing instanceof ArrayNode ? (ArrayNode) existing : row.putArray("history");
+        ObjectNode entry = history.addObject();
+        entry.put("at", at.toString());
+        entry.put("by", actor == null ? "系统" : actor.name());
+        entry.put("action", action);
+        entry.put("content", content);
+        while (history.size() > 50) history.remove(0);
+    }
+
+    private String stocktakeResultLabel(String result) {
+        return switch (result) {
+            case "FOUND" -> "正常";
+            case "SUSPECT" -> "存疑";
+            case "LOSS" -> "盘亏";
+            case "GAIN" -> "盘盈";
+            default -> result;
+        };
     }
 
     private String text(String value) { return value == null ? "" : value.trim(); }
