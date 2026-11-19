@@ -9696,6 +9696,15 @@ button.self-service-category-chip.more:hover {
 .stocktake-list-table .tag.stocktake-status-progress { background: #1aa3e0; }
 .stocktake-list-table .tag.stocktake-status-done { background: #f5333f; }
 
+.stocktake-field-policy-step .el-checkbox__input.is-disabled.is-checked .el-checkbox__inner {
+  border-color: #b1b3b8;
+  background-color: #b1b3b8;
+}
+
+.stocktake-field-policy-step .el-checkbox__input.is-disabled.is-checked .el-checkbox__inner::after {
+  border-color: #fff;
+}
+
 .stocktake-column-section {
   display: grid;
   gap: 0;

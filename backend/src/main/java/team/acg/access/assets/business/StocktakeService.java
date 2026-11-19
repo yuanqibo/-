@@ -45,8 +45,8 @@ public class StocktakeService {
         "name", "category", "type", "model", "brand", "sn", "assetTag", "location", "company", "department",
         "ownerCompany", "custodian", "condition", "note", "image", "purchaseMethod", "purchaseDate", "price", "rent");
     private static final Map<String, EmployeeFieldPolicy> DEFAULT_EMPLOYEE_FIELDS = new LinkedHashMap<>();
-    private static final Set<String> LOCKED_EMPLOYEE_REQUIRED_FIELDS = Set.of("assetCode");
-    private static final Set<String> LOCKED_EMPLOYEE_READONLY_FIELDS = Set.of("assetCode", "category", "brand", "location");
+    private static final Set<String> LOCKED_EMPLOYEE_REQUIRED_FIELDS = Set.of("assetCode", "category", "brand", "location");
+    private static final Set<String> LOCKED_EMPLOYEE_READONLY_FIELDS = Set.of("assetCode");
 
     static {
         DEFAULT_EMPLOYEE_FIELDS.put("assetCode", new EmployeeFieldPolicy(true, false));

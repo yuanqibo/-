@@ -530,8 +530,8 @@ type EmployeeFieldKey = typeof employeeFieldDefinitions[number][0]
 type EmployeeFieldPolicy = { required: boolean, editable: boolean }
 const employeeFieldLabels = Object.fromEntries(employeeFieldDefinitions) as Record<EmployeeFieldKey, string>
 const editableEmployeeCountFields = employeeFieldDefinitions.filter(([field]) => field !== 'note').map(([field]) => field) as EmployeeFieldKey[]
-const lockedRequiredEmployeeFields = new Set<EmployeeFieldKey>(['assetCode'])
-const lockedReadonlyEmployeeFields = new Set<EmployeeFieldKey>(['assetCode', 'category', 'brand', 'location'])
+const lockedRequiredEmployeeFields = new Set<EmployeeFieldKey>(['assetCode', 'category', 'brand', 'location'])
+const lockedReadonlyEmployeeFields = new Set<EmployeeFieldKey>(['assetCode'])
 function employeeFieldRequiredLocked(field: EmployeeFieldKey): boolean { return lockedRequiredEmployeeFields.has(field) }
 function employeeFieldEditableFixed(field: EmployeeFieldKey): boolean { return lockedReadonlyEmployeeFields.has(field) }
 function emptyEmployeeFields(): Record<EmployeeFieldKey, EmployeeFieldPolicy> {
@@ -2033,7 +2033,7 @@ onMounted(() => void load())
         <section class="stocktake-settings-grid"><div><h3>管理员端设置</h3><el-checkbox v-model="createForm.adminScanOnly">盘点管理员仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.adminPhotoOnly">盘点管理员仅允许拍照上传图片</el-checkbox></div><div><h3>图片设置</h3><el-checkbox v-model="createForm.hideHistoricalImages">不展示历史图片</el-checkbox><el-checkbox v-model="createForm.overwriteAssetImage">本次盘点上传图片覆盖原资产图片</el-checkbox></div><div v-if="createForm.type === 'EMPLOYEE'" class="stocktake-settings-wide"><h3>员工端设置</h3><el-checkbox v-model="createForm.employeeScanOnly">盘点仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.employeePhotoOnly">资产图片仅允许拍照上传图片</el-checkbox><el-checkbox v-model="createForm.allowEmployeeAdd">允许员工添加资产</el-checkbox><el-checkbox v-model="createForm.allowUnassignedEmployee">允许盘点范围内无领用资产员工参与盘点</el-checkbox><el-checkbox v-model="createForm.remindEmployee">发送盘点提醒（站内 + 飞书）</el-checkbox></div></section>
       </template>
       <section v-else class="stocktake-field-policy-step">
-        <div class="stocktake-section-heading"><div><h3>员工盘点信息设置</h3><span>资产编码、资产分类、品牌、所在位置不可修改，其余字段可按需开启</span></div><span v-if="createForm.type === 'NORMAL'" class="panel-subtitle">普通盘点无需配置，仍可直接创建。</span></div>
+        <div class="stocktake-section-heading"><div><h3>员工盘点信息设置</h3><span>资产编码、资产分类、品牌、所在位置默认必填；仅资产编码不可修改，其余字段可按需开启</span></div><span v-if="createForm.type === 'NORMAL'" class="panel-subtitle">普通盘点无需配置，仍可直接创建。</span></div>
         <table>
           <thead><tr><th>盘点字段</th><th>必填</th><th>允许修改</th></tr></thead>
           <tbody>
