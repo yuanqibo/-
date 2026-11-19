@@ -6,29 +6,29 @@ const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
 test('盘点资产编码打开资产详情且操作列固定', async ({ page, isMobile }) => {
   test.skip(Boolean(isMobile), '桌面端交互')
   await installApiMocks(page)
+  let savedBody: any = null
+  const task = {
+    id: 'STK-DETAIL', name: '桌面盘点', type: 'NORMAL', manager: '测试管理员', reviewer: '测试管理员',
+    progress: '盘点中', total: 1, checked: 1,
+    items: [{
+      assetId: 'AST-0001', assetCode: '010100624', name: '测试笔记本', category: '笔记本电脑',
+      owner: '张三', company: '默认公司', department: '行政管理', location: '杭州公司',
+      result: 'FOUND', reviewStatus: 'PENDING', photo: image,
+      assetSnapshot: { image, brand: '联想', model: 'ThinkBook 14', sn: 'SN-001', location: '杭州公司' }
+    }]
+  }
   await page.route(url => url.pathname === '/api/business-data' || url.pathname.startsWith('/api/business-data/stocktakes'), async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     if (path === '/api/business-data' && request.method() === 'GET') {
       return route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({
-          values: {
-            stocktakes: [{
-              id: 'STK-DETAIL', name: '桌面盘点', type: 'NORMAL', manager: '测试管理员', reviewer: '测试管理员',
-              progress: '盘点中', total: 1, checked: 1,
-              items: [{
-                assetId: 'AST-0001', assetCode: '010100624', name: '测试笔记本', category: '笔记本电脑',
-                owner: '张三', company: '默认公司', department: '行政管理', location: '杭州公司',
-                result: 'FOUND', reviewStatus: 'PENDING', photo: image,
-                assetSnapshot: { image, brand: '联想', model: 'ThinkBook 14', sn: 'SN-001', location: '杭州公司' }
-              }]
-            }],
-            requests: [], consumables: [], repairs: [], contracts: []
-          },
-          versions: {}
-        })
+        body: JSON.stringify({ values: { stocktakes: [task], requests: [], consumables: [], repairs: [], contracts: [] }, versions: {} })
       })
+    }
+    if (path.endsWith('/count') && request.method() === 'POST') {
+      savedBody = request.postDataJSON()
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: [task] }) })
     }
     return route.fallback()
   })
@@ -47,13 +47,25 @@ test('盘点资产编码打开资产详情且操作列固定', async ({ page, is
   await expect(dialog).toContainText('使用信息')
   await expect(dialog).toContainText('基本信息')
   await expect(dialog).toContainText('资产图片')
-  await expect(dialog.locator('.stocktake-asset-detail-image img')).toHaveAttribute('src', image)
+  await expect(dialog.locator('.stocktake-asset-detail-thumb img').first()).toHaveAttribute('src', image)
   await expect(dialog).toContainText('操作记录')
+  await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeVisible()
+  await expect(dialog.locator('.stocktake-asset-detail-form input').first()).toBeVisible()
 
   const sticky = drawer.locator('td.stocktake-actions-sticky')
   expect(await sticky.evaluate(element => getComputedStyle(element).position)).toBe('sticky')
+  expect(await drawer.locator('.stocktake-actions-sticky .stocktake-count-action').evaluate(element => getComputedStyle(element).fontWeight)).toBe('400')
 
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await drawer.locator('.stocktake-actions-sticky .stocktake-count-action').click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('资产详情')
+  const brand = dialog.locator('label').filter({ hasText: '品牌' }).locator('input')
+  await brand.fill('戴尔')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  expect(savedBody?.fields).toMatchObject({ brand: '戴尔' })
+
   await drawer.locator('.stocktake-actions-sticky .stocktake-more-action').click()
   await expect(page.getByRole('menuitem', { name: '存疑', exact: true })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '审核', exact: true })).toBeVisible()

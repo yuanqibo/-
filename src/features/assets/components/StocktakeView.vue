@@ -49,6 +49,12 @@ const expandedEmployeeTaskIds = ref<Set<string>>(new Set())
 const employeeOwnership = ref<'MINE' | 'NOT_MINE'>('MINE')
 const assetDetailOpen = ref(false)
 const assetDetailTarget = ref<StocktakeItem | null>(null)
+const assetDetailPhoto = ref('')
+const assetDetailForm = reactive<Record<string, string>>({})
+const assetDetailEditableFields = [
+  'name', 'category', 'brand', 'model', 'custodian', 'ownerCompany',
+  'condition', 'location', 'purchaseMethod', 'purchaseDate', 'price', 'sn'
+] as const
 
 type StocktakeColumnKey = 'order' | 'status' | 'name' | 'type' | 'manager' | 'reviewer' | 'plannedAt' | 'creator' | 'createdAt' | 'actions'
 type StocktakeColumn = { key: StocktakeColumnKey; label: string; width: number; required?: boolean; defaultVisible?: boolean }
@@ -116,7 +122,7 @@ const stocktakeDetailColumns: StocktakeDetailColumn[] = [
   { key: 'purchaseDate', label: '购置/起租日期', width: 132, defaultVisible: true },
   { key: 'condition', label: '资产状况', width: 112 },
   { key: 'extendedInfo', label: '扩展信息', width: 142, defaultVisible: true },
-  { key: 'actions', label: '操作', width: 156, required: true, defaultVisible: true }
+  { key: 'actions', label: '操作', width: 96, required: true, defaultVisible: true }
 ]
 const stocktakeColumnKeys = stocktakeColumns.map((item) => item.key)
 const stocktakeRequiredColumnKeys = stocktakeColumns.filter((item) => item.required).map((item) => item.key)
@@ -167,7 +173,7 @@ const parseStocktakeDetailColumns = (): StocktakeDetailColumnKey[] => {
 }
 const visibleStocktakeDetailColumns = ref<StocktakeDetailColumnKey[]>(parseStocktakeDetailColumns())
 const displayedStocktakeDetailColumns = computed(() => stocktakeDetailColumns.filter((item) => item.key !== 'actions' && visibleStocktakeDetailColumns.value.includes(item.key)))
-const stocktakeDetailTableMinWidth = computed(() => 194 + displayedStocktakeDetailColumns.value.reduce((total, item) => total + item.width, 0))
+const stocktakeDetailTableMinWidth = computed(() => 134 + displayedStocktakeDetailColumns.value.reduce((total, item) => total + item.width, 0))
 const stocktakeDetailColumnsAllSelected = computed(() => visibleStocktakeDetailColumns.value.length === stocktakeDetailColumnKeys.length)
 const persistStocktakeDetailColumns = (): void => localStorage.setItem('assetStocktakeDetailColumnSettingsV1', JSON.stringify(visibleStocktakeDetailColumns.value))
 const setStocktakeDetailColumn = (key: StocktakeDetailColumnKey, checked: boolean): void => {
@@ -1070,9 +1076,12 @@ const assetDetailAsset = computed(() => {
     || null
 })
 const assetDetailSnapshot = computed(() => recordValue(assetDetailTarget.value?.assetSnapshot))
-const assetDetailImage = computed(() => String(
-  assetDetailTarget.value?.photo || assetDetailAsset.value?.image || assetDetailSnapshot.value.image || ''
-))
+const assetDetailImages = computed(() => {
+  const target = assetDetailTarget.value
+  const primary = assetDetailPhoto.value || String(target?.photo || '')
+  const master = String(assetDetailAsset.value?.image || assetDetailSnapshot.value.image || '')
+  return Array.from(new Set([primary, master].filter(Boolean)))
+})
 const assetDetailOperations = computed(() => {
   const target = assetDetailTarget.value
   if (!target) return []
@@ -1083,12 +1092,15 @@ const assetDetailOperations = computed(() => {
     .sort((left, right) => String(right.date || right.createdAt || '').localeCompare(String(left.date || left.createdAt || '')))
     .slice(0, 20)
 })
-function assetDetailValue(key: string): string {
+function assetDetailRaw(key: string): string {
   const record = assetDetailAsset.value as Record<string, unknown> | null
   const target = assetDetailTarget.value as Record<string, unknown> | null
-  const value = record?.[key] ?? assetDetailSnapshot.value[key] ?? target?.[key]
-  if (value === null || value === undefined || value === '') return '-'
-  return String(value)
+  const changes = recordValue(target?.changes)
+  const value = changes[key] ?? record?.[key] ?? assetDetailSnapshot.value[key] ?? target?.[key]
+  return value === null || value === undefined ? '' : String(value)
+}
+function assetDetailValue(key: string): string {
+  return assetDetailRaw(key) || '-'
 }
 function assetDetailOperationLabel(record: AssetOperationRecord): string {
   return ({
@@ -1104,7 +1116,43 @@ function assetDetailOperationContent(record: AssetOperationRecord): string {
 }
 function openStocktakeAssetDetail(item: StocktakeItem): void {
   assetDetailTarget.value = item
+  assetDetailPhoto.value = ''
+  for (const key of assetDetailEditableFields) assetDetailForm[key] = assetDetailRaw(key)
   assetDetailOpen.value = true
+}
+function readAssetDetailPhoto(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  if (file.size > 700_000) { ElMessage.warning('图片不能超过 700KB'); input.value = ''; return }
+  const reader = new FileReader()
+  reader.onload = () => { assetDetailPhoto.value = String(reader.result || '') }
+  reader.readAsDataURL(file)
+}
+async function saveAssetDetail(): Promise<void> {
+  const target = assetDetailTarget.value
+  const task = detail.value
+  if (!target || !task || submitting.value) return
+  const fields: Record<string, unknown> = {}
+  for (const key of assetDetailEditableFields) {
+    const value = String(assetDetailForm[key] ?? '').trim()
+    if (value !== assetDetailRaw(key).trim()) fields[key] = value
+  }
+  submitting.value = true
+  try {
+    await countStocktakeAsset(task.id, target.assetId, {
+      result: target.result && target.result !== 'PENDING' ? target.result as 'FOUND' | 'SUSPECT' | 'LOSS' : 'FOUND',
+      note: String(target.note || ''),
+      photo: assetDetailPhoto.value || (target.photo as string | undefined) || undefined,
+      fields
+    })
+    ElMessage.success('资产信息已保存')
+    assetDetailOpen.value = false
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存资产信息失败')
+  } finally {
+    submitting.value = false
+  }
 }
 function openEmployeeCount(task: BusinessRecord, item: StocktakeItem): void {
   detailId.value = task.id
@@ -1755,8 +1803,8 @@ onMounted(() => void load())
             </tbody>
           </table>
           <table v-else v-resizable-columns="'assets:stocktake:detail-v1'" class="asset-list-table stocktake-detail-list-table" :style="props.mobile ? undefined : { minWidth: `${stocktakeDetailTableMinWidth}px` }">
-            <colgroup><col style="width: 38px"><col v-for="column in displayedStocktakeDetailColumns" :key="column.key" :style="{ width: `${column.width}px` }"><col style="width: 156px"></colgroup>
-            <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选可审核资产" :checked="allReviewableSelected" :disabled="!reviewableDetailItems.length" @change="toggleAllReviewable(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key">{{ column.label }}</th><th :class="{ 'stocktake-actions-sticky': !props.mobile }" style="width: 156px">操作</th></tr></thead>
+            <colgroup><col style="width: 38px"><col v-for="column in displayedStocktakeDetailColumns" :key="column.key" :style="{ width: `${column.width}px` }"><col style="width: 96px"></colgroup>
+            <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选可审核资产" :checked="allReviewableSelected" :disabled="!reviewableDetailItems.length" @change="toggleAllReviewable(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key">{{ column.label }}</th><th :class="{ 'stocktake-actions-sticky': !props.mobile }" style="width: 96px">操作</th></tr></thead>
             <tbody>
               <tr v-for="item in detailItems" :key="item.assetId" :class="{ 'stocktake-fields-expanded': expandedDetailIds.includes(item.assetId) }">
                 <td class="stocktake-select-cell"><el-checkbox v-if="isReviewableStocktakeItem(item)" v-model="selectedReviewIds" :label="item.assetId" aria-label="选择批量审核资产" /></td>
@@ -1777,7 +1825,7 @@ onMounted(() => void load())
                     <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" class="btn" type="button" @click="review(item, 'REJECTED')">驳回</button>
                   </template>
                   <template v-else>
-                    <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="link stocktake-count-action" type="button" @click="openCount(item)">{{ item.result === 'PENDING' || item.reviewStatus === 'REJECTED' ? '盘点' : '重盘' }}</button>
+                    <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="link stocktake-count-action" type="button" @click="openStocktakeAssetDetail(item)">盘点</button>
                     <el-dropdown v-if="can('asset:stocktake:count') && isEditable(detail.progress)" trigger="click">
                       <button class="link stocktake-more-action" type="button" aria-label="更多操作">...</button>
                       <template #dropdown><el-dropdown-menu>
@@ -1868,38 +1916,42 @@ onMounted(() => void load())
         </section>
         <section class="stocktake-asset-detail-section">
           <h3>基本信息</h3>
-          <div class="stocktake-asset-detail-grid">
-            <div><span>资产编码</span><strong class="mono">{{ assetDetailValue('assetCode') }}</strong></div>
-            <div><span>资产名称</span><strong>{{ assetDetailValue('name') }}</strong></div>
-            <div><span>资产分类</span><strong>{{ assetDetailValue('category') }}</strong></div>
-            <div><span>管理员</span><strong>{{ assetDetailValue('custodian') }}</strong></div>
-            <div><span>品牌</span><strong>{{ assetDetailValue('brand') }}</strong></div>
-            <div><span>型号</span><strong>{{ assetDetailValue('model') }}</strong></div>
-            <div><span>所属/承租公司</span><strong>{{ assetDetailValue('ownerCompany') }}</strong></div>
-            <div><span>资产状况</span><strong>{{ assetDetailValue('status') }}</strong></div>
-            <div><span>所在位置</span><strong>{{ assetDetailValue('location') }}</strong></div>
-            <div><span>使用期限</span><strong>{{ assetDetailValue('usageMonths') }}</strong></div>
-            <div><span>金额</span><strong>{{ assetDetailValue('price') }}</strong></div>
-            <div><span>购置/起租日期</span><strong>{{ assetDetailValue('purchaseDate') }}</strong></div>
-            <div><span>供应商</span><strong>{{ assetDetailValue('supplier') }}</strong></div>
-            <div><span>订单号</span><strong>{{ assetDetailValue('orderNo') }}</strong></div>
-            <div><span>计量单位</span><strong>{{ assetDetailValue('unit') }}</strong></div>
-            <div><span>购置方式</span><strong>{{ assetDetailValue('purchaseMethod') }}</strong></div>
-            <div class="stocktake-asset-detail-wide"><span>盘点备注</span><strong>{{ assetDetailTarget?.note || assetDetailValue('note') }}</strong></div>
+          <div class="stocktake-asset-detail-form">
+            <label><span>资产编码</span><el-input :model-value="assetDetailValue('assetCode')" disabled /></label>
+            <label><span>资产名称</span><el-input v-model="assetDetailForm.name" /></label>
+            <label><span>资产分类</span><el-input v-model="assetDetailForm.category" /></label>
+            <label><span>管理员</span><el-input v-model="assetDetailForm.custodian" /></label>
+            <label><span>品牌</span><el-input v-model="assetDetailForm.brand" /></label>
+            <label><span>型号</span><el-input v-model="assetDetailForm.model" /></label>
+            <label><span>所属/承租公司</span><el-input v-model="assetDetailForm.ownerCompany" /></label>
+            <label><span>资产状况</span><el-input v-model="assetDetailForm.condition" /></label>
+            <label><span>所在位置</span><el-input v-model="assetDetailForm.location" /></label>
+            <label><span>使用期限</span><el-input :model-value="assetDetailValue('usageMonths')" disabled /></label>
+            <label><span>金额</span><el-input v-model="assetDetailForm.price" /></label>
+            <label><span>购置/起租日期</span><el-date-picker v-model="assetDetailForm.purchaseDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" style="width: 100%" /></label>
+            <label><span>供应商</span><el-input :model-value="assetDetailValue('supplier')" disabled /></label>
+            <label><span>订单号</span><el-input :model-value="assetDetailValue('orderNo')" disabled /></label>
+            <label><span>计量单位</span><el-input :model-value="assetDetailValue('unit')" disabled /></label>
+            <label><span>购置方式</span><el-input v-model="assetDetailForm.purchaseMethod" /></label>
+            <label class="stocktake-asset-detail-form-wide"><span>盘点备注</span><el-input :model-value="assetDetailTarget?.note || assetDetailValue('note')" disabled /></label>
           </div>
         </section>
         <section class="stocktake-asset-detail-section">
           <h3>资产图片</h3>
-          <div class="stocktake-asset-detail-image">
-            <img v-if="assetDetailImage" :src="assetDetailImage" alt="资产图片">
-            <div v-else class="stocktake-asset-detail-empty">暂无图片</div>
+          <div class="stocktake-asset-detail-images">
+            <div v-for="(src, index) in assetDetailImages" :key="index" class="stocktake-asset-detail-thumb"><img :src="src" alt="资产图片"></div>
+            <div v-if="!assetDetailImages.length" class="stocktake-asset-detail-empty">暂无图片</div>
+            <label class="stocktake-asset-detail-upload">
+              <input type="file" accept="image/png,image/jpeg" @change="readAssetDetailPhoto">
+              <strong>+</strong><span>上传图片</span>
+            </label>
           </div>
         </section>
         <section class="stocktake-asset-detail-section">
           <h3>扩展信息</h3>
-          <div class="stocktake-asset-detail-grid">
-            <div><span>设备序列号</span><strong>{{ assetDetailValue('sn') }}</strong></div>
-            <div class="stocktake-asset-detail-wide"><span>扩展信息</span><strong>{{ assetDetailValue('extendedInfo') }}</strong></div>
+          <div class="stocktake-asset-detail-form">
+            <label><span>设备序列号</span><el-input v-model="assetDetailForm.sn" /></label>
+            <label><span>扩展信息</span><el-input :model-value="assetDetailValue('extendedInfo')" disabled /></label>
           </div>
         </section>
         <section class="stocktake-asset-detail-section">
@@ -1924,6 +1976,7 @@ onMounted(() => void load())
           <el-button v-if="can('asset:stocktake:count') && assetDetailTarget.result === 'LOSS'" type="danger" plain @click="cancelLoss(assetDetailTarget)">取消盘亏</el-button>
           <el-button v-else-if="can('asset:stocktake:count')" type="danger" plain @click="openCountAs(assetDetailTarget, 'LOSS')">标记盘亏</el-button>
           <el-button v-if="can('asset:stocktake:count')" @click="openCountAs(assetDetailTarget, 'SUSPECT')">存疑</el-button>
+          <el-button v-if="can('asset:stocktake:count')" type="primary" plain :loading="submitting" @click="saveAssetDetail">保存</el-button>
           <el-button v-if="can('asset:stocktake:update') && assetDetailTarget.result === 'SUSPECT' && !assetDetailTarget.exceptionResolved" @click="resolveException(assetDetailTarget)">处理异常</el-button>
           <el-button v-if="can('asset:stocktake:update') && assetDetailTarget.result !== 'PENDING' && assetDetailTarget.reviewStatus !== 'APPROVED' && (assetDetailTarget.result !== 'SUSPECT' || assetDetailTarget.exceptionResolved)" type="danger" @click="review(assetDetailTarget, 'REJECTED')">审核驳回</el-button>
           <el-button v-if="can('asset:stocktake:update') && assetDetailTarget.result !== 'PENDING' && assetDetailTarget.reviewStatus !== 'APPROVED' && (assetDetailTarget.result !== 'SUSPECT' || assetDetailTarget.exceptionResolved)" type="primary" @click="review(assetDetailTarget, 'APPROVED')">审核通过</el-button>
