@@ -2697,7 +2697,7 @@ test.describe('登录后门户质量回归', () => {
 
   })
 
-  test('盘点使用人内联搜索不弹列表且多选折叠', async ({ page, isMobile }) => {
+  test('盘点使用人输入即展开候选、多选折叠且图片覆盖默认勾选', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '使用人搜索在桌面项目执行')
     const owners = ['张三', '李四', '王五']
     await openApp(page, '/assets/stocktake', {
@@ -2714,8 +2714,16 @@ test.describe('登录后门户质量回归', () => {
     await expect(userWrapper.locator('svg')).toHaveCount(0)
     await userWrapper.click()
     await expect(page.locator('.el-select-dropdown:visible')).toHaveCount(0)
+    const overwriteImages = stocktakeDialog.locator('.stocktake-settings-grid label').filter({ hasText: '本次盘点上传图片覆盖原资产图片' })
+    await expect(overwriteImages.locator('input[type="checkbox"]')).toBeChecked()
     const userSearch = userScope.getByRole('textbox', { name: '搜索使用人' })
-    for (const owner of owners) {
+    await userSearch.fill('张')
+    const userSuggestions = userScope.locator('.stocktake-user-suggestions')
+    await expect(userSuggestions).toBeVisible()
+    await expect(userSuggestions.getByRole('option').filter({ hasText: '张三' })).toBeVisible()
+    await userSuggestions.getByRole('option').filter({ hasText: '张三' }).click()
+    await expect(userScope.locator('.stocktake-user-chip-text').first()).toHaveText('张三')
+    for (const owner of ['李四', '王五']) {
       await userSearch.fill(owner)
       await userSearch.press('Enter')
     }
