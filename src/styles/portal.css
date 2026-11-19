@@ -9973,10 +9973,12 @@ button.self-service-category-chip.more:hover {
 }
 
 .stocktake-asset-detail-dialog .el-dialog__body {
-  max-height: 72vh;
+  max-height: calc(90vh - 150px);
   overflow-y: auto;
   padding-top: 8px;
 }
+
+.el-dialog.stocktake-asset-detail-dialog { margin-top: 5vh !important; }
 
 .stocktake-asset-detail-section {
   padding: 0 0 18px;

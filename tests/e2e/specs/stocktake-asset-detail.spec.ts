@@ -51,6 +51,11 @@ test('盘点资产编码打开资产详情且操作列固定', async ({ page, is
   await expect(dialog).toContainText('操作记录')
   await expect(dialog.getByRole('button', { name: '保存', exact: true })).toBeVisible()
   await expect(dialog.locator('.stocktake-asset-detail-form input').first()).toBeVisible()
+  const footerVisible = await dialog.locator('.el-dialog__footer').evaluate(element => {
+    const rect = element.getBoundingClientRect()
+    return rect.bottom <= window.innerHeight + 1 && rect.top >= 0
+  })
+  expect(footerVisible).toBe(true)
 
   const sticky = drawer.locator('td.stocktake-actions-sticky')
   expect(await sticky.evaluate(element => getComputedStyle(element).position)).toBe('sticky')
