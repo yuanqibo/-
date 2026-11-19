@@ -1768,7 +1768,7 @@ onMounted(() => void load())
                   <div v-else class="stocktake-row-actions">
                     <template v-if="props.mobile">
                       <button class="link" type="button" @click="openDetail(item)">查看</button>
-                      <button v-if="item.progress === '待盈亏处理'" class="link" type="button" @click="openDetail(item, 'settlement')">盈亏处理</button>
+                      <button v-if="item.progress === '待盈亏处理' || item.settlementStatus === 'APPLIED'" class="link" type="button" @click="openDetail(item, 'settlement')">盈亏处理</button>
                       <button v-if="can('asset:stocktake:update') && isEditable(item.progress)" class="link danger-link" type="button" @click="withdraw(item)">撤回</button>
                     </template>
                     <button v-if="!props.mobile && can('asset:stocktake:update') && isEditable(item.progress)" class="link stocktake-row-edit" type="button" @click="openEdit(item)">编辑</button>

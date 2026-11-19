@@ -289,6 +289,17 @@ test.describe('移动端管理盘点', () => {
     await expect(page.locator('.stocktake-mobile-create-bar')).toBeVisible()
   })
 
+  test('已结算的盘点单在移动端仍可查看盈亏处理', async ({ page }) => {
+    await installStocktakes(page, { progress: '已完成', settlementStatus: 'APPLIED' })
+    await openStocktakes(page)
+    await page.getByRole('tab', { name: /已完成/ }).click()
+    const action = page.locator('.stocktake-row-actions').getByRole('button', { name: '盈亏处理', exact: true })
+    await expect(action).toBeVisible()
+    await action.click()
+    const drawer = page.locator('.stocktake-detail-drawer:visible')
+    await expect(drawer.locator('.stocktake-settlement')).toBeVisible()
+  })
+
   test('没有盘点管理权限时保留查看并隐藏创建、审核、撤回和异常处理操作', async ({ page }) => {
     await installStocktakes(page, { items: [stocktakeItem({ result: 'SUSPECT', note: '待核实' })] })
     await page.addInitScript(() => localStorage.setItem('e2e:permissions', JSON.stringify(['asset:item:view', 'asset:stocktake:view'])))
