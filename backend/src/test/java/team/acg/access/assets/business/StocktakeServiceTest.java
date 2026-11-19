@@ -148,14 +148,16 @@ class StocktakeServiceTest {
         assertThat(fields.path("assetCode").path("required").asBoolean()).isTrue();
         assertThat(fields.path("assetCode").path("editable").asBoolean()).isFalse();
         assertThat(fields.path("name").path("required").asBoolean()).isTrue();
-        assertThat(fields.path("name").path("editable").asBoolean()).isFalse();
+        assertThat(fields.path("name").path("editable").asBoolean()).isTrue();
         assertThat(fields.path("brand").path("required").asBoolean()).isTrue();
+        assertThat(fields.path("brand").path("editable").asBoolean()).isFalse();
         assertThat(fields.path("model").path("required").asBoolean()).isFalse();
+        assertThat(fields.path("model").path("editable").asBoolean()).isTrue();
         assertThat(fields.path("note").path("editable").asBoolean()).isTrue();
-        assertThat(fields.path("image").path("editable").asBoolean()).isFalse();
+        assertThat(fields.path("image").path("editable").asBoolean()).isTrue();
 
         ObjectNode unconfiguredEdit = mapper.createObjectNode();
-        unconfiguredEdit.put("name", "被篡改的资产名称");
+        unconfiguredEdit.put("brand", "被篡改的品牌");
         assertThatThrownBy(() -> stocktakes.count(taskId, "STK-ENFORCED-1",
             new StocktakeService.CountCommand("FOUND", "", "", "", unconfiguredEdit), employee))
             .isInstanceOf(IllegalArgumentException.class)

@@ -529,26 +529,25 @@ type EmployeeFieldPolicy = { required: boolean, editable: boolean }
 const employeeFieldLabels = Object.fromEntries(employeeFieldDefinitions) as Record<EmployeeFieldKey, string>
 const editableEmployeeCountFields = employeeFieldDefinitions.filter(([field]) => field !== 'note').map(([field]) => field) as EmployeeFieldKey[]
 const lockedRequiredEmployeeFields = new Set<EmployeeFieldKey>(['assetCode', 'name'])
-const lockedReadonlyEmployeeFields = new Set<EmployeeFieldKey>(['assetCode', 'category', 'name', 'brand', 'model', 'sn', 'extendedInfo', 'location', 'image'])
+const lockedReadonlyEmployeeFields = new Set<EmployeeFieldKey>(['assetCode', 'category', 'brand', 'location'])
 function employeeFieldRequiredLocked(field: EmployeeFieldKey): boolean { return lockedRequiredEmployeeFields.has(field) }
-function employeeFieldEditableLocked(field: EmployeeFieldKey): boolean { return field !== 'note' }
 function employeeFieldEditableFixed(field: EmployeeFieldKey): boolean { return lockedReadonlyEmployeeFields.has(field) }
 function emptyEmployeeFields(): Record<EmployeeFieldKey, EmployeeFieldPolicy> {
   return {
     assetCode: { required: true, editable: false },
     category: { required: true, editable: false },
-    name: { required: true, editable: false },
+    name: { required: true, editable: true },
     brand: { required: true, editable: false },
-    model: { required: false, editable: false },
-    sn: { required: false, editable: false },
-    extendedInfo: { required: false, editable: false },
+    model: { required: false, editable: true },
+    sn: { required: false, editable: true },
+    extendedInfo: { required: false, editable: true },
     location: { required: true, editable: false },
     note: { required: false, editable: true },
-    image: { required: false, editable: false }
+    image: { required: false, editable: true }
   }
 }
 const createForm = reactive({
-  name: '', type: 'NORMAL' as 'NORMAL' | 'EMPLOYEE', manager: '', managerSubject: '', reviewer: '', reviewerSubject: '', plannedStart: '', plannedEnd: '',
+  name: '', type: 'EMPLOYEE' as 'NORMAL' | 'EMPLOYEE', manager: '', managerSubject: '', reviewer: '', reviewerSubject: '', plannedStart: '', plannedEnd: '',
   scope: emptyScope(), allowUnassignedEmployee: false, adminScanOnly: false, adminPhotoOnly: false,
   employeeScanOnly: false, employeePhotoOnly: false, allowEmployeeAdd: false, remindEmployee: true,
   hideHistoricalImages: true, overwriteAssetImage: true,
@@ -1341,7 +1340,7 @@ function openCreate(): void {
   categoryScopeSelection.value = []
   locationScopeSelection.value = []
   Object.assign(createForm, {
-    name: '', type: 'NORMAL', manager: defaultAdministrator?.name || '', managerSubject: defaultAdministrator?.subject || '', reviewer: defaultAdministrator?.name || '', reviewerSubject: defaultAdministrator?.subject || '',
+    name: '', type: 'EMPLOYEE', manager: defaultAdministrator?.name || '', managerSubject: defaultAdministrator?.subject || '', reviewer: defaultAdministrator?.name || '', reviewerSubject: defaultAdministrator?.subject || '',
     plannedStart: new Date().toISOString().slice(0, 10), plannedEnd: '', scope: emptyScope(),
     allowUnassignedEmployee: false, adminScanOnly: false, adminPhotoOnly: false, employeeScanOnly: false,
     employeePhotoOnly: false, allowEmployeeAdd: false, remindEmployee: true, hideHistoricalImages: true, overwriteAssetImage: true,
@@ -1373,7 +1372,7 @@ async function submitCreate(): Promise<void> {
   try {
     const employeeFields = Object.fromEntries(employeeFieldDefinitions.map(([field]) => [field, {
       required: employeeFieldRequiredLocked(field) ? true : createForm.employeeFields[field].required,
-      editable: employeeFieldEditableLocked(field) ? false : createForm.employeeFields[field].editable
+      editable: employeeFieldEditableFixed(field) ? false : createForm.employeeFields[field].editable
     }])) as Record<EmployeeFieldKey, EmployeeFieldPolicy>
     const created = await createStocktake({
       name: createForm.name.trim(), type: createForm.type, manager: createForm.manager.trim(), managerSubject: createForm.managerSubject,
@@ -1973,14 +1972,14 @@ onMounted(() => void load())
         <section class="stocktake-settings-grid"><div><h3>管理员端设置</h3><el-checkbox v-model="createForm.adminScanOnly">盘点管理员仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.adminPhotoOnly">盘点管理员仅允许拍照上传图片</el-checkbox></div><div><h3>图片设置</h3><el-checkbox v-model="createForm.hideHistoricalImages">不展示历史图片</el-checkbox><el-checkbox v-model="createForm.overwriteAssetImage">本次盘点上传图片覆盖原资产图片</el-checkbox></div><div v-if="createForm.type === 'EMPLOYEE'" class="stocktake-settings-wide"><h3>员工端设置</h3><el-checkbox v-model="createForm.employeeScanOnly">盘点仅支持扫码盘点</el-checkbox><el-checkbox v-model="createForm.employeePhotoOnly">资产图片仅允许拍照上传图片</el-checkbox><el-checkbox v-model="createForm.allowEmployeeAdd">允许员工添加资产</el-checkbox><el-checkbox v-model="createForm.allowUnassignedEmployee">允许盘点范围内无领用资产员工参与盘点</el-checkbox><el-checkbox v-model="createForm.remindEmployee">发送盘点提醒（站内 + 飞书）</el-checkbox></div></section>
       </template>
       <section v-else class="stocktake-field-policy-step">
-        <div class="stocktake-section-heading"><div><h3>员工盘点信息设置</h3><span>默认按老系统策略配置，资产名称等关键字段不可修改</span></div><span v-if="createForm.type === 'NORMAL'" class="panel-subtitle">普通盘点无需配置，仍可直接创建。</span></div>
+        <div class="stocktake-section-heading"><div><h3>员工盘点信息设置</h3><span>资产编码、资产分类、品牌、所在位置不可修改，其余字段可按需开启</span></div><span v-if="createForm.type === 'NORMAL'" class="panel-subtitle">普通盘点无需配置，仍可直接创建。</span></div>
         <table>
           <thead><tr><th>盘点字段</th><th>必填</th><th>允许修改</th></tr></thead>
           <tbody>
             <tr v-for="[field, label] in employeeFieldDefinitions" :key="field">
               <td>{{ label }}</td>
               <td><el-checkbox v-model="createForm.employeeFields[field].required" :disabled="createForm.type === 'NORMAL' || employeeFieldRequiredLocked(field)" aria-label="设为必填" /></td>
-              <td><span v-if="employeeFieldEditableFixed(field)">-</span><el-checkbox v-else v-model="createForm.employeeFields[field].editable" :disabled="createForm.type === 'NORMAL' || field === 'note'" aria-label="允许修改" /></td>
+              <td><el-checkbox v-model="createForm.employeeFields[field].editable" :disabled="createForm.type === 'NORMAL' || employeeFieldEditableFixed(field)" aria-label="允许修改" /></td>
             </tr>
           </tbody>
         </table>

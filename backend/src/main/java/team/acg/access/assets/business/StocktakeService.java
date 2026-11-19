@@ -46,19 +46,19 @@ public class StocktakeService {
         "ownerCompany", "custodian", "condition", "note", "image", "purchaseMethod", "purchaseDate", "price", "rent");
     private static final Map<String, EmployeeFieldPolicy> DEFAULT_EMPLOYEE_FIELDS = new LinkedHashMap<>();
     private static final Set<String> LOCKED_EMPLOYEE_REQUIRED_FIELDS = Set.of("assetCode", "name");
-    private static final Set<String> CONFIGURABLE_EMPLOYEE_EDITABLE_FIELDS = Set.of("note");
+    private static final Set<String> LOCKED_EMPLOYEE_READONLY_FIELDS = Set.of("assetCode", "category", "brand", "location");
 
     static {
         DEFAULT_EMPLOYEE_FIELDS.put("assetCode", new EmployeeFieldPolicy(true, false));
         DEFAULT_EMPLOYEE_FIELDS.put("category", new EmployeeFieldPolicy(true, false));
-        DEFAULT_EMPLOYEE_FIELDS.put("name", new EmployeeFieldPolicy(true, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("name", new EmployeeFieldPolicy(true, true));
         DEFAULT_EMPLOYEE_FIELDS.put("brand", new EmployeeFieldPolicy(true, false));
-        DEFAULT_EMPLOYEE_FIELDS.put("model", new EmployeeFieldPolicy(false, false));
-        DEFAULT_EMPLOYEE_FIELDS.put("sn", new EmployeeFieldPolicy(false, false));
-        DEFAULT_EMPLOYEE_FIELDS.put("extendedInfo", new EmployeeFieldPolicy(false, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("model", new EmployeeFieldPolicy(false, true));
+        DEFAULT_EMPLOYEE_FIELDS.put("sn", new EmployeeFieldPolicy(false, true));
+        DEFAULT_EMPLOYEE_FIELDS.put("extendedInfo", new EmployeeFieldPolicy(false, true));
         DEFAULT_EMPLOYEE_FIELDS.put("location", new EmployeeFieldPolicy(true, false));
         DEFAULT_EMPLOYEE_FIELDS.put("note", new EmployeeFieldPolicy(false, true));
-        DEFAULT_EMPLOYEE_FIELDS.put("image", new EmployeeFieldPolicy(false, false));
+        DEFAULT_EMPLOYEE_FIELDS.put("image", new EmployeeFieldPolicy(false, true));
     }
 
     private final BusinessDataRepository repository;
@@ -834,7 +834,9 @@ public class StocktakeService {
                 case "assetCode" -> text(row.path("assetCode").asText());
                 default -> text(row.path("assetSnapshot").path(field).asText());
             };
-            if (policy.path("required").asBoolean(false) && !supplied && (editable || snapshotValue.isBlank())) {
+            // A required field is satisfied by the existing asset snapshot; the
+            // employee only has to supply it when the asset has no value yet.
+            if (policy.path("required").asBoolean(false) && !supplied && snapshotValue.isBlank()) {
                 throw new IllegalArgumentException("Employee must provide stocktake field: " + field);
             }
         });
@@ -853,7 +855,8 @@ public class StocktakeService {
                 ? (ObjectNode) fields.get(field) : fields.putObject(field);
             boolean required = policy.path("required").asBoolean(defaults.required());
             if (LOCKED_EMPLOYEE_REQUIRED_FIELDS.contains(field)) required = true;
-            boolean editable = CONFIGURABLE_EMPLOYEE_EDITABLE_FIELDS.contains(field);
+            boolean editable = LOCKED_EMPLOYEE_READONLY_FIELDS.contains(field)
+                ? false : policy.path("editable").asBoolean(defaults.editable());
             policy.put("required", required);
             policy.put("editable", editable);
         });

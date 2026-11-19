@@ -2686,12 +2686,22 @@ test.describe('登录后门户质量回归', () => {
     await expect(alternateReviewer).toBeVisible()
     await alternateReviewer.click()
     await expect(reviewerSelect).toContainText('资产管理员乙')
+    await expect(stocktakeDialog.getByRole('radio', { name: '员工盘点' })).toBeChecked()
     await stocktakeDialog.getByRole('button', { name: '下一步', exact: true }).click()
+    await expect(stocktakeDialog.getByText('员工盘点信息设置', { exact: true })).toBeVisible()
     await stocktakeDialog.getByRole('button', { name: '创建盘点单', exact: true }).click()
     await expect(stocktakeDialog).toBeHidden()
     expect(state.requests.find((item) => item.method === 'POST' && item.path === '/api/business-data/stocktakes')?.body).toMatchObject({
-      name: '迁移回归盘点', type: 'NORMAL', manager: '资产管理员乙', managerSubject: 'admin-2', reviewer: '资产管理员乙', reviewerSubject: 'admin-2', scope: {
+      name: '迁移回归盘点', type: 'EMPLOYEE', manager: '资产管理员乙', managerSubject: 'admin-2', reviewer: '资产管理员乙', reviewerSubject: 'admin-2', scope: {
         categories: [], locations: [], ownerCompanies: [], organizationScopes: [{ type: 'department', name: '研发部', companyUnionId: 'company-1', departmentUnionIds: ['dep-fe', 'dep-rd'] }], categoryScopes: [{ name: 'IT设备' }], locationScopes: [{ name: '杭州园区' }]
+      }, settings: {
+        employeeFields: {
+          assetCode: { required: true, editable: false }, category: { required: true, editable: false },
+          name: { required: true, editable: true }, brand: { required: true, editable: false },
+          model: { required: false, editable: true }, sn: { required: false, editable: true },
+          extendedInfo: { required: false, editable: true }, location: { required: true, editable: false },
+          note: { required: false, editable: true }, image: { required: false, editable: true }
+        }
       }
     })
 
