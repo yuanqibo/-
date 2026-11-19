@@ -252,10 +252,19 @@ test.describe('移动端管理盘点', () => {
     await expect(page.locator('.stocktake-list-table')).toContainText('已撤回')
   })
 
+  test('盘点单列表以盘点中和已完成展示任务状态', async ({ page }) => {
+    await installStocktakes(page, { progress: '待审核' })
+    await openStocktakes(page)
+    const table = page.locator('.stocktake-list-table')
+    await expect(table).toContainText('盘点中')
+    await expect(table).not.toContainText('待审核')
+  })
+
   test('已完成盘点详情只保留顶部返回并隐藏底部操作层', async ({ page }) => {
     await installStocktakes(page, { progress: '已完成' })
     await openStocktakes(page)
     await page.getByRole('tab', { name: /已完成/ }).click()
+    await expect(page.locator('.stocktake-list-table')).toContainText('已完成')
     await page.getByRole('button', { name: '移动端季度盘点', exact: true }).click()
     const drawer = page.locator('.stocktake-detail-drawer:visible')
     const back = drawer.locator('.stocktake-back-list')

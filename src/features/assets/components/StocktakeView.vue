@@ -199,15 +199,12 @@ const permissions = computed(() => new Set(user.value?.permissionCodes || []))
 const can = (code: string): boolean => permissions.value.has(code)
 const rows = computed(() => business.value.stocktakes || [])
 const isEmployeeWorkspace = computed(() => !props.mobile && (isEmployeeTerminal.value || !can('asset:stocktake:update')))
-const stocktakeProgresses = computed(() => Array.from(new Set([
-  '未开始', '盘点中', '待审核', '待盈亏处理', '已完成', '已归档', '已撤回',
-  ...rows.value.map((item) => stocktakeProgress(item))
-].filter(Boolean))))
+const stocktakeProgresses = computed(() => ['未开始', '盘点中', '已完成', '已撤回'])
 const filteredRows = computed(() => rows.value.filter((item) => {
   const filter = stocktakeAdvanced
   const createdAt = formatStocktakeDate(stocktakeCreatedAt(item))
   return stocktakeTextMatches(item.id, filter.order)
-    && (!filter.progress || stocktakeProgress(item) === filter.progress)
+    && (!filter.progress || labelProgress(stocktakeProgress(item)) === filter.progress)
     && stocktakeTextMatches(item.name, filter.name)
     && stocktakeTextMatches(`${item.type || ''} ${stocktakeType(item)}`, filter.type)
     && (!filter.createdRange?.[0] || createdAt >= filter.createdRange[0])
@@ -215,7 +212,7 @@ const filteredRows = computed(() => rows.value.filter((item) => {
 }))
 const mobileTaskQuery = ref('')
 const mobileTaskTab = ref<'OPEN' | 'DONE'>('OPEN')
-const stocktakeTaskGroup = (item: BusinessRecord): 'OPEN' | 'DONE' => ['已完成', '已归档', '已撤回'].includes(stocktakeProgress(item)) ? 'DONE' : 'OPEN'
+const stocktakeTaskGroup = (item: BusinessRecord): 'OPEN' | 'DONE' => ['已完成', '已撤回'].includes(labelProgress(stocktakeProgress(item))) ? 'DONE' : 'OPEN'
 const mobileTaskRows = computed(() => {
   const query = mobileTaskQuery.value.trim()
   return filteredRows.value.filter((item) => {
@@ -897,8 +894,7 @@ function stocktakePlanAt(item: BusinessRecord): string {
   return start ? `${start}${end ? ` 至 ${end}` : ''}` : '-'
 }
 function stocktakeProgressClass(progress: string): string {
-  if (progress === '已归档' || progress === '已完成') return 'success'
-  if (progress === '待审核' || progress === '待盈亏处理') return 'warning'
+  if (progress === '已完成') return 'success'
   if (progress === '已撤回') return 'muted'
   return 'blue'
 }
@@ -1021,7 +1017,11 @@ function labelResult(result: string | undefined): string {
   return ({ PENDING: '未盘', FOUND: '正常', SUSPECT: '存疑', LOSS: '盘亏', GAIN: '盘盈' } as Record<string, string>)[result || 'PENDING'] || result || '未盘'
 }
 
-function labelProgress(progress: string | undefined): string { return progress || '未开始' }
+function labelProgress(progress: string | undefined): string {
+  const value = String(progress || '未开始')
+  if (value === '未开始' || value === '已撤回') return value
+  return ['待盈亏处理', '已完成', '已归档'].includes(value) ? '已完成' : '盘点中'
+}
 function resultClass(result: string | undefined): string {
   return ({ PENDING: 'muted', FOUND: 'success', SUSPECT: 'warning', LOSS: 'danger', GAIN: 'info' } as Record<string, string>)[result || 'PENDING'] || 'muted'
 }
@@ -1532,7 +1532,7 @@ onMounted(() => void load())
                 <td class="stocktake-select-cell"><input type="checkbox" :aria-label="`选择${item.id}`" :checked="selectedTaskIds.includes(item.id)" @change="toggleTaskSelection(item.id, ($event.target as HTMLInputElement).checked)"></td>
                 <td v-for="column in displayedStocktakeColumns" :key="column.key" :data-column-key="column.key" :data-label="column.label">
                   <button v-if="column.key === 'order'" class="link stocktake-order-link" type="button" @click="openDetail(item)">{{ item.id }}</button>
-                  <span v-else-if="column.key === 'status'" class="tag" :class="stocktakeProgressClass(stocktakeProgress(item))">{{ stocktakeProgress(item) }}</span>
+                  <span v-else-if="column.key === 'status'" class="tag" :class="stocktakeProgressClass(labelProgress(stocktakeProgress(item)))">{{ labelProgress(stocktakeProgress(item)) }}</span>
                   <button v-else-if="column.key === 'name'" class="link stocktake-name-link" type="button" @click="openDetail(item)">{{ item.name || '-' }}</button>
                   <span v-else-if="column.key === 'type'">{{ stocktakeType(item) }}</span>
                   <span v-else-if="column.key === 'manager'">{{ item.manager || item.owner || '-' }}</span>
