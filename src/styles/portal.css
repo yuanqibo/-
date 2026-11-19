@@ -9947,6 +9947,106 @@ button.self-service-category-chip.more:hover {
   font-size: 12px;
 }
 
+.stocktake-detail-list-table th.stocktake-actions-sticky,
+.stocktake-detail-list-table td.stocktake-actions-sticky {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: #fff;
+  box-shadow: -6px 0 8px -8px rgba(15, 23, 42, .35);
+}
+
+.stocktake-detail-list-table thead th.stocktake-actions-sticky { z-index: 3; }
+
+.stocktake-detail-list-table tbody tr:hover td.stocktake-actions-sticky { background: #f8fafc; }
+
+.stocktake-detail-list-table .stocktake-actions-sticky .stocktake-more-action {
+  margin-left: 8px;
+  padding: 0 4px;
+  letter-spacing: 1px;
+}
+
+.stocktake-asset-detail-dialog .el-dialog__body {
+  max-height: 72vh;
+  overflow-y: auto;
+  padding-top: 8px;
+}
+
+.stocktake-asset-detail-section {
+  padding: 0 0 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px dashed #e5e7eb;
+}
+
+.stocktake-asset-detail-section h3 {
+  margin: 0 0 12px;
+  color: #111827;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.stocktake-asset-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+
+.stocktake-asset-detail-grid > div {
+  display: flex;
+  min-width: 0;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.stocktake-asset-detail-grid span {
+  flex: 0 0 auto;
+  color: #6b7280;
+}
+
+.stocktake-asset-detail-grid strong {
+  min-width: 0;
+  overflow: hidden;
+  color: #111827;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stocktake-asset-detail-grid .stocktake-asset-detail-wide { grid-column: 1 / -1; }
+
+.stocktake-asset-detail-image {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  padding: 12px;
+  border: 1px dashed #d0d5dd;
+  border-radius: 8px;
+  background: #f9fafb;
+}
+
+.stocktake-asset-detail-image img {
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.stocktake-asset-detail-empty { color: #98a2b3; font-size: 13px; }
+
+.stocktake-asset-detail-operations { overflow-x: auto; }
+
+.stocktake-asset-detail-operations table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 12px; }
+
+.stocktake-asset-detail-operations th,
+.stocktake-asset-detail-operations td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #eef2f6;
+  text-align: left;
+}
+
+.stocktake-asset-detail-operations th { color: #667085; font-weight: 600; background: #f9fafb; }
+
 .stocktake-detail-drawer .stocktake-items th,
 .stocktake-detail-drawer .stocktake-items td {
   height: auto;

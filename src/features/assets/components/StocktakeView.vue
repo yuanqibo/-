@@ -12,12 +12,12 @@ import { getStocktakeOrganizationConsole } from '../../organization/api/organiza
 import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 import type { OrganizationNode } from '../../organization/types/organization-directory'
 import { ASSET_PURCHASE_METHOD_OPTIONS } from '../types/assets'
-import type { BusinessRecord, CatalogNode, DirectoryPerson, StocktakeCategoryScope, StocktakeItem, StocktakeLocationScope, StocktakeOrganizationScope, StocktakeScope } from '../types/assets'
+import type { AssetOperationRecord, BusinessRecord, CatalogNode, DirectoryPerson, StocktakeCategoryScope, StocktakeItem, StocktakeLocationScope, StocktakeOrganizationScope, StocktakeScope } from '../types/assets'
 
 const props = defineProps<{ mobile?: boolean }>()
 
 const {
-  state, assets, business, store, load, createStocktake, withdrawStocktake, countStocktakeAsset,
+  state, assets, operations, business, store, load, createStocktake, withdrawStocktake, countStocktakeAsset,
   addStocktakeGain, resolveStocktakeException, reviewStocktakeAsset, reviewStocktakeAssets,
   submitEmployeeStocktake, completeStocktake, settleStocktake
 } = useAssets()
@@ -47,6 +47,8 @@ const selectedTaskIds = ref<string[]>([])
 const employeeTaskTab = ref<'PENDING' | 'SUBMITTED'>('PENDING')
 const expandedEmployeeTaskIds = ref<Set<string>>(new Set())
 const employeeOwnership = ref<'MINE' | 'NOT_MINE'>('MINE')
+const assetDetailOpen = ref(false)
+const assetDetailTarget = ref<StocktakeItem | null>(null)
 
 type StocktakeColumnKey = 'order' | 'status' | 'name' | 'type' | 'manager' | 'reviewer' | 'plannedAt' | 'creator' | 'createdAt' | 'actions'
 type StocktakeColumn = { key: StocktakeColumnKey; label: string; width: number; required?: boolean; defaultVisible?: boolean }
@@ -1059,6 +1061,51 @@ function openDetail(item: BusinessRecord, tab: 'items' | 'employees' | 'exceptio
   detailTab.value = tab
   detailId.value = item.id
 }
+const assetDetailAsset = computed(() => {
+  const target = assetDetailTarget.value
+  if (!target) return null
+  return assets.value.find(asset => asset.id === target.assetId)
+    || assets.value.find(asset => Boolean(target.assetCode)
+      && String(asset.assetCode || asset.legacyAssetCode || '') === String(target.assetCode))
+    || null
+})
+const assetDetailSnapshot = computed(() => recordValue(assetDetailTarget.value?.assetSnapshot))
+const assetDetailImage = computed(() => String(
+  assetDetailTarget.value?.photo || assetDetailAsset.value?.image || assetDetailSnapshot.value.image || ''
+))
+const assetDetailOperations = computed(() => {
+  const target = assetDetailTarget.value
+  if (!target) return []
+  return operations.value
+    .filter(record => record.assetId === target.assetId
+      || Boolean(target.assetCode) && record.assetCode === target.assetCode)
+    .slice()
+    .sort((left, right) => String(right.date || right.createdAt || '').localeCompare(String(left.date || left.createdAt || '')))
+    .slice(0, 20)
+})
+function assetDetailValue(key: string): string {
+  const record = assetDetailAsset.value as Record<string, unknown> | null
+  const target = assetDetailTarget.value as Record<string, unknown> | null
+  const value = record?.[key] ?? assetDetailSnapshot.value[key] ?? target?.[key]
+  if (value === null || value === undefined || value === '') return '-'
+  return String(value)
+}
+function assetDetailOperationLabel(record: AssetOperationRecord): string {
+  return ({
+    INBOUND: '资产入库', RECEIVE: '资产领用', RETURN: '资产退库',
+    BORROW: '资产借用', BORROW_RETURN: '借用归还', HANDOVER: '资产交接'
+  } as Record<string, string>)[record.type] || record.type
+}
+function assetDetailOperationContent(record: AssetOperationRecord): string {
+  const content = String(record.note || record.noticeContent || record.rejectionReason || '').trim()
+  if (content) return content
+  const status = String(record.assetStatusAfter || record.status || '').trim()
+  return status ? `资产状态：${status}` : '-'
+}
+function openStocktakeAssetDetail(item: StocktakeItem): void {
+  assetDetailTarget.value = item
+  assetDetailOpen.value = true
+}
 function openEmployeeCount(task: BusinessRecord, item: StocktakeItem): void {
   detailId.value = task.id
   openCount(item)
@@ -1709,23 +1756,36 @@ onMounted(() => void load())
           </table>
           <table v-else v-resizable-columns="'assets:stocktake:detail-v1'" class="asset-list-table stocktake-detail-list-table" :style="props.mobile ? undefined : { minWidth: `${stocktakeDetailTableMinWidth}px` }">
             <colgroup><col style="width: 38px"><col v-for="column in displayedStocktakeDetailColumns" :key="column.key" :style="{ width: `${column.width}px` }"><col style="width: 156px"></colgroup>
-            <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选可审核资产" :checked="allReviewableSelected" :disabled="!reviewableDetailItems.length" @change="toggleAllReviewable(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key">{{ column.label }}</th><th style="width: 156px">操作</th></tr></thead>
+            <thead><tr><th class="stocktake-select-cell"><input type="checkbox" aria-label="全选可审核资产" :checked="allReviewableSelected" :disabled="!reviewableDetailItems.length" @change="toggleAllReviewable(($event.target as HTMLInputElement).checked)"></th><th v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key">{{ column.label }}</th><th :class="{ 'stocktake-actions-sticky': !props.mobile }" style="width: 156px">操作</th></tr></thead>
             <tbody>
               <tr v-for="item in detailItems" :key="item.assetId" :class="{ 'stocktake-fields-expanded': expandedDetailIds.includes(item.assetId) }">
                 <td class="stocktake-select-cell"><el-checkbox v-if="isReviewableStocktakeItem(item)" v-model="selectedReviewIds" :label="item.assetId" aria-label="选择批量审核资产" /></td>
                 <td v-for="column in displayedStocktakeDetailColumns" :key="column.key" :data-column-key="column.key" :data-label="column.label">
                   <span v-if="column.key === 'result'" class="tag" :class="resultClass(item.result)">{{ stocktakeDetailCell(item, column.key) }}</span>
                   <span v-else-if="column.key === 'reviewStatus'" class="tag" :class="item.reviewStatus === 'APPROVED' ? 'success' : item.reviewStatus === 'REJECTED' ? 'danger' : 'warning'">{{ stocktakeDetailCell(item, column.key) }}</span>
+                  <button v-else-if="column.key === 'assetCode'" class="link stocktake-asset-code-link" type="button" @click="openStocktakeAssetDetail(item)">{{ stocktakeDetailCell(item, column.key) }}</button>
                   <span v-else>{{ stocktakeDetailCell(item, column.key) }}</span>
                 </td>
-                <td class="stocktake-item-actions">
+                <td class="stocktake-item-actions" :class="{ 'stocktake-actions-sticky': !props.mobile }">
                   <button v-if="props.mobile" class="btn" type="button" :aria-expanded="expandedDetailIds.includes(item.assetId)" @click="toggleDetailFields(item.assetId)">{{ expandedDetailIds.includes(item.assetId) ? '收起信息' : '完整信息' }}</button>
-                  <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" @click="openCount(item)">{{ item.result === 'PENDING' || item.reviewStatus === 'REJECTED' ? '盘点' : '重盘' }}</button>
-                  <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result !== 'LOSS'" class="btn" type="button" @click="openCountAs(item, 'LOSS')">标记盘亏</button>
-                  <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result === 'LOSS'" class="btn" type="button" @click="cancelLoss(item)">取消盘亏</button>
-                  <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result === 'SUSPECT' && !item.exceptionResolved" class="btn" type="button" @click="resolveException(item)">处理异常</button>
-                  <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" class="btn" type="button" @click="review(item, 'APPROVED')">通过</button>
-                  <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" class="btn" type="button" @click="review(item, 'REJECTED')">驳回</button>
+                  <template v-if="props.mobile">
+                    <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" @click="openCount(item)">{{ item.result === 'PENDING' || item.reviewStatus === 'REJECTED' ? '盘点' : '重盘' }}</button>
+                    <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result !== 'LOSS'" class="btn" type="button" @click="openCountAs(item, 'LOSS')">标记盘亏</button>
+                    <button v-if="can('asset:stocktake:count') && isEditable(detail.progress) && item.result === 'LOSS'" class="btn" type="button" @click="cancelLoss(item)">取消盘亏</button>
+                    <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result === 'SUSPECT' && !item.exceptionResolved" class="btn" type="button" @click="resolveException(item)">处理异常</button>
+                    <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" class="btn" type="button" @click="review(item, 'APPROVED')">通过</button>
+                    <button v-if="can('asset:stocktake:update') && isEditable(detail.progress) && item.result !== 'PENDING' && item.reviewStatus !== 'APPROVED' && (item.result !== 'SUSPECT' || item.exceptionResolved)" class="btn" type="button" @click="review(item, 'REJECTED')">驳回</button>
+                  </template>
+                  <template v-else>
+                    <button v-if="can('asset:stocktake:count') && isEditable(detail.progress)" class="link stocktake-count-action" type="button" @click="openCount(item)">{{ item.result === 'PENDING' || item.reviewStatus === 'REJECTED' ? '盘点' : '重盘' }}</button>
+                    <el-dropdown v-if="can('asset:stocktake:count') && isEditable(detail.progress)" trigger="click">
+                      <button class="link stocktake-more-action" type="button" aria-label="更多操作">...</button>
+                      <template #dropdown><el-dropdown-menu>
+                        <el-dropdown-item @click="openCountAs(item, 'SUSPECT')">存疑</el-dropdown-item>
+                        <el-dropdown-item @click="openStocktakeAssetDetail(item)">审核</el-dropdown-item>
+                      </el-dropdown-menu></template>
+                    </el-dropdown>
+                  </template>
                 </td>
               </tr>
               <tr v-if="!detailItems.length" class="empty-row"><td :colspan="displayedStocktakeDetailColumns.length + 2">当前筛选条件下没有资产。</td></tr>
@@ -1793,6 +1853,82 @@ onMounted(() => void load())
         </table>
       </section>
       <template #footer><el-button @click="createOpen = false">取消</el-button><el-button v-if="createStep === 2" @click="createStep = 1">上一步</el-button><el-button v-if="createStep === 1" type="primary" @click="nextCreateStep">下一步</el-button><el-button v-else type="primary" :loading="submitting" @click="submitCreate">创建盘点单</el-button></template>
+    </el-dialog>
+
+    <el-dialog v-model="assetDetailOpen" title="资产详情" width="min(1180px, 96vw)" class="stocktake-asset-detail-dialog" append-to-body>
+      <div v-if="assetDetailTarget" class="stocktake-asset-detail">
+        <section class="stocktake-asset-detail-section">
+          <h3>使用信息</h3>
+          <div class="stocktake-asset-detail-grid">
+            <div><span>人员姓名</span><strong>{{ assetDetailValue('owner') }}</strong></div>
+            <div><span>使用公司</span><strong>{{ assetDetailValue('company') }}</strong></div>
+            <div><span>使用部门</span><strong>{{ assetDetailValue('department') }}</strong></div>
+            <div><span>领用/借用日期</span><strong>{{ assetDetailValue('receiveDate') !== '-' ? assetDetailValue('receiveDate') : assetDetailValue('borrowDate') }}</strong></div>
+          </div>
+        </section>
+        <section class="stocktake-asset-detail-section">
+          <h3>基本信息</h3>
+          <div class="stocktake-asset-detail-grid">
+            <div><span>资产编码</span><strong class="mono">{{ assetDetailValue('assetCode') }}</strong></div>
+            <div><span>资产名称</span><strong>{{ assetDetailValue('name') }}</strong></div>
+            <div><span>资产分类</span><strong>{{ assetDetailValue('category') }}</strong></div>
+            <div><span>管理员</span><strong>{{ assetDetailValue('custodian') }}</strong></div>
+            <div><span>品牌</span><strong>{{ assetDetailValue('brand') }}</strong></div>
+            <div><span>型号</span><strong>{{ assetDetailValue('model') }}</strong></div>
+            <div><span>所属/承租公司</span><strong>{{ assetDetailValue('ownerCompany') }}</strong></div>
+            <div><span>资产状况</span><strong>{{ assetDetailValue('status') }}</strong></div>
+            <div><span>所在位置</span><strong>{{ assetDetailValue('location') }}</strong></div>
+            <div><span>使用期限</span><strong>{{ assetDetailValue('usageMonths') }}</strong></div>
+            <div><span>金额</span><strong>{{ assetDetailValue('price') }}</strong></div>
+            <div><span>购置/起租日期</span><strong>{{ assetDetailValue('purchaseDate') }}</strong></div>
+            <div><span>供应商</span><strong>{{ assetDetailValue('supplier') }}</strong></div>
+            <div><span>订单号</span><strong>{{ assetDetailValue('orderNo') }}</strong></div>
+            <div><span>计量单位</span><strong>{{ assetDetailValue('unit') }}</strong></div>
+            <div><span>购置方式</span><strong>{{ assetDetailValue('purchaseMethod') }}</strong></div>
+            <div class="stocktake-asset-detail-wide"><span>盘点备注</span><strong>{{ assetDetailTarget?.note || assetDetailValue('note') }}</strong></div>
+          </div>
+        </section>
+        <section class="stocktake-asset-detail-section">
+          <h3>资产图片</h3>
+          <div class="stocktake-asset-detail-image">
+            <img v-if="assetDetailImage" :src="assetDetailImage" alt="资产图片">
+            <div v-else class="stocktake-asset-detail-empty">暂无图片</div>
+          </div>
+        </section>
+        <section class="stocktake-asset-detail-section">
+          <h3>扩展信息</h3>
+          <div class="stocktake-asset-detail-grid">
+            <div><span>设备序列号</span><strong>{{ assetDetailValue('sn') }}</strong></div>
+            <div class="stocktake-asset-detail-wide"><span>扩展信息</span><strong>{{ assetDetailValue('extendedInfo') }}</strong></div>
+          </div>
+        </section>
+        <section class="stocktake-asset-detail-section">
+          <h3>操作记录</h3>
+          <div class="stocktake-asset-detail-operations">
+            <table><thead><tr><th>操作时间</th><th>操作人</th><th>渠道</th><th>操作类型</th><th>操作内容</th></tr></thead><tbody>
+              <tr v-for="record in assetDetailOperations" :key="record.id">
+                <td>{{ formatStocktakeDateTime(record.date || record.createdAt) }}</td>
+                <td>{{ record.operator || '-' }}</td>
+                <td>{{ record.sourceType || '系统' }}</td>
+                <td>{{ assetDetailOperationLabel(record) }}</td>
+                <td :title="assetDetailOperationContent(record)">{{ assetDetailOperationContent(record) }}</td>
+              </tr>
+              <tr v-if="!assetDetailOperations.length"><td colspan="5" class="empty-row">暂无操作记录</td></tr>
+            </tbody></table>
+          </div>
+        </section>
+      </div>
+      <template #footer>
+        <el-button @click="assetDetailOpen = false">关闭</el-button>
+        <template v-if="detail && assetDetailTarget && isEditable(detail.progress)">
+          <el-button v-if="can('asset:stocktake:count') && assetDetailTarget.result === 'LOSS'" type="danger" plain @click="cancelLoss(assetDetailTarget)">取消盘亏</el-button>
+          <el-button v-else-if="can('asset:stocktake:count')" type="danger" plain @click="openCountAs(assetDetailTarget, 'LOSS')">标记盘亏</el-button>
+          <el-button v-if="can('asset:stocktake:count')" @click="openCountAs(assetDetailTarget, 'SUSPECT')">存疑</el-button>
+          <el-button v-if="can('asset:stocktake:update') && assetDetailTarget.result === 'SUSPECT' && !assetDetailTarget.exceptionResolved" @click="resolveException(assetDetailTarget)">处理异常</el-button>
+          <el-button v-if="can('asset:stocktake:update') && assetDetailTarget.result !== 'PENDING' && assetDetailTarget.reviewStatus !== 'APPROVED' && (assetDetailTarget.result !== 'SUSPECT' || assetDetailTarget.exceptionResolved)" type="danger" @click="review(assetDetailTarget, 'REJECTED')">审核驳回</el-button>
+          <el-button v-if="can('asset:stocktake:update') && assetDetailTarget.result !== 'PENDING' && assetDetailTarget.reviewStatus !== 'APPROVED' && (assetDetailTarget.result !== 'SUSPECT' || assetDetailTarget.exceptionResolved)" type="primary" @click="review(assetDetailTarget, 'APPROVED')">审核通过</el-button>
+        </template>
+      </template>
     </el-dialog>
 
     <el-dialog v-model="countOpen" :class="{ 'stocktake-mobile-layer': props.mobile, 'stocktake-employee-count-dialog': isEmployeeCount() && !isGainForm, 'stocktake-count-dialog': !props.mobile && (!isEmployeeCount() || isGainForm) }" :modal-class="isEmployeeCount() && !isGainForm ? 'stocktake-employee-count-overlay' : undefined" :title="isEmployeeCount() && !isGainForm ? '确认盘点' : isGainForm ? '新增盘盈资产' : '登记盘点结果'" :width="props.mobile ? '100%' : isEmployeeCount() && !isGainForm ? 'min(980px, calc(100vw - 32px))' : 'min(920px, calc(100vw - 24px))'" append-to-body>
