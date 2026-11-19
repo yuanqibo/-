@@ -9689,11 +9689,8 @@ button.self-service-category-chip.more:hover {
 
 .stocktake-list-table .tag.stocktake-status-progress,
 .stocktake-list-table .tag.stocktake-status-done {
-  min-width: 68px;
-  justify-content: center;
   border-radius: 3px;
   color: #fff;
-  font-weight: 600;
 }
 
 .stocktake-list-table .tag.stocktake-status-progress { background: #1aa3e0; }

@@ -477,9 +477,26 @@ class StocktakeServiceTest {
         assertThat(updated.item().path("plannedStart").asText()).isEqualTo("2026-11-20");
         assertThat(updated.item().path("progress").asText()).isEqualTo("盘点中");
 
+        BusinessDataRepository.Snapshot snapshot = businessData.find("stocktakes").orElseThrow();
+        com.fasterxml.jackson.databind.node.ArrayNode tasks =
+            (com.fasterxml.jackson.databind.node.ArrayNode) snapshot.document().deepCopy();
+        tasks.forEach(value -> {
+            if (id.equals(value.path("id").asText())) ((ObjectNode) value).put("progress", "已完成");
+        });
+        businessData.update("stocktakes", tasks, snapshot.version()).orElseThrow();
+        assertThatThrownBy(() -> stocktakes.remove(id))
+            .isInstanceOf(IllegalArgumentException.class);
+
+        BusinessDataRepository.Snapshot restored = businessData.find("stocktakes").orElseThrow();
+        com.fasterxml.jackson.databind.node.ArrayNode openTasks =
+            (com.fasterxml.jackson.databind.node.ArrayNode) restored.document().deepCopy();
+        openTasks.forEach(value -> {
+            if (id.equals(value.path("id").asText())) ((ObjectNode) value).put("progress", "盘点中");
+        });
+        businessData.update("stocktakes", openTasks, restored.version()).orElseThrow();
         stocktakes.remove(id);
         businessData.find("stocktakes")
-            .ifPresent(snapshot -> assertThat(snapshot.document().findValuesAsText("id")).doesNotContain(id));
+            .ifPresent(remaining -> assertThat(remaining.document().findValuesAsText("id")).doesNotContain(id));
     }
 
     private void insertLocationAsset(String id, String locationId, String location) {

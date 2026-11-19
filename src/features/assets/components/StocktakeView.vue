@@ -1775,7 +1775,7 @@ onMounted(() => void load())
                     <el-dropdown v-if="!props.mobile" trigger="click">
                       <button class="link stocktake-row-more" type="button" aria-label="盘点单操作">...<el-icon><ArrowDown /></el-icon></button>
                       <template #dropdown><el-dropdown-menu>
-                        <el-dropdown-item v-if="can('asset:stocktake:update')" @click="removeStocktake(item)">删除</el-dropdown-item>
+                        <el-dropdown-item v-if="can('asset:stocktake:update') && isEditable(item.progress)" @click="removeStocktake(item)">删除</el-dropdown-item>
                         <el-dropdown-item @click="showStocktakeScope(item)">盘点范围</el-dropdown-item>
                         <el-dropdown-item @click="downloadStocktakeReport(item)">下载盘点报告</el-dropdown-item>
                       </el-dropdown-menu></template>

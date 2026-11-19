@@ -211,6 +211,7 @@ public class StocktakeService {
             boolean removed = false;
             for (int index = 0; index < tasks.size(); index++) {
                 if (id.equals(tasks.get(index).path("id").asText())) {
+                    if (tasks.get(index).isObject()) ensureOpen((ObjectNode) tasks.get(index));
                     tasks.remove(index);
                     removed = true;
                     break;
