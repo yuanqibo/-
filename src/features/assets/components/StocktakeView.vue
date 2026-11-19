@@ -1777,6 +1777,7 @@ onMounted(() => void load())
                       <template #dropdown><el-dropdown-menu>
                         <el-dropdown-item v-if="can('asset:stocktake:update') && isEditable(item.progress)" @click="removeStocktake(item)">删除</el-dropdown-item>
                         <el-dropdown-item @click="showStocktakeScope(item)">盘点范围</el-dropdown-item>
+                        <el-dropdown-item v-if="item.progress === '待盈亏处理' || item.settlementStatus === 'APPLIED'" @click="openDetail(item, 'settlement')">盈亏处理</el-dropdown-item>
                         <el-dropdown-item @click="downloadStocktakeReport(item)">下载盘点报告</el-dropdown-item>
                       </el-dropdown-menu></template>
                     </el-dropdown>
@@ -1893,7 +1894,7 @@ onMounted(() => void load())
             <button class="btn" type="button" @click="detailTab = 'exceptions'">异常情况</button>
             <el-dropdown trigger="click">
               <button class="stocktake-more-button" type="button" aria-label="更多操作"><el-icon><MoreFilled /></el-icon></button>
-              <template #dropdown><el-dropdown-menu><el-dropdown-item @click="detailTab = 'items'">盘点资产清单</el-dropdown-item><el-dropdown-item v-if="detail.type === 'EMPLOYEE'" @click="detailTab = 'employees'">员工盘点查询</el-dropdown-item><el-dropdown-item @click="detailTab = 'exceptions'">异常处理</el-dropdown-item><el-dropdown-item v-if="detail.progress === '待盈亏处理' || detail.settlementStatus === 'APPLIED'" @click="detailTab = 'settlement'">盈亏处理</el-dropdown-item><el-dropdown-item v-if="can('asset:stocktake:update') && isEditable(detail.progress)" @click="withdraw(detail)">撤回盘点</el-dropdown-item></el-dropdown-menu></template>
+              <template #dropdown><el-dropdown-menu><el-dropdown-item @click="detailTab = 'items'">盘点资产清单</el-dropdown-item><el-dropdown-item v-if="detail.type === 'EMPLOYEE'" @click="detailTab = 'employees'">员工盘点查询</el-dropdown-item><el-dropdown-item @click="detailTab = 'exceptions'">异常处理</el-dropdown-item><el-dropdown-item v-if="detail.progress === '待盈亏处理' || detail.progress === '已完成' || detail.settlementStatus === 'APPLIED'" @click="detailTab = 'settlement'">盈亏处理</el-dropdown-item><el-dropdown-item v-if="can('asset:stocktake:update') && isEditable(detail.progress)" @click="withdraw(detail)">撤回盘点</el-dropdown-item></el-dropdown-menu></template>
             </el-dropdown>
             <button v-if="props.mobile && can('asset:stocktake:count') && isEditable(detail.progress)" class="btn" type="button" :disabled="scanBusy" @click="scanMobileAsset"><el-icon><FullScreen /></el-icon>{{ scanBusy ? '正在扫码' : '扫码盘点' }}</button>
             <el-input v-model="detailKeyword" class="stocktake-detail-search" clearable placeholder="模糊查询" :prefix-icon="Search" />

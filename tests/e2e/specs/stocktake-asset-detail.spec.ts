@@ -104,3 +104,42 @@ test('盘点资产编码打开资产详情且操作列固定', async ({ page, is
   await expect(page.getByRole('menuitem', { name: '存疑', exact: true })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: '审核', exact: true })).toBeVisible()
 })
+
+test('已完成盘点操作列只保留范围、盈亏处理和报告', async ({ page, isMobile }) => {
+  test.skip(Boolean(isMobile), '桌面端交互')
+  await installApiMocks(page)
+  const doneTask = {
+    id: 'STK-DONE', name: '已完成盘点', type: 'NORMAL', manager: '测试管理员', reviewer: '测试管理员',
+    progress: '待盈亏处理', total: 1, checked: 1, settlementStatus: 'APPLIED',
+    items: [{
+      assetId: 'AST-0002', assetCode: '010100625', name: '已盘笔记本', category: '笔记本电脑',
+      owner: '李四', company: '默认公司', department: '行政管理', location: '杭州公司',
+      result: 'LOSS', reviewStatus: 'APPROVED', assetSnapshot: { name: '已盘笔记本' }
+    }]
+  }
+  await page.route(url => url.pathname === '/api/business-data' || url.pathname.startsWith('/api/business-data/stocktakes'), async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/business-data' && request.method() === 'GET') {
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ values: { stocktakes: [doneTask], requests: [], consumables: [], repairs: [], contracts: [] }, versions: {} })
+      })
+    }
+    return route.fallback()
+  })
+
+  await page.goto('/assets/stocktake')
+  const row = page.locator('.stocktake-list-table tbody tr').filter({ hasText: '已完成盘点' })
+  await expect(row).toContainText('已完成')
+  await expect(row.locator('.stocktake-row-edit')).toHaveCount(0)
+  await row.locator('.stocktake-row-more').click()
+  await expect(page.getByRole('menuitem', { name: '盘点范围', exact: true })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '盈亏处理', exact: true })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '下载盘点报告', exact: true })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '删除', exact: true })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: '盈亏处理', exact: true }).click()
+  const drawer = page.locator('.stocktake-detail-drawer:visible')
+  await expect(drawer).toContainText('已完成盘点')
+  await expect(drawer.locator('.stocktake-settlement')).toBeVisible()
+})
