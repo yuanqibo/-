@@ -3220,9 +3220,10 @@ button.asset-code-rule-field-name {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 40mm;
-  height: 60mm;
+  width: var(--label-height, var(--label-template-height, 30mm));
+  height: var(--label-width, var(--label-template-width, 40mm));
   display: block;
+  object-fit: contain;
   transform: translate(-50%, -50%) rotate(-90deg);
   transform-origin: center;
 }
@@ -16541,10 +16542,10 @@ body.is-resizing-column * {
 
 .access-template-svg-print-content {
   position: absolute;
-  left: 1mm;
-  top: 1mm;
-  right: 1mm;
-  bottom: 1mm;
+  left: 0.5mm;
+  top: 0.5mm;
+  right: 0.5mm;
+  bottom: 0.5mm;
   box-sizing: border-box;
   display: block;
   margin: 0;
