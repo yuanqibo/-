@@ -16541,23 +16541,24 @@ body.is-resizing-column * {
 
 .access-template-svg-print-content {
   position: absolute;
-  left: 5mm;
-  top: 3mm;
-  right: auto;
-  bottom: auto;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
   box-sizing: border-box;
   display: block;
-  width: 53mm;
-  height: 34mm;
+  width: 100%;
+  height: 100%;
   margin: 0;
   overflow: hidden;
   background: #ffffff;
+  transform: translate(var(--label-offset-x, 0mm), var(--label-offset-y, 0mm));
 }
 
 .access-template-svg-print {
   display: block;
-  width: 53mm;
-  height: 34mm;
+  width: 100%;
+  height: 100%;
   overflow: visible;
   background: #ffffff;
   color: #000000;
@@ -19001,12 +19002,12 @@ td .asset-code-text {
   html,
   body,
   body.printing-asset-labels {
-    width: 60mm !important;
-    height: 40mm !important;
-    min-width: 60mm !important;
-    min-height: 40mm !important;
-    max-width: 60mm !important;
-    max-height: 40mm !important;
+    width: var(--asset-label-page-width, 40mm) !important;
+    height: var(--asset-label-page-height, 30mm) !important;
+    min-width: var(--asset-label-page-width, 40mm) !important;
+    min-height: var(--asset-label-page-height, 30mm) !important;
+    max-width: var(--asset-label-page-width, 40mm) !important;
+    max-height: var(--asset-label-page-height, 30mm) !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
@@ -19103,20 +19104,20 @@ td .asset-code-text {
   body.printing-asset-labels .asset-label-print-workspace,
   body.printing-asset-labels .asset-label-print-area,
   body.printing-asset-labels .asset-label-sheet {
-    width: 60mm !important;
-    height: 40mm !important;
-    min-width: 60mm !important;
-    min-height: 40mm !important;
-    max-width: 60mm !important;
-    max-height: 40mm !important;
+    width: var(--asset-label-page-width, 40mm) !important;
+    height: var(--asset-label-page-height, 30mm) !important;
+    min-width: var(--asset-label-page-width, 40mm) !important;
+    min-height: var(--asset-label-page-height, 30mm) !important;
+    max-width: var(--asset-label-page-width, 40mm) !important;
+    max-height: var(--asset-label-page-height, 30mm) !important;
   }
 
   body.printing-asset-labels .asset-label-sheet {
     display: grid !important;
     grid-template-columns: repeat(var(--label-columns), var(--label-width));
     gap: var(--label-row-gap) var(--label-column-gap);
-    width: 60mm !important;
-    height: 40mm !important;
+    width: var(--asset-label-page-width, 40mm) !important;
+    height: var(--asset-label-page-height, 30mm) !important;
     min-height: 0 !important;
     padding: 0 !important;
     border: 0 !important;
@@ -19138,8 +19139,8 @@ td .asset-code-text {
   }
 
   body.printing-asset-labels .asset-print-label {
-    width: 60mm !important;
-    height: 40mm !important;
+    width: var(--label-width, 40mm) !important;
+    height: var(--label-height, 30mm) !important;
     margin: 0 !important;
     border: 0 !important;
     border-radius: 0 !important;

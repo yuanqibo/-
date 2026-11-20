@@ -20,8 +20,8 @@ describe('asset labels shared with AMS', () => {
     })
     const labels = wrapper.findAll('.asset-print-label')
     expect(labels.every(label => label.classes().includes('is-access-template'))).toBe(true)
-    expect(wrapper.get('.asset-label-sheet').attributes('style')).toContain('--label-width: 60mm')
-    expect(wrapper.get('.asset-label-sheet').attributes('style')).toContain('--label-height: 40mm')
+    expect(wrapper.get('.asset-label-sheet').attributes('style')).toContain('--label-width: 40mm')
+    expect(wrapper.get('.asset-label-sheet').attributes('style')).toContain('--label-height: 30mm')
     for (const [index, code] of ['010100123', '000008', '000009'].entries()) {
       const qr = labels[index].find('svg[aria-label="' + code + '"]')
       expect(qr.exists()).toBe(true)

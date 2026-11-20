@@ -53,7 +53,7 @@ const fieldLabels: Record<string, string> = {
 
 const presets: Record<string, Omit<LabelSettings, 'templateKey' | 'fieldFontSizes'>> = {
   access: {
-    labelWidth: 60, labelHeight: 40, logoWidth: 0, logoHeight: 0, logoScale: 100, logoText: '', logoImage: '', qrSize: 17,
+    labelWidth: 40, labelHeight: 30, logoWidth: 0, logoHeight: 0, logoScale: 100, logoText: '', logoImage: '', qrSize: 17,
     qrTextGap: 0, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 10, columns: 1, rows: 1, columnGap: 0, rowGap: 0,
     fields: ['id', 'model'], scanFields: [], customFields: '', showLogo: false, ownershipText: '此资产归Access集团所有'
   }
@@ -86,7 +86,7 @@ const normalizedSettings = computed<LabelSettings>(() => {
   const customSettings = customTemplate.value?.settings && typeof customTemplate.value.settings === 'object'
     ? customTemplate.value.settings as Record<string, unknown>
     : {}
-  const source = customTemplate.value ? { ...customSettings, ...props.settings } : {}
+  const source = { ...customSettings, ...props.settings }
   const fontSize = clampNumber(source.fontSize, defaults.fontSize, 5, 22)
   const rawFontSizes = Array.isArray(source.fieldFontSizes) ? source.fieldFontSizes : String(source.fieldFontSizes || '').split(',')
   const fields = stringList(source.fields, defaults.fields).slice(0, key === 'full' ? 2 : 24)

@@ -1715,7 +1715,7 @@ const printNow = (options: LabelPrintOptions = {}): void => {
   document.getElementById('asset-label-print-page-size')?.remove()
   const pageStyle = document.createElement('style')
   pageStyle.id = 'asset-label-print-page-size'
-  pageStyle.textContent = `@page { size: ${pageWidth}mm ${pageHeight}mm; margin: 0; } @media print { html, body { margin: 0 !important; overflow: visible !important; } }`
+  pageStyle.textContent = `:root { --asset-label-page-width: ${pageWidth}mm; --asset-label-page-height: ${pageHeight}mm; } @page { size: ${pageWidth}mm ${pageHeight}mm; margin: 0; } @media print { html, body { margin: 0 !important; overflow: visible !important; } }`
   document.head.appendChild(pageStyle)
   const cleanup = (): void => {
     document.body.classList.remove('printing-asset-labels')

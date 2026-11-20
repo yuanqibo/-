@@ -2796,7 +2796,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(labelPage.locator('.asset-label-template-left')).toBeVisible()
     await expect(labelPage.locator('.asset-label-template-right')).toBeVisible()
     await expect(labelPage.locator('.asset-label-template-card')).toHaveCount(1)
-    await expect(labelPage.getByText('60*40mm', { exact: true })).toBeVisible()
+    await expect(labelPage.getByText('40*30mm', { exact: true })).toBeVisible()
     await expect(labelPage.getByText('Access资产标签', { exact: true })).toBeVisible()
     for (const name of ['标准资产标签', '小型二维码标签', '大号信息标签']) {
       await expect(labelPage.getByText(name, { exact: true })).toHaveCount(0)
@@ -2824,7 +2824,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(labelPage.getByRole('spinbutton', { name: '第1行字号' })).toHaveValue('11')
     await labelPage.getByRole('button', { name: '保 存', exact: true }).click()
     const labelRequest = [...state.requests].reverse().find((item) => item.method === 'POST' && item.path === '/api/store')
-    expect(labelRequest?.body).toMatchObject({ key: 'assetLabelPrintSettingsV2', value: { templateKey: 'access', labelWidth: 60, labelHeight: 40, fieldFontSizes: [11, 10] }, operation: 'save' })
+    expect(labelRequest?.body).toMatchObject({ key: 'assetLabelPrintSettingsV2', value: { templateKey: 'access', labelWidth: 40, labelHeight: 30, fieldFontSizes: [11, 10] }, operation: 'save' })
 
     await labelPage.getByRole('button', { name: '选择Access资产标签', exact: true }).click()
     await expect(labelPage.locator('.asset-label-template-field-row')).toHaveCount(2)

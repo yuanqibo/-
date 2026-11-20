@@ -58,7 +58,7 @@ const labelSettings = reactive<Record<string, unknown>>({})
 const customTemplates = ref<Array<Record<string, unknown>>>([])
 const accessTemplateUrl = '/assets/asset-code-template.svg'
 const builtInTemplates = [
-  { key: 'access', name: 'Access资产标签', settings: { labelWidth: 60, labelHeight: 40, logoWidth: 0, logoHeight: 0, logoScale: 100, logoText: '', logoImage: '', qrSize: 17, qrTextGap: 0, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 10, fieldFontSizes: [], columns: 1, rows: 1, columnGap: 0, rowGap: 0, fields: ['id', 'model'], scanFields: [], customFields: '', showLogo: false, ownershipText: '此资产归Access集团所有' } }
+  { key: 'access', name: 'Access资产标签', settings: { labelWidth: 40, labelHeight: 30, logoWidth: 0, logoHeight: 0, logoScale: 100, logoText: '', logoImage: '', qrSize: 17, qrTextGap: 0, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 10, fieldFontSizes: [], columns: 1, rows: 1, columnGap: 0, rowGap: 0, fields: ['id', 'model'], scanFields: [], customFields: '', showLogo: false, ownershipText: '此资产归Access集团所有' } }
 ]
 const templateOptions = computed(() => [
   ...builtInTemplates,
