@@ -161,9 +161,25 @@ const flattenCatalog = (nodes: CatalogNode[], parent: CatalogNode | null = null,
     ...flattenCatalog(node.children || [], node, pathParts)
   ]
 })
+/** A selected tree node scopes the table to itself and every descendant. */
+const collectCatalogIds = (node: CatalogNode): Set<string> => {
+  const ids = new Set<string>([node.id])
+  for (const child of node.children || []) {
+    for (const id of collectCatalogIds(child)) ids.add(id)
+  }
+  return ids
+}
 const catalogRows = computed(() => {
   const rows = flattenCatalog(catalog.value)
-  return rows.filter((row) => matchesPinyinSearch([row.name, row.code, row.parentName], catalogQuery.value))
+  const scope = selectedNode.value ? collectCatalogIds(selectedNode.value) : null
+  return rows.filter((row) => (!scope || scope.has(row.id))
+    && matchesPinyinSearch([row.name, row.code, row.parentName], catalogQuery.value))
+})
+watch(kind, () => { selectedNode.value = null })
+watch(catalog, (nodes) => {
+  const selected = selectedNode.value
+  if (!selected) return
+  if (!flattenCatalog(nodes).some((row) => row.id === selected.id)) selectedNode.value = null
 })
 const ruleFieldDefinitions = [
   { key: 'companyCode', label: '公司编码', width: 4 }, { key: 'purchaseDate', label: '购置/起租日期', width: 8 },
