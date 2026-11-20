@@ -16541,10 +16541,10 @@ body.is-resizing-column * {
 
 .access-template-svg-print-content {
   position: absolute;
-  left: 3mm;
-  top: 3mm;
-  right: 3mm;
-  bottom: 3mm;
+  left: 1mm;
+  top: 1mm;
+  right: 1mm;
+  bottom: 1mm;
   box-sizing: border-box;
   display: block;
   margin: 0;
