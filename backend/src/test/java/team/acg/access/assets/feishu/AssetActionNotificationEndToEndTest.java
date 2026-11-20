@@ -22,6 +22,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,7 +46,7 @@ class AssetActionNotificationEndToEndTest {
     @MockitoBean EcpDirectoryUserService directoryUsers;
     @MockitoBean EcpRequestOperatorService requestOperators;
 
-    private final List<FeishuActionNotifier.Notification> sent = new ArrayList<>();
+    private final List<FeishuActionNotifier.Notification> sent = new CopyOnWriteArrayList<>();
 
     @BeforeEach
     void setUp() {
@@ -188,12 +189,14 @@ class AssetActionNotificationEndToEndTest {
         command("receive", "A-RECEIVE", """
             {"receiver":"王五","receiverSubject":"receiver-sub","location":"总部","date":"2026-11-18","operator":"资产管理员"}
             """);
+        Thread.sleep(300);
         assertThat(sent).isEmpty();
 
         asset("A-REPAIR", "领用", "李四", "returner-sub", "li@example.com");
         command("repair-start", "A-REPAIR", """
             {"operator":"资产管理员","reason":"测试维修"}
             """);
+        Thread.sleep(300);
         assertThat(sent).isEmpty();
     }
 
@@ -217,7 +220,9 @@ class AssetActionNotificationEndToEndTest {
             .andExpect(status().isOk());
     }
 
-    private FeishuActionNotifier.Notification last() {
+    private FeishuActionNotifier.Notification last() throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (sent.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20);
         assertThat(sent).isNotEmpty();
         return sent.get(sent.size() - 1);
     }

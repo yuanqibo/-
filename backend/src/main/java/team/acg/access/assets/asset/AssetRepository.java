@@ -107,6 +107,18 @@ public class AssetRepository {
         return records;
     }
 
+    /** Loads only the requested records so write commands never scan the whole catalog. */
+    public Map<String, AssetRecord> findRecordsByIds(Collection<String> ids) {
+        Map<String, AssetRecord> records = new LinkedHashMap<>();
+        if (ids == null || ids.isEmpty()) return records;
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        jdbc.query("SELECT asset_id, document, version FROM asset_record WHERE asset_id IN (" + placeholders + ")",
+            (rs, row) -> Map.entry(rs.getString(1), new AssetRecord(read(rs.getString(2)), rs.getLong(3))),
+            ids.toArray())
+            .forEach(entry -> records.put(entry.getKey(), entry.getValue()));
+        return records;
+    }
+
     public JsonNode find(String id) {
         List<JsonNode> rows = jdbc.query("SELECT document FROM asset_record WHERE asset_id = ?", (rs, row) -> read(rs.getString(1)), id);
         return rows.isEmpty() ? null : rows.get(0);

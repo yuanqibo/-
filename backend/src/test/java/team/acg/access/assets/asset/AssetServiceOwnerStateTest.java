@@ -37,6 +37,8 @@ class AssetServiceOwnerStateTest {
             """);
         when(repository.findAll()).thenReturn(List.of(asset));
         when(repository.findAllRecords()).thenReturn(Map.of());
+        when(repository.findByIds(any())).thenReturn(List.of(asset));
+        when(repository.findRecordsByIds(any())).thenReturn(Map.of("A-1", new AssetRepository.AssetRecord(asset, 1L)));
         when(referenceCatalog.categories()).thenReturn(Set.of("电脑"));
         when(referenceCatalog.locations()).thenReturn(Set.of("总部"));
         when(referenceCatalog.locationNames()).thenReturn(Set.of("总部"));

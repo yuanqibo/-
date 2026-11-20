@@ -101,6 +101,9 @@ class AssetServiceLegacyProxyTest {
         when(repository.findAll()).thenReturn(List.of(before));
         when(repository.findAllRecords()).thenReturn(Map.of(
             "legacy-asset-8", new AssetRepository.AssetRecord(before, 1L)));
+        when(repository.findByIds(any())).thenReturn(List.of(before));
+        when(repository.findRecordsByIds(any())).thenReturn(Map.of(
+            "legacy-asset-8", new AssetRepository.AssetRecord(before, 1L)));
 
         AssetService service = new AssetService(repository, mapper, references, mock(AssetCodeGenerator.class),
             mock(AssetWorkflowPolicy.class), operations, mock(SelfServiceAssetScopeService.class), provider);
@@ -140,6 +143,9 @@ class AssetServiceLegacyProxyTest {
         when(repository.findAll()).thenReturn(List.of(before));
         when(repository.findAllRecords()).thenReturn(Map.of(
             "legacy-asset-8", new AssetRepository.AssetRecord(before, 1L)));
+        when(repository.findByIds(any())).thenReturn(List.of(before));
+        when(repository.findRecordsByIds(any())).thenReturn(Map.of(
+            "legacy-asset-8", new AssetRepository.AssetRecord(before, 1L)));
 
         AssetService service = new AssetService(repository, mapper, references, mock(AssetCodeGenerator.class),
             mock(AssetWorkflowPolicy.class), operations, mock(SelfServiceAssetScopeService.class), provider);
@@ -171,6 +177,9 @@ class AssetServiceLegacyProxyTest {
         before.putArray("lifecycle");
         when(repository.findAll()).thenReturn(List.of(before));
         when(repository.findAllRecords()).thenReturn(Map.of(
+            "legacy-asset-8", new AssetRepository.AssetRecord(before, 1L)));
+        when(repository.findByIds(any())).thenReturn(List.of(before));
+        when(repository.findRecordsByIds(any())).thenReturn(Map.of(
             "legacy-asset-8", new AssetRepository.AssetRecord(before, 1L)));
 
         AssetService service = new AssetService(repository, mapper, references, mock(AssetCodeGenerator.class),
@@ -209,6 +218,10 @@ class AssetServiceLegacyProxyTest {
         unrelatedLegacyAsset.putArray("lifecycle");
         when(repository.findAll()).thenReturn(List.of(disposalTarget, unrelatedLegacyAsset));
         when(repository.findAllRecords()).thenReturn(Map.of(
+            "legacy-asset-9", new AssetRepository.AssetRecord(disposalTarget, 1L),
+            "legacy-asset-10", new AssetRepository.AssetRecord(unrelatedLegacyAsset, 1L)));
+        when(repository.findByIds(any())).thenReturn(List.of(disposalTarget, unrelatedLegacyAsset));
+        when(repository.findRecordsByIds(any())).thenReturn(Map.of(
             "legacy-asset-9", new AssetRepository.AssetRecord(disposalTarget, 1L),
             "legacy-asset-10", new AssetRepository.AssetRecord(unrelatedLegacyAsset, 1L)));
 

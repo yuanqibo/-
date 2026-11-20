@@ -144,7 +144,7 @@ public class AssetController {
             partyResolver.normalizeCommand(action, fields);
             List<JsonNode> items = service.execute(action, assetIds, fields);
             if (actionNotifications != null) {
-                actionNotifications.notifyCommand(action, fields, assetIds, items,
+                actionNotifications.notifyCommandAsync(action, fields, assetIds, items,
                     identityService.current(request).orElse(null));
             }
             return Map.of("items", AssetResponseCompactor.compact(items));

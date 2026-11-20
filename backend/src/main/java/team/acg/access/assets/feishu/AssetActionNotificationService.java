@@ -19,6 +19,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Service
 public class AssetActionNotificationService {
@@ -26,6 +28,12 @@ public class AssetActionNotificationService {
     private static final int MAX_ASSET_CODES = 3;
     private static final Set<String> REQUEST_TYPES = Set.of("资产借用", "资产归还", "资产退还", "资产交接");
     private static final Set<String> OA_ONLY_TYPES = Set.of("资产领用", "办公设备申领");
+
+    private static final ExecutorService NOTIFY_EXECUTOR = Executors.newFixedThreadPool(2, runnable -> {
+        Thread thread = new Thread(runnable, "asset-action-notify");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private final ObjectProvider<FeishuActionNotifier> notifier;
     private final FeishuActionProperties properties;
@@ -43,6 +51,21 @@ public class AssetActionNotificationService {
         this.operations = operations;
         this.directoryUsers = directoryUsers;
         this.requestOperators = requestOperators;
+    }
+
+    /**
+     * Directory lookups needed to resolve recipients are remote calls. Preparing them on
+     * the request thread delayed every asset command (returns took seconds even though the
+     * write itself was fast), so the command path only enqueues the notification.
+     */
+    public void notifyCommandAsync(String action, ObjectNode fields, List<String> assetIds,
+                                   List<JsonNode> items, RequestIdentityService.Identity operator) {
+        try {
+            NOTIFY_EXECUTOR.execute(() -> notifyCommand(action, fields, assetIds, items, operator));
+        } catch (RuntimeException error) {
+            log.warn("Feishu action notification dispatch failed: action={}, error={}",
+                action, error.getMessage());
+        }
     }
 
     public void notifyCommand(String action, ObjectNode fields, List<String> assetIds,

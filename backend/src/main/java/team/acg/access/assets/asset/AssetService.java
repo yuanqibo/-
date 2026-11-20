@@ -38,6 +38,8 @@ public class AssetService {
     private static final ZoneId OPERATION_ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter OPERATION_TIME_FORMATTER =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(OPERATION_ZONE);
+    /** Actions that add or delete catalog rows still need the full snapshot. */
+    private static final Set<String> NEEDS_FULL_SNAPSHOT_ACTIONS = Set.of("delete", "cancel-inbound");
     private static final int MAX_ASSETS = 5_000;
     private static final Set<String> ALLOWED_STATUS = Set.of(
         "空闲", "闲置", "上架", "待验收", "领用", "借用", "借用中", "维修中", "审批中",
@@ -185,9 +187,8 @@ public class AssetService {
     /** Returns the synchronized asset read model without applying user visibility rules. */
     public List<JsonNode> findByIds(Collection<String> assetIds) {
         if (assetIds == null || assetIds.isEmpty()) return List.of();
-        Set<String> requested = Set.copyOf(assetIds);
-        return list().stream()
-            .filter(asset -> requested.contains(asset.path("id").asText()))
+        return repository.findByIds(assetIds).stream()
+            .map(this::normalizeStatusAliases)
             .toList();
     }
 
@@ -429,6 +430,41 @@ public class AssetService {
         return replacement;
     }
 
+    /**
+     * Persists only the rows touched by a command. The catalog-wide replacement path is
+     * reserved for actions that genuinely add or remove records.
+     */
+    private void replaceSelected(List<ObjectNode> updates, boolean enforceWritable, Set<String> validationScope) {
+        if (enforceWritable) assertWritable();
+        if (updates == null || updates.isEmpty()) return;
+        repository.lockForWrite();
+        Set<String> ids = updates.stream()
+            .map(asset -> asset.path("id").asText())
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<String, AssetRepository.AssetRecord> existingRecords = repository.findRecordsByIds(ids);
+        if (existingRecords == null || !existingRecords.keySet().containsAll(ids)) {
+            throw new IllegalArgumentException("One or more assets were not found");
+        }
+        Map<String, JsonNode> existing = new LinkedHashMap<>();
+        existingRecords.forEach((id, record) -> existing.put(id, record.document()));
+        Set<String> allowedCategories = referenceCatalog.categories();
+        Set<String> allowedLocations = referenceCatalog.locationNames();
+        updates.forEach(this::normalizeUnassignedUsage);
+        updates.forEach(asset -> {
+            String id = asset.path("id").asText();
+            JsonNode previous = existing.get(id);
+            boolean changed = previous == null || !previous.equals(asset);
+            boolean validated = validationScope == null || validationScope.contains(id);
+            if (changed && validated) {
+                validate(asset, previous, new HashSet<>(), allowedCategories, allowedLocations);
+            }
+        });
+        Instant now = Instant.now();
+        List<JsonNode> documents = new ArrayList<JsonNode>(updates);
+        repository.replaceAll(documents, existingRecords, now);
+        auditChanges(existing, documents, now);
+    }
+
     @Transactional
     public List<JsonNode> execute(String action, List<String> assetIds, JsonNode fields) {
         if (action == null || action.isBlank()) throw new IllegalArgumentException("Asset action is required");
@@ -455,7 +491,11 @@ public class AssetService {
         }
         final Map<String, Integer> adminApprovalCancellations = cancellationResult;
         if (!delegated) repository.lockForWrite();
-        List<JsonNode> assets = delegated ? repository.findByIds(requestedIds) : repository.findAll();
+        // Only catalog-wide actions need every row. Status commands must stay on the
+        // requested ids: loading the full 6 MB catalog three times per write is what
+        // made simple returns take seconds under production data volume.
+        boolean needsFullSnapshot = !delegated && NEEDS_FULL_SNAPSHOT_ACTIONS.contains(action);
+        List<JsonNode> assets = needsFullSnapshot ? repository.findAll() : repository.findByIds(requestedIds);
         Map<String, ObjectNode> selected = new LinkedHashMap<>();
         assets.forEach(asset -> {
             if (requestedIds.contains(asset.path("id").asText())) selected.put(asset.path("id").asText(), (ObjectNode) asset.deepCopy());
@@ -499,11 +539,16 @@ public class AssetService {
                 clearLegacyStatusState(asset);
             }
         });
-        List<JsonNode> updated = assets.stream()
-            .filter(asset -> !"cancel-inbound".equals(action) || !selected.containsKey(asset.path("id").asText()))
-            .map(asset -> (JsonNode) selected.getOrDefault(asset.path("id").asText(), (ObjectNode) asset))
-            .toList();
-        replaceAll(updated, !localDisposalWorkflow, localDisposalWorkflow ? requestedIds : null);
+        if (needsFullSnapshot) {
+            List<JsonNode> updated = assets.stream()
+                .filter(asset -> !"cancel-inbound".equals(action) || !selected.containsKey(asset.path("id").asText()))
+                .map(asset -> (JsonNode) selected.getOrDefault(asset.path("id").asText(), (ObjectNode) asset))
+                .toList();
+            replaceAll(updated, !localDisposalWorkflow, localDisposalWorkflow ? requestedIds : null);
+        } else {
+            replaceSelected(new ArrayList<>(selected.values()), !localDisposalWorkflow,
+                localDisposalWorkflow ? requestedIds : null);
+        }
         recordCommandOperations(action, selected, before, fields, importOperations);
         return selected.values().stream().map(JsonNode.class::cast).toList();
     }

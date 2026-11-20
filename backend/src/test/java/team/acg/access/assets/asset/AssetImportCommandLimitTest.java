@@ -14,6 +14,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -45,6 +46,8 @@ class AssetImportCommandLimitTest {
         }
         when(repository.findAll()).thenReturn(assets);
         when(repository.findAllRecords()).thenReturn(records);
+        when(repository.findByIds(any())).thenReturn(assets);
+        when(repository.findRecordsByIds(any())).thenReturn(records);
         AssetService service = new AssetService(
             repository, mapper, references, mock(AssetCodeGenerator.class), mock(AssetWorkflowPolicy.class),
             mock(AssetOperationRepository.class));
