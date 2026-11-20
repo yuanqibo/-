@@ -57,7 +57,7 @@ const catalog = ref<CatalogNode[]>([])
 const codeRules = reactive<Record<string, unknown>>(clone(defaultCodeRules))
 const labelSettings = reactive<Record<string, unknown>>({})
 const customTemplates = ref<Array<Record<string, unknown>>>([])
-const accessPreviewScanText = '资产编码：010100123\n资产名称：MacBookProM1\n资产位置：杭州仓库'
+const accessPreviewScanText = '资产编码：010100123\n资产名称：MacBookProM1\n序列号：C02XK1ABCDEF\n资产位置：杭州仓库'
 const builtInTemplates = [
   { key: 'access', name: 'Access资产标签', settings: { labelWidth: 40, labelHeight: 30, logoWidth: 0, logoHeight: 0, logoScale: 100, logoText: '', logoImage: '', qrSize: 17, qrTextGap: 0, contentScale: 100, offsetX: 0, offsetY: 0, fontSize: 10, fieldFontSizes: [], columns: 1, rows: 1, columnGap: 0, rowGap: 0, fields: ['id', 'model'], scanFields: [], customFields: '', showLogo: false, ownershipText: '此资产归Access集团所有' } }
 ]

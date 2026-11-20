@@ -8,7 +8,7 @@ describe('asset labels shared with AMS', () => {
   beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null) })
   it.each(['standard', 'compact', 'full', 'access'])('uses the Access layout and original codes for saved selection %s', (templateKey) => {
     const assets = [
-      { id: 'legacy-asset-4564706', assetCode: 'NEW-123', legacyAssetCode: '010100123', name: '笔记本', location: '杭州仓库' },
+      { id: 'legacy-asset-4564706', assetCode: 'NEW-123', legacyAssetCode: '010100123', name: '笔记本', sn: 'SN-2024-0001', location: '杭州仓库' },
       { id: 'legacy-asset-8', assetCode: 'NEW-008', legacySourcePayload: { assetCode: '000008' }, name: '显示器' },
       { id: 'LOCAL-1', assetCode: '000009', name: '新建资产' }
     ] as AssetRecord[]
@@ -31,6 +31,7 @@ describe('asset labels shared with AMS', () => {
       expect(matchesAssetScan(assets[index], scanText)).toBe(true)
     }
     expect(labels[0].find('svg.asset-label-qr').attributes('aria-label')).toContain('资产名称：笔记本')
+    expect(labels[0].find('svg.asset-label-qr').attributes('aria-label')).toContain('序列号：SN-2024-0001')
     expect(labels[0].find('svg.asset-label-qr').attributes('aria-label')).toContain('资产位置：杭州仓库')
     expect(wrapper.text()).toContain('笔记本')
     expect(wrapper.text()).toContain('此资产归Access集团所有')

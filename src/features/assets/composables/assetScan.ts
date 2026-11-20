@@ -85,6 +85,8 @@ export const assetLabelScanText = (asset: unknown): string => {
   const lines = [`资产编码：${code}`]
   const name = scalar(item.name)
   if (name) lines.push(`资产名称：${name}`)
+  const sn = scalar(item.sn)
+  if (sn) lines.push(`序列号：${sn}`)
   const location = scalar(item.location)
   if (location) lines.push(`资产位置：${location}`)
   return lines.join('\n')
