@@ -238,7 +238,7 @@ class AssetPartyResolverTest {
         EcpSecurityPolicy policy = mock(EcpSecurityPolicy.class);
         EcpUserProfile profile = mock(EcpUserProfile.class);
         when(selectableProvider.getIfAvailable()).thenReturn(selectable);
-        when(selectable.snapshot("Bearer session-token")).thenReturn(
+        when(selectable.cachedSnapshot("Bearer session-token")).thenReturn(
             new EcpSelectableDirectoryService.DirectorySnapshot(List.of(), List.of(), List.of(profile)));
         when(profile.unionId()).thenReturn("user-1");
         when(profile.name()).thenReturn("李雷");
@@ -250,6 +250,25 @@ class AssetPartyResolverTest {
                 .put("ownerSubject", "asset:legacy-owner:old-subject")), "Bearer session-token");
 
         assertThat(enriched.get(0).path("email").asText()).isEqualTo("lilei@example.com");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void skipsDirectoryEnrichmentUntilTheSnapshotIsCached() {
+        ObjectProvider<EcpDirectoryUserService> provider = mock(ObjectProvider.class);
+        ObjectProvider<EcpSelectableDirectoryService> selectableProvider = mock(ObjectProvider.class);
+        EcpSelectableDirectoryService selectable = mock(EcpSelectableDirectoryService.class);
+        EcpSecurityPolicy policy = mock(EcpSecurityPolicy.class);
+        when(selectableProvider.getIfAvailable()).thenReturn(selectable);
+        when(selectable.cachedSnapshot("Bearer session-token")).thenReturn(null);
+        AssetPartyResolver resolver = new AssetPartyResolver(provider, selectableProvider, policy);
+
+        List<JsonNode> enriched = resolver.enrichOwnerEmails(List.of(
+            mapper.createObjectNode().put("id", "A-2").put("owner", "李雷")), "Bearer session-token");
+
+        assertThat(enriched.get(0).path("email").asText()).isEmpty();
+        verify(selectable).prefetch("Bearer session-token");
+        verify(selectable, never()).snapshot("Bearer session-token");
     }
 
     @Test
@@ -279,7 +298,7 @@ class AssetPartyResolverTest {
         EcpSecurityPolicy policy = mock(EcpSecurityPolicy.class);
         EcpUserProfile profile = mock(EcpUserProfile.class);
         when(selectableProvider.getIfAvailable()).thenReturn(selectable);
-        when(selectable.snapshot("Bearer session-token")).thenReturn(
+        when(selectable.cachedSnapshot("Bearer session-token")).thenReturn(
             new EcpSelectableDirectoryService.DirectorySnapshot(List.of(), List.of(), List.of(profile)));
         when(profile.unionId()).thenReturn("user-1");
         when(profile.name()).thenReturn("李雷");
@@ -321,7 +340,7 @@ class AssetPartyResolverTest {
         EcpUserProfile first = mock(EcpUserProfile.class);
         EcpUserProfile second = mock(EcpUserProfile.class);
         when(selectableProvider.getIfAvailable()).thenReturn(selectable);
-        when(selectable.snapshot("Bearer session-token")).thenReturn(
+        when(selectable.cachedSnapshot("Bearer session-token")).thenReturn(
             new EcpSelectableDirectoryService.DirectorySnapshot(List.of(), List.of(), List.of(first, second)));
         when(first.unionId()).thenReturn("user-1");
         when(first.name()).thenReturn("李慧");

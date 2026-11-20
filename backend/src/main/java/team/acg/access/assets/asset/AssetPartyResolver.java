@@ -13,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 import team.acg.access.assets.ecp.EcpDirectoryUserService;
 import team.acg.access.assets.ecp.EcpSecurityPolicy;
 import team.acg.access.assets.ecp.EcpSelectableDirectoryService;
+import team.acg.access.assets.ecp.EcpSelectableDirectoryService.DirectorySnapshot;
 
 import java.util.ArrayList;
 import java.nio.charset.StandardCharsets;
@@ -245,12 +246,23 @@ public class AssetPartyResolver {
         Map<String, List<EcpUserProfile>> byName = new LinkedHashMap<>();
         EcpSelectableDirectoryService directory = selectableDirectory.getIfAvailable();
         if (hasBearer && directory != null) {
+            DirectorySnapshot snapshot = null;
             try {
-                directory.snapshot(authorization).users().forEach(profile -> indexProfile(
-                    profile, bySubject, byEmail, byEmployeeCode, byName));
+                snapshot = directory.cachedSnapshot(authorization);
             } catch (RuntimeException ignored) {
-                // The application directory below is a best-effort fallback.
+                // Fall through: the list must render without directory data.
             }
+            if (snapshot == null) {
+                // Cold cache: warm it in the background instead of blocking the page.
+                try {
+                    directory.prefetch(authorization);
+                } catch (RuntimeException ignored) {
+                    // Nothing to do; the list still renders.
+                }
+                return assets;
+            }
+            snapshot.users().forEach(profile -> indexProfile(
+                profile, bySubject, byEmail, byEmployeeCode, byName));
         }
 
         List<OwnerIdentity> identities = assets.stream().map(this::ownerIdentity).toList();

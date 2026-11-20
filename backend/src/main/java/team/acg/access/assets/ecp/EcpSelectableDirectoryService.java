@@ -35,6 +35,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 @Service
 @ConditionalOnProperty(prefix = "ecp.sdk", name = "enabled", havingValue = "true")
@@ -51,6 +54,12 @@ public class EcpSelectableDirectoryService {
     private final ObjectMapper mapper;
     private final String baseUrl;
     private final String appCode;
+    private static final ExecutorService PREFETCH_EXECUTOR = Executors.newFixedThreadPool(1, runnable -> {
+        Thread thread = new Thread(runnable, "ecp-directory-prefetch");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Set<String> prefetching = ConcurrentHashMap.newKeySet();
     private final Map<String, CachedSnapshot> snapshots = new ConcurrentHashMap<>();
     private final Map<String, CachedProfile> profileDetails = new ConcurrentHashMap<>();
     private volatile long profileHydrationDisabledUntilMillis;
@@ -100,6 +109,41 @@ public class EcpSelectableDirectoryService {
             return new CachedSnapshot(loadSnapshot(bearer), System.currentTimeMillis() + CACHE_TTL_MILLIS);
         });
         return cached.snapshot();
+    }
+
+    /**
+     * Returns only what is already cached. An expired entry is served immediately while a
+     * refresh runs in the background, so list rendering never waits on the directory.
+     */
+    public DirectorySnapshot cachedSnapshot(String authorization) {
+        String bearer = requireBearer(authorization);
+        String cacheKey = digest(bearer);
+        CachedSnapshot cached = snapshots.get(cacheKey);
+        if (cached == null) return null;
+        if (cached.expiresAtMillis() > System.currentTimeMillis()) return cached.snapshot();
+        prefetch(authorization);
+        return cached.snapshot();
+    }
+
+    /** Warms the snapshot cache off-request; later list loads can enrich without waiting. */
+    public void prefetch(String authorization) {
+        String bearer = requireBearer(authorization);
+        String cacheKey = digest(bearer);
+        if (!prefetching.add(cacheKey)) return;
+        try {
+            PREFETCH_EXECUTOR.execute(() -> {
+                try {
+                    DirectorySnapshot loaded = loadSnapshot(bearer);
+                    snapshots.put(cacheKey, new CachedSnapshot(loaded, System.currentTimeMillis() + CACHE_TTL_MILLIS));
+                } catch (RuntimeException ignored) {
+                    // The list already rendered without directory data.
+                } finally {
+                    prefetching.remove(cacheKey);
+                }
+            });
+        } catch (RejectedExecutionException error) {
+            prefetching.remove(cacheKey);
+        }
     }
 
     public List<EcpUserProfile> exactNameMatches(Collection<String> names, String authorization) {
