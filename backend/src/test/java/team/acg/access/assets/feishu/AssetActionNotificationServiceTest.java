@@ -86,7 +86,7 @@ class AssetActionNotificationServiceTest {
         when(operations.findLatest("asset-1", "RETURN", Set.of("已完成")))
             .thenReturn(operation("TK20261118001").put("partySubject", "returner-subject")
                 .put("party", "李四").put("email", "li@example.com"));
-        ObjectNode fields = mapper.createObjectNode().put("operator", "资产管理员");
+        ObjectNode fields = mapper.createObjectNode().put("operator", "资产管理员").put("selfServiceRequest", true);
 
         service.notifyCommand("return", fields, List.of("asset-1"),
             List.of(mapper.createObjectNode().put("id", "asset-1").put("assetCode", "ACG-001")), admin);

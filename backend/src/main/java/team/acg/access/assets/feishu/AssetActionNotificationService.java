@@ -99,6 +99,10 @@ public class AssetActionNotificationService {
         ActionSpec spec = spec(action);
         FeishuActionNotifier feishu = notifier.getIfAvailable();
         if (spec == null || feishu == null || !feishu.enabled()) return;
+        // Returns executed directly from the asset list are administrator bookkeeping,
+        // not an employee request. Only self-service returns notify the owner.
+        if ("return".equals(text(action))
+            && (fields == null || !fields.path("selfServiceRequest").asBoolean(false))) return;
 
         String operatorName = first(fields == null ? "" : fields.path("operator").asText(),
             operator == null ? "" : operator.name(), "资产管理员");

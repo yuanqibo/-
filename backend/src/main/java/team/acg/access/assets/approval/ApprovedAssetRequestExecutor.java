@@ -115,8 +115,8 @@ public class ApprovedAssetRequestExecutor {
         // and therefore require a second directory lookup before asset assignment.
         if ("handover".equals(action)) assetPartyResolver.normalizeCommand(action, fields);
         List<JsonNode> items = assetService.execute(action, assetIds, fields);
-        if ("handover".equals(action) && actionNotifications != null) {
-            notifyHandoverAfterCommit(fields, assetIds, items);
+        if (("handover".equals(action) || "return".equals(action)) && actionNotifications != null) {
+            notifyCommandAfterCommit(action, fields, assetIds, items);
         }
     }
 
@@ -125,7 +125,7 @@ public class ApprovedAssetRequestExecutor {
      * the approval transaction so the request row lock is not held during ECP
      * calls, and send only after the asset command has actually committed.
      */
-    private void notifyHandoverAfterCommit(ObjectNode fields, List<String> assetIds, List<JsonNode> items) {
+    private void notifyCommandAfterCommit(String action, ObjectNode fields, List<String> assetIds, List<JsonNode> items) {
         ObjectNode fieldsSnapshot = fields.deepCopy();
         List<JsonNode> itemSnapshot = items == null ? List.of() : items.stream()
             .map(node -> (JsonNode) node.deepCopy())
@@ -134,12 +134,12 @@ public class ApprovedAssetRequestExecutor {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    actionNotifications.notifyCommandNow("handover", fieldsSnapshot, assetIds, itemSnapshot, null);
+                    actionNotifications.notifyCommandNow(action, fieldsSnapshot, assetIds, itemSnapshot, null);
                 }
             });
             return;
         }
-        actionNotifications.notifyCommand("handover", fieldsSnapshot, assetIds, itemSnapshot, null);
+        actionNotifications.notifyCommand(action, fieldsSnapshot, assetIds, itemSnapshot, null);
     }
 
     /**

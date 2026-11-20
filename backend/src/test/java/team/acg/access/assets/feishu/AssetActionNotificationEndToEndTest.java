@@ -110,7 +110,7 @@ class AssetActionNotificationEndToEndTest {
         asset("A-RETURN", "领用", "李四", "returner-sub", "li@example.com");
 
         command("return", "A-RETURN", """
-            {"location":"总部","date":"2026-11-18","operator":"资产管理员"}
+            {"location":"总部","date":"2026-11-18","operator":"资产管理员","selfServiceRequest":true}
             """);
 
         FeishuActionNotifier.Notification notification = last();
@@ -118,6 +118,18 @@ class AssetActionNotificationEndToEndTest {
         assertThat(notification.emails()).containsExactly("li@example.com");
         assertThat(notification.content()).contains("资产退库").contains("请知悉").contains("TK");
         assertThat(notification.actionPath()).isEqualTo("/assets/receive-return");
+    }
+
+    @Test
+    void skipsReturnNotificationForAdministratorCatalogReturn() throws Exception {
+        asset("A-RETURN-ADMIN", "领用", "李四", "returner-sub", "li@example.com");
+
+        command("return", "A-RETURN-ADMIN", """
+            {"location":"总部","date":"2026-11-18","operator":"资产管理员"}
+            """);
+
+        Thread.sleep(800);
+        assertThat(sent).isEmpty();
     }
 
     @Test
@@ -159,8 +171,8 @@ class AssetActionNotificationEndToEndTest {
         command("handover-reject", "A-REJECT", """
             {"operator":"王五","operatorSubject":"receiver-sub","reason":"测试退回"}
             """);
-        assertThat(last().title()).isEqualTo("交接退回提醒");
-        assertThat(last().emails()).containsExactly("admin@example.com");
+        FeishuActionNotifier.Notification rejected = awaitTitle("交接退回提醒");
+        assertThat(rejected.emails()).containsExactly("admin@example.com");
 
         asset("A-CANCEL", "领用", "李四", "returner-sub", "li@example.com");
         command("handover", "A-CANCEL", """
@@ -171,8 +183,8 @@ class AssetActionNotificationEndToEndTest {
         command("handover-cancel", "A-CANCEL", """
             {"operator":"资产管理员"}
             """);
-        assertThat(last().title()).isEqualTo("交接取消提醒");
-        assertThat(last().emails()).containsExactly("admin@example.com");
+        FeishuActionNotifier.Notification cancelled = awaitTitle("交接取消提醒");
+        assertThat(cancelled.emails()).containsExactly("admin@example.com");
     }
 
     @Test
@@ -224,6 +236,20 @@ class AssetActionNotificationEndToEndTest {
         long deadline = System.currentTimeMillis() + 5_000;
         while (sent.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(20);
         assertThat(sent).isNotEmpty();
+        return sent.get(sent.size() - 1);
+    }
+
+    /** Notifications are dispatched on a background executor and may land out of order. */
+    private FeishuActionNotifier.Notification awaitTitle(String title) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5_000;
+        while (System.currentTimeMillis() < deadline) {
+            List<FeishuActionNotifier.Notification> snapshot = List.copyOf(sent);
+            for (int index = snapshot.size() - 1; index >= 0; index--) {
+                if (title.equals(snapshot.get(index).title())) return snapshot.get(index);
+            }
+            Thread.sleep(20);
+        }
+        assertThat(sent).extracting(FeishuActionNotifier.Notification::title).contains(title);
         return sent.get(sent.size() - 1);
     }
 
