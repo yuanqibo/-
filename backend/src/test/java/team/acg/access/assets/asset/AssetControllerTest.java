@@ -409,7 +409,8 @@ class AssetControllerTest {
             """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].status").value("交接待签字"))
-            .andExpect(jsonPath("$.items[0].owner").value("新责任人"));
+            .andExpect(jsonPath("$.items[0].owner").value("原责任人"))
+            .andExpect(jsonPath("$.items[0].pendingReceipt.owner").value("新责任人"));
         String firstHandoverId = operationId("PC-HANDOVER", "HANDOVER");
 
         mvc.perform(get("/api/asset-operations").param("type", "HANDOVER"))

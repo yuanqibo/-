@@ -728,20 +728,27 @@ public class AssetService {
                 String location = requiredField(fields, "location");
                 boolean requiresSignature = workflowPolicy.requiresEmployeeSignature(
                     "RECEIVE", fields.path("selfServiceRequest").asBoolean(false));
-                if (requiresSignature) snapshotReceipt(asset);
-                copyText(fields, asset, "department", "departmentUnionId", "company", "companyUnionId", "email", "note");
-                asset.put("location", location);
-                copyText(fields, asset, "custodian");
-                asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);
-                clearLegacyOwnerState(asset);
-                asset.put("receiveType", publicReceive ? "公共领用" : "个人领用");
-                asset.put("publicReceive", publicReceive);
-                asset.put("legacyUseType", publicReceive ? 2 : 1);
-                asset.put("status", requiresSignature ? "领用待签字" : "领用");
-                asset.put("receiveDate", date(requiredField(fields, "date")));
-                lifecycle(asset, fields, requiresSignature ? "发起资产领用" : "资产领用",
-                    requiresSignature ? name + " 待 " + receiver + " 签字确认" : receiver + " 领用 " + name);
-                if (!requiresSignature) clearReceiptSnapshot(asset);
+                if (requiresSignature) {
+                    // Nothing changes hands until the receiver signs: keep the asset idle
+                    // and stage the assignment for receipt-sign.
+                    snapshotReceipt(asset);
+                    stagePendingReceipt(asset, "receive", fields, receiver, receiverSubject);
+                    asset.put("status", "领用待签字");
+                    lifecycle(asset, fields, "发起资产领用", name + " 待 " + receiver + " 签字确认");
+                } else {
+                    copyText(fields, asset, "department", "departmentUnionId", "company", "companyUnionId", "email", "note");
+                    asset.put("location", location);
+                    copyText(fields, asset, "custodian");
+                    asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);
+                    clearLegacyOwnerState(asset);
+                    asset.put("receiveType", publicReceive ? "公共领用" : "个人领用");
+                    asset.put("publicReceive", publicReceive);
+                    asset.put("legacyUseType", publicReceive ? 2 : 1);
+                    asset.put("status", "领用");
+                    asset.put("receiveDate", date(requiredField(fields, "date")));
+                    lifecycle(asset, fields, "资产领用", receiver + " 领用 " + name);
+                    clearReceiptSnapshot(asset);
+                }
             }
             case "return" -> {
                 requireStatus(asset, Set.of("领用"));
@@ -760,19 +767,24 @@ public class AssetService {
                 String location = requiredField(fields, "location");
                 boolean requiresSignature = workflowPolicy.requiresEmployeeSignature(
                     "BORROW", fields.path("selfServiceRequest").asBoolean(false));
-                if (requiresSignature) snapshotReceipt(asset);
-                copyText(fields, asset, "department", "departmentUnionId", "company", "companyUnionId", "note");
-                asset.put("location", location);
-                copyText(fields, asset, "custodian");
-                asset.put("owner", borrower); asset.put("ownerSubject", borrowerSubject);
-                clearLegacyOwnerState(asset);
-                asset.put("status", requiresSignature ? "借用待签字" : "借用");
-                asset.put("borrowDate", date(requiredField(fields, "date")));
-                String expected = fields.path("expectedReturnDates").path(asset.path("id").asText()).asText(fields.path("expectedReturnDate").asText());
-                asset.put("expectedReturnDate", date(expected));
-                lifecycle(asset, fields, requiresSignature ? "发起资产借用" : "资产借用",
-                    requiresSignature ? name + " 待 " + borrower + " 签字确认" : borrower + " 借用 " + name);
-                if (!requiresSignature) clearReceiptSnapshot(asset);
+                if (requiresSignature) {
+                    snapshotReceipt(asset);
+                    stagePendingReceipt(asset, "borrow", fields, borrower, borrowerSubject);
+                    asset.put("status", "借用待签字");
+                    lifecycle(asset, fields, "发起资产借用", name + " 待 " + borrower + " 签字确认");
+                } else {
+                    copyText(fields, asset, "department", "departmentUnionId", "company", "companyUnionId", "note");
+                    asset.put("location", location);
+                    copyText(fields, asset, "custodian");
+                    asset.put("owner", borrower); asset.put("ownerSubject", borrowerSubject);
+                    clearLegacyOwnerState(asset);
+                    asset.put("status", "借用");
+                    asset.put("borrowDate", date(requiredField(fields, "date")));
+                    String expected = fields.path("expectedReturnDates").path(asset.path("id").asText()).asText(fields.path("expectedReturnDate").asText());
+                    asset.put("expectedReturnDate", date(expected));
+                    lifecycle(asset, fields, "资产借用", borrower + " 借用 " + name);
+                    clearReceiptSnapshot(asset);
+                }
             }
             case "borrow-return" -> {
                 requireStatus(asset, Set.of("借用", "借用中"));
@@ -789,40 +801,46 @@ public class AssetService {
                 String receiver = requiredField(fields, "receiver");
                 String receiverSubject = requiredField(fields, "receiverSubject");
                 String location = requiredField(fields, "location");
+                boolean publicArea = AssetPartyResolver.PUBLIC_AREA_SUBJECT.equals(receiverSubject);
+                boolean requiresSignature = !publicArea && workflowPolicy.requiresEmployeeSignature(
+                    "HANDOVER", fields.path("selfServiceRequest").asBoolean(false));
                 snapshotReceipt(asset);
-                copyText(fields, asset, "company", "companyUnionId", "department", "departmentUnionId", "note");
-                if (AssetPartyResolver.PUBLIC_AREA_SUBJECT.equals(receiverSubject)) {
-                    asset.put("email", "");
-                    asset.put("employeeCode", "");
-                } else {
-                    asset.put("email", fields.path("email").asText(""));
-                    asset.put("employeeCode", fields.path("employeeCode").asText(""));
-                }
-                asset.put("location", location);
-                asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);
-                clearLegacyOwnerState(asset);
-                asset.put("handoverDate", date(requiredField(fields, "date"))); asset.put("handoverType", fields.path("handoverType").asText("员工交接"));
-                if (AssetPartyResolver.PUBLIC_AREA_SUBJECT.equals(receiverSubject)
-                    || !workflowPolicy.requiresEmployeeSignature(
-                        "HANDOVER", fields.path("selfServiceRequest").asBoolean(false))) {
-                    asset.put("status", "领用");
-                    lifecycle(asset, fields,
-                        AssetPartyResolver.PUBLIC_AREA_SUBJECT.equals(receiverSubject) ? "公共区域交接" : "资产交接",
-                        name + " 已交接至 " + receiver);
-                    clearReceiptSnapshot(asset);
-                } else {
+                if (requiresSignature) {
+                    // The receiver becomes the owner only after signing; until then the
+                    // original holder keeps the asset and the row shows 交接待签字.
+                    stagePendingReceipt(asset, "handover", fields, receiver, receiverSubject);
                     asset.put("status", "交接待签字");
                     lifecycle(asset, fields, "发起资产交接", name + " 待 " + receiver + " 签字确认");
+                } else {
+                    copyText(fields, asset, "company", "companyUnionId", "department", "departmentUnionId", "note");
+                    if (publicArea) {
+                        asset.put("email", "");
+                        asset.put("employeeCode", "");
+                    } else {
+                        asset.put("email", fields.path("email").asText(""));
+                        asset.put("employeeCode", fields.path("employeeCode").asText(""));
+                    }
+                    asset.put("location", location);
+                    asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);
+                    clearLegacyOwnerState(asset);
+                    asset.put("handoverDate", date(requiredField(fields, "date")));
+                    asset.put("handoverType", fields.path("handoverType").asText("员工交接"));
+                    asset.put("status", "领用");
+                    lifecycle(asset, fields, publicArea ? "公共区域交接" : "资产交接", name + " 已交接至 " + receiver);
+                    clearReceiptSnapshot(asset);
                 }
             }
             case "handover-sign" -> {
                 requireStatus(asset, Set.of("交接待签字"));
-                String receiverSubject = asset.path("ownerSubject").asText("").trim();
+                String receiverSubject = asset.path("pendingReceipt").path("ownerSubject").asText("").trim();
+                if (receiverSubject.isBlank()) receiverSubject = asset.path("ownerSubject").asText("").trim();
                 String operatorSubject = fields.path("operatorSubject").asText("").trim();
                 if (receiverSubject.isBlank() || operatorSubject.isBlank() || !receiverSubject.equals(operatorSubject)) {
                     throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                         "Only the designated handover receiver can sign this asset");
                 }
+                applyPendingReceipt(asset);
+                clearLegacyOwnerState(asset);
                 asset.put("status", "领用");
                 lifecycle(asset, fields, "交接签字", asset.path("owner").asText("接收人") + " 已确认交接");
                 clearReceiptSnapshot(asset);
@@ -1187,7 +1205,14 @@ public class AssetService {
         operation.put("department", usageSource.path("department").asText(""));
         operation.put("employeeCode", usageSource.path("employeeCode").asText(""));
         operation.put("phone", usageSource.path("phone").asText(""));
-        operation.put("email", usageSource.path("email").asText(""));
+        // Signature-blocked assignments keep the previous owner's mailbox on the asset,
+        // so the operation must read the staged receiver's contact details.
+        String email = usageSource.path("email").asText("");
+        if (PENDING_SIGNATURE_STATUSES.contains(asset.path("status").asText())) {
+            String pendingEmail = asset.path("pendingReceipt").path("email").asText("").trim();
+            if (!pendingEmail.isEmpty()) email = pendingEmail;
+        }
+        operation.put("email", email);
         operation.put("location", asset.path("location").asText(""));
         operation.put("previousLocation", previous == null ? "" : previous.path("location").asText(""));
         operation.put("assetCode", asset.path("assetCode").asText(asset.path("legacyAssetCode").asText("")));
@@ -1235,6 +1260,8 @@ public class AssetService {
         if (!signatureImage.matches("^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$") || signatureImage.length() > 700_000) {
             throw new IllegalArgumentException("A valid PNG or JPEG signature image is required");
         }
+        applyPendingReceipt(asset);
+        clearLegacyOwnerState(asset);
         asset.put("status", "BORROW".equals(type) ? "借用" : "领用");
         lifecycle(asset, fields, "员工签收", asset.path("owner").asText("接收人") + " 已签字确认");
         clearReceiptSnapshot(asset);
@@ -1296,6 +1323,16 @@ public class AssetService {
         String owner = asset.path("owner").asText("").trim();
         String ownerSubject = asset.path("ownerSubject").asText("").trim();
         boolean ownerOverride = fields.has("owner") || fields.has("ownerSubject");
+        // A signature-blocked assignment kept the asset with its previous owner, so the
+        // staged receiver is the only usable owner when an administrator completes it.
+        if (!ownerOverride && PENDING_SIGNATURE_STATUSES.contains(previousStatus)) {
+            String pendingOwner = asset.path("pendingReceipt").path("owner").asText("").trim();
+            String pendingSubject = asset.path("pendingReceipt").path("ownerSubject").asText("").trim();
+            if (!pendingOwner.isBlank() && !pendingSubject.isBlank()) {
+                owner = pendingOwner;
+                ownerSubject = pendingSubject;
+            }
+        }
         if (!"空闲".equals(targetStatus)) {
             if (ownerOverride) {
                 owner = fields.path("owner").asText("").trim();
@@ -1377,8 +1414,10 @@ public class AssetService {
     }
 
     private boolean isCurrentPendingHandover(ObjectNode asset, ObjectNode operation) {
+        String receiverSubject = asset.path("pendingReceipt").path("ownerSubject").asText("").trim();
+        if (receiverSubject.isBlank()) receiverSubject = asset.path("ownerSubject").asText("").trim();
         return "交接待签字".equals(asset.path("status").asText())
-            && asset.path("ownerSubject").asText("").equals(operation.path("partySubject").asText(""))
+            && receiverSubject.equals(operation.path("partySubject").asText(""))
             && asset.has("handoverPreviousStatus")
             && asset.has("handoverPreviousOwner")
             && asset.has("handoverPreviousOwnerSubject");
@@ -1398,7 +1437,8 @@ public class AssetService {
     }
 
     private void requireDesignatedRecipient(ObjectNode asset, JsonNode fields) {
-        String receiverSubject = asset.path("ownerSubject").asText("").trim();
+        String receiverSubject = asset.path("pendingReceipt").path("ownerSubject").asText("").trim();
+        if (receiverSubject.isBlank()) receiverSubject = asset.path("ownerSubject").asText("").trim();
         String operatorSubject = fields.path("operatorSubject").asText("").trim();
         if (receiverSubject.isBlank() || operatorSubject.isBlank() || !receiverSubject.equals(operatorSubject)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
@@ -1407,6 +1447,8 @@ public class AssetService {
     }
 
     private String operationParty(String type, ObjectNode asset, ObjectNode previous) {
+        String pending = asset.path("pendingReceipt").path("owner").asText("").trim();
+        if (!pending.isEmpty() && PENDING_SIGNATURE_STATUSES.contains(asset.path("status").asText())) return pending;
         return switch (type) {
             case "RETURN", "BORROW_RETURN" -> previous == null ? "" : previous.path("owner").asText("");
             default -> asset.path("owner").asText("");
@@ -1414,6 +1456,8 @@ public class AssetService {
     }
 
     private String operationPartySubject(String type, ObjectNode asset, ObjectNode previous) {
+        String pending = asset.path("pendingReceipt").path("ownerSubject").asText("").trim();
+        if (!pending.isEmpty() && PENDING_SIGNATURE_STATUSES.contains(asset.path("status").asText())) return pending;
         return switch (type) {
             case "RETURN", "BORROW_RETURN" -> previous == null ? "" : previous.path("ownerSubject").asText("");
             default -> asset.path("ownerSubject").asText("");
@@ -1564,6 +1608,59 @@ public class AssetService {
         snapshot(asset, "expectedReturnDate");
     }
 
+    private static final List<String> PENDING_RECEIPT_FIELDS = List.of(
+        "email", "employeeCode", "company", "companyUnionId", "department", "departmentUnionId",
+        "location", "custodian", "note", "receiveType", "publicReceive", "legacyUseType",
+        "receiveDate", "borrowDate", "expectedReturnDate", "handoverDate", "handoverType");
+
+    /**
+     * Records the assignment that takes effect on signature. The asset keeps its
+     * current owner until then, so a half-finished workflow never moves the asset.
+     */
+    private void stagePendingReceipt(ObjectNode asset, String action, JsonNode fields,
+                                     String owner, String ownerSubject) {
+        ObjectNode pending = mapper.createObjectNode();
+        pending.put("action", action);
+        pending.put("owner", owner);
+        pending.put("ownerSubject", ownerSubject);
+        for (String field : PENDING_RECEIPT_FIELDS) {
+            if (fields.has(field)) pending.set(field, fields.get(field).deepCopy());
+        }
+        String operationDate = date(fields.path("date").asText(""));
+        switch (action) {
+            case "receive" -> {
+                pending.put("receiveDate", operationDate);
+                boolean publicReceive = isPublicReceive(fields);
+                pending.put("receiveType", publicReceive ? "公共领用" : "个人领用");
+                pending.put("publicReceive", publicReceive);
+                pending.put("legacyUseType", publicReceive ? 2 : 1);
+            }
+            case "borrow" -> {
+                pending.put("borrowDate", operationDate);
+                String expected = fields.path("expectedReturnDates").path(asset.path("id").asText(""))
+                    .asText(fields.path("expectedReturnDate").asText());
+                pending.put("expectedReturnDate", date(expected));
+            }
+            case "handover" -> {
+                pending.put("handoverDate", operationDate);
+                pending.put("handoverType", fields.path("handoverType").asText("员工交接"));
+            }
+            default -> {
+            }
+        }
+        asset.set("pendingReceipt", pending);
+    }
+
+    private void applyPendingReceipt(ObjectNode asset) {
+        JsonNode pending = asset.get("pendingReceipt");
+        if (pending == null || !pending.isObject()) return;
+        pending.fields().forEachRemaining(entry -> {
+            if ("action".equals(entry.getKey())) return;
+            asset.set(entry.getKey(), entry.getValue().deepCopy());
+        });
+        asset.remove("pendingReceipt");
+    }
+
     private void snapshot(ObjectNode asset, String field) {
         asset.put("handoverPrevious" + Character.toUpperCase(field.charAt(0)) + field.substring(1),
             asset.path(field).asText(""));
@@ -1595,6 +1692,7 @@ public class AssetService {
         Set.of("Owner", "OwnerSubject", "Company", "CompanyUnionId", "Department", "DepartmentUnionId", "Location", "Status",
                 "ReceiveDate", "BorrowDate", "ExpectedReturnDate")
             .forEach(field -> asset.remove("handoverPrevious" + field));
+        asset.remove("pendingReceipt");
     }
 
     private String requiredField(JsonNode fields, String name) {

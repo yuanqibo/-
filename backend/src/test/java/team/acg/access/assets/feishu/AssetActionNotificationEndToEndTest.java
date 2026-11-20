@@ -146,7 +146,9 @@ class AssetActionNotificationEndToEndTest {
         assertThat(handover.emails()).containsExactly("wang@example.com");
         assertThat(handover.content()).contains("资产交接").contains("JJ");
         assertThat(handover.actionPath()).isEqualTo("/assets/handover");
-        assertThat(storedAsset("A-HANDOVER").path("email").asText()).isEqualTo("wang@example.com");
+        assertThat(storedAsset("A-HANDOVER").path("email").asText()).isEqualTo("li@example.com");
+        assertThat(storedAsset("A-HANDOVER").path("pendingReceipt").path("email").asText())
+            .isEqualTo("wang@example.com");
         assertThat(storedOperation("A-HANDOVER").path("email").asText()).isEqualTo("wang@example.com");
 
         sent.clear();

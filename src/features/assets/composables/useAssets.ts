@@ -487,10 +487,35 @@ const optimisticReceiveItem = (item: AssetRecord, fields: Record<string, unknown
     || fields.receiveType === '公共领用'
     || fields.receiverSubject === 'asset:public-area'
   const requiresSignature = commandRequiresSignature('receive', fields)
-  const status = requiresSignature ? '领用待签字' : '领用'
+  if (requiresSignature) {
+    // Ownership transfers on signature only; keep the row with its previous holder
+    // and stage the assignment the way the backend does.
+    return {
+      ...item,
+      ...receiptSnapshotPatch(item),
+      status: '领用待签字',
+      legacyStatusDisplay: '领用待签字',
+      pendingReceipt: {
+        action: 'receive',
+        owner: publicReceive ? '公共领用' : fieldText(fields, 'receiver', item.owner),
+        ownerSubject: publicReceive ? 'asset:public-area' : fieldText(fields, 'receiverSubject', item.ownerSubject),
+        company: fieldText(fields, 'company', item.company),
+        companyUnionId: fieldText(fields, 'companyUnionId', item.companyUnionId),
+        department: fieldText(fields, 'department', item.department),
+        departmentUnionId: fieldText(fields, 'departmentUnionId', item.departmentUnionId),
+        location: fieldText(fields, 'location', item.location).trim() || item.location,
+        email: publicReceive ? '' : fieldText(fields, 'email', fieldText(fields, 'receiverEmail', item.email)),
+        note: fieldText(fields, 'note', item.note),
+        receiveDate: String(fields.date ?? ''),
+        receiveType: publicReceive ? '公共领用' : '个人领用',
+        publicReceive,
+        legacyUseType: publicReceive ? 2 : 1
+      }
+    }
+  }
+  const status = '领用'
   return {
     ...item,
-    ...(requiresSignature ? receiptSnapshotPatch(item) : {}),
     status,
     legacyStatusDisplay: status,
     owner: publicReceive ? '公共领用' : fieldText(fields, 'receiver', item.owner),
@@ -511,14 +536,35 @@ const optimisticReceiveItem = (item: AssetRecord, fields: Record<string, unknown
 
 const optimisticBorrowItem = (item: AssetRecord, fields: Record<string, unknown>): AssetRecord => {
   const requiresSignature = commandRequiresSignature('borrow', fields)
-  const status = requiresSignature ? '借用待签字' : '借用'
   const expectedReturnDate = String(perAssetField(fields, 'expectedReturnDates', item.id)
     ?? fields.expectedReturnDate
     ?? item.expectedReturnDate
     ?? '')
+  if (requiresSignature) {
+    return {
+      ...item,
+      ...receiptSnapshotPatch(item),
+      status: '借用待签字',
+      legacyStatusDisplay: '借用待签字',
+      pendingReceipt: {
+        action: 'borrow',
+        owner: fieldText(fields, 'borrower', item.owner),
+        ownerSubject: fieldText(fields, 'borrowerSubject', item.ownerSubject),
+        company: fieldText(fields, 'company', item.company),
+        companyUnionId: fieldText(fields, 'companyUnionId', item.companyUnionId),
+        department: fieldText(fields, 'department', item.department),
+        departmentUnionId: fieldText(fields, 'departmentUnionId', item.departmentUnionId),
+        location: fieldText(fields, 'location', item.location).trim() || item.location,
+        email: fieldText(fields, 'email', fieldText(fields, 'borrowerEmail', item.email)),
+        note: fieldText(fields, 'note', item.note),
+        borrowDate: String(fields.date ?? ''),
+        expectedReturnDate
+      }
+    }
+  }
+  const status = '借用'
   return {
     ...item,
-    ...(requiresSignature ? receiptSnapshotPatch(item) : {}),
     status,
     legacyStatusDisplay: status,
     owner: fieldText(fields, 'borrower', item.owner),
@@ -538,10 +584,31 @@ const optimisticBorrowItem = (item: AssetRecord, fields: Record<string, unknown>
 const optimisticHandoverItem = (item: AssetRecord, fields: Record<string, unknown>): AssetRecord => {
   const publicHandover = fields.handoverType === '公共交接' || fields.receiverSubject === 'asset:public-area'
   const requiresSignature = !publicHandover && commandRequiresSignature('handover', fields)
-  const status = requiresSignature ? '交接待签字' : '领用'
+  if (requiresSignature) {
+    return {
+      ...item,
+      ...receiptSnapshotPatch(item),
+      status: '交接待签字',
+      legacyStatusDisplay: '交接待签字',
+      pendingReceipt: {
+        action: 'handover',
+        owner: fieldText(fields, 'receiver', item.owner),
+        ownerSubject: fieldText(fields, 'receiverSubject', item.ownerSubject),
+        company: fieldText(fields, 'company', item.company),
+        companyUnionId: fieldText(fields, 'companyUnionId', item.companyUnionId),
+        department: fieldText(fields, 'department', item.department),
+        departmentUnionId: fieldText(fields, 'departmentUnionId', item.departmentUnionId),
+        location: fieldText(fields, 'location', item.location).trim() || item.location,
+        email: fieldText(fields, 'email', ''),
+        note: fieldText(fields, 'note', item.note),
+        handoverDate: String(fields.date ?? ''),
+        handoverType: String(fields.handoverType || '员工交接')
+      }
+    }
+  }
+  const status = '领用'
   return {
     ...item,
-    ...(requiresSignature ? receiptSnapshotPatch(item) : {}),
     status,
     legacyStatusDisplay: status,
     owner: publicHandover ? '公共区域' : fieldText(fields, 'receiver', item.owner),
