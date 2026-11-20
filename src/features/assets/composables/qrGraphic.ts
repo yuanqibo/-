@@ -7,9 +7,9 @@ export type QrGraphic = { viewBox: string; path: string; label: string }
  * The four-module quiet zone is kept in the viewBox so phone scanners can
  * distinguish the code from the surrounding label border.
  */
-export const createQrGraphic = (text: string): QrGraphic => {
+export const createQrGraphic = (text: string, errorCorrectionLevel: 'L' | 'M' | 'Q' | 'H' = 'M'): QrGraphic => {
   const value = String(text || '-').trim() || '-'
-  const qr = QRCode.create(value, { errorCorrectionLevel: 'M' })
+  const qr = QRCode.create(value, { errorCorrectionLevel })
   const size = qr.modules.size
   const path: string[] = []
   qr.modules.data.forEach((active, index) => {

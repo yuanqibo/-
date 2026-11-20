@@ -155,7 +155,7 @@ const entries = computed<LabelEntry[]>(() => props.assets.map((asset) => {
     asset,
     rows: rowsFor(asset, normalizedSettings.value),
     scanText,
-    qr: createQrGraphic(scanText)
+    qr: createQrGraphic(scanText, 'L')
   }
 }))
 const perPage = computed(() => Math.max(1, normalizedSettings.value.columns * normalizedSettings.value.rows))

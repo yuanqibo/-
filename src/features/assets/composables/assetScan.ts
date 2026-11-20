@@ -27,7 +27,7 @@ export const extractScannedAssetCode = (value: unknown): string => {
   const text = String(value ?? '').trim()
   if (!text) return ''
 
-  const labeledCode = text.match(/(?:^|\r?\n)\s*(?:资产编码|资产编号)\s*[:：]\s*([^\r\n]+)/i)
+  const labeledCode = text.match(/(?:^|\r?\n|\s)(?:资产编码|资产编号)\s*[:：]\s*([^\s\r\n]+)/i)
   if (labeledCode?.[1]) return labeledCode[1].trim()
 
   try {
@@ -73,9 +73,19 @@ export const matchesAssetScan = (asset: unknown, value: unknown): boolean => {
   return aliases.some((alias) => scalar(alias).toLowerCase() === code)
 }
 
-/** Plain source codes keep future labels readable by the existing AMS scanner. */
+/**
+ * Labels carry the code plus the human-readable fields. The first line keeps
+ * the "资产编码" label so `extractScannedAssetCode` can still resolve the code
+ * for portal lookups and the legacy AMS scanner.
+ */
 export const assetLabelScanText = (asset: unknown): string => {
   const item = record(asset)
-  return scalar(item.legacyAssetCode) || scalar(record(item.legacySourcePayload).assetCode)
+  const code = scalar(item.legacyAssetCode) || scalar(record(item.legacySourcePayload).assetCode)
     || scalar(item.assetCode) || scalar(item.id) || '-'
+  const lines = [`资产编码：${code}`]
+  const name = scalar(item.name)
+  if (name) lines.push(`资产名称：${name}`)
+  const location = scalar(item.location)
+  if (location) lines.push(`资产位置：${location}`)
+  return lines.join('\n')
 }
