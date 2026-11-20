@@ -3216,22 +3216,18 @@ button.asset-code-rule-field-name {
   background: #ffffff;
 }
 
-.access-template-svg-preview img {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: var(--label-height, var(--label-template-height, 30mm));
-  height: var(--label-width, var(--label-template-width, 40mm));
+.access-template-svg-preview svg {
   display: block;
-  object-fit: contain;
-  transform: translate(-50%, -50%) rotate(-90deg);
-  transform-origin: center;
+  width: 100%;
+  height: 100%;
 }
 
 .access-template-svg-stage {
   width: var(--label-width, 60mm);
   height: var(--label-height, 40mm);
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2);
+  transform: translate(var(--label-offset-x, 0mm), var(--label-offset-y, 0mm)) scale(var(--label-content-scale, 1));
+  transform-origin: center center;
 }
 
 .asset-label-template-config-preview {

@@ -2811,7 +2811,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(labelPage.getByRole('button', { name: /上传 Logo/ })).toBeVisible()
     await expect(labelPage.getByRole('slider', { name: 'logo缩放（%）' })).toHaveValue('100')
     await expect(labelPage.getByRole('slider', { name: '内容缩放（%）' })).toHaveValue('100')
-    await expect(labelPage.locator('.access-label-config-preview img')).toBeVisible()
+    await expect(labelPage.locator('.access-label-config-preview svg').first()).toBeVisible()
     const rightPanel = labelPage.locator('.asset-label-template-right')
     const rightPanelDimensions = await rightPanel.evaluate((element) => ({ clientHeight: element.clientHeight, scrollHeight: element.scrollHeight }))
     expect(rightPanelDimensions.scrollHeight).toBeGreaterThan(rightPanelDimensions.clientHeight)
