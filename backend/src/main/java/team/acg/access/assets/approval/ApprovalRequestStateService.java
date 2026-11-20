@@ -138,13 +138,17 @@ public class ApprovalRequestStateService {
     public int captureApplicantEmail(RequestIdentityService.Identity identity) {
         if (identity == null || text(identity.email()).isEmpty()) return 0;
         int updated = 0;
-        for (ApprovalRequestRepository.RequestRecord record : repository.findOpenByApplicantIdentityForUpdate(
+        for (ApprovalRequestRepository.RequestRecord record : repository.findOpenByApplicantIdentity(
             identity.subject(), identity.directorySubject())) {
             ObjectNode target = record.document().deepCopy();
             if (!text(target.path("applicantEmail").asText()).isEmpty()) continue;
             target.put("applicantEmail", text(identity.email()));
-            repository.update(record, target);
-            updated++;
+            try {
+                repository.update(record, target);
+                updated++;
+            } catch (org.springframework.dao.ConcurrencyFailureException ignored) {
+                // A decision changed this row concurrently; the next list refresh retries.
+            }
         }
         return updated;
     }

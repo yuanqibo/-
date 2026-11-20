@@ -20,6 +20,8 @@ import team.acg.access.assets.ecp.EcpRequestOperatorService;
 import team.acg.access.assets.ecp.EcpDirectoryUserService;
 import team.acg.access.assets.feishu.AssetActionNotificationService;
 import team.acg.access.assets.store.PortalReferenceCatalog;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -29,6 +31,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
 import java.util.function.Function;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -39,6 +45,18 @@ import org.springframework.transaction.annotation.Transactional;
 @RestController
 @RequestMapping("/api/business-data")
 public class BusinessDataController {
+    private static final Logger log = LoggerFactory.getLogger(BusinessDataController.class);
+    /**
+     * Backfilling a legacy applicant email is a write. It must never run inside the
+     * list request: the poll and the decision transaction used to deadlock on the
+     * approval row lock.
+     */
+    private static final ExecutorService APPLICANT_EMAIL_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "applicant-email-backfill");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Set<String> applicantEmailBackfills = ConcurrentHashMap.newKeySet();
     private static final int MAX_BUSINESS_ITEMS = 10_000;
     private static final int MAX_BUSINESS_SNAPSHOT_BYTES = 10 * 1024 * 1024;
     private static final int MAX_REQUEST_DETAILS_BYTES = 256 * 1024;
@@ -119,7 +137,7 @@ public class BusinessDataController {
         Map<String, JsonNode> values = new LinkedHashMap<>();
         Map<String, Long> versions = new LinkedHashMap<>();
         var identity = identityService.current(request);
-        identity.ifPresent(approvalState::captureApplicantEmail);
+        identity.ifPresent(this::backfillApplicantEmail);
         Set<String> visibleTypes = identity
             .map(value -> VIEW_PERMISSIONS.entrySet().stream()
                 .filter(entry -> value.hasPermission(entry.getValue()))
@@ -153,7 +171,7 @@ public class BusinessDataController {
     @RequirePermission(permissions = "asset:request:view")
     public Map<String, Object> listRequests(HttpServletRequest request) {
         var identity = identityService.current(request);
-        identity.ifPresent(approvalState::captureApplicantEmail);
+        identity.ifPresent(this::backfillApplicantEmail);
         return Map.of(
             "values", Map.of("requests", visibleRequests(identity)),
             "versions", Map.of("requests", approvalRequests.revision()));
@@ -324,6 +342,28 @@ public class BusinessDataController {
 
     private void putApplicantEmail(ObjectNode item, String email) {
         if (email != null && !email.isBlank()) item.put("applicantEmail", email.trim());
+    }
+
+    /**
+     * Legacy requests may predate applicantEmail. Restore it off the request thread so
+     * the three-second list poll never competes with an approval decision for row locks.
+     */
+    private void backfillApplicantEmail(RequestIdentityService.Identity identity) {
+        String key = identity.subject() + "|" + identity.directorySubject();
+        if (!applicantEmailBackfills.add(key)) return;
+        try {
+            APPLICANT_EMAIL_EXECUTOR.execute(() -> {
+                try {
+                    approvalState.captureApplicantEmail(identity);
+                } catch (RuntimeException error) {
+                    log.debug("Applicant email backfill skipped: {}", error.getMessage());
+                } finally {
+                    applicantEmailBackfills.remove(key);
+                }
+            });
+        } catch (RejectedExecutionException error) {
+            applicantEmailBackfills.remove(key);
+        }
     }
 
     private String resolveEmployeeCode(RequestIdentityService.Identity identity) {

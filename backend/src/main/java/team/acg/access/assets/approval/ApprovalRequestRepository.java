@@ -111,8 +111,12 @@ public class ApprovalRequestRepository {
         return queryOne(sql.toString(), arguments.toArray());
     }
 
-    public List<RequestRecord> findOpenByApplicantIdentityForUpdate(String applicantSubject,
-                                                                      String applicantDirectorySubject) {
+    /**
+     * Plain snapshot read: applicant email backfill runs from a list endpoint and must
+     * never hold row locks that the decision transaction also needs.
+     */
+    public List<RequestRecord> findOpenByApplicantIdentity(String applicantSubject,
+                                                           String applicantDirectorySubject) {
         List<String> conditions = new ArrayList<>();
         List<Object> arguments = new ArrayList<>();
         if (applicantSubject != null && !applicantSubject.isBlank()) {
@@ -130,8 +134,8 @@ public class ApprovalRequestRepository {
         List<Object> queryArguments = new ArrayList<>(statuses);
         queryArguments.addAll(arguments);
         return jdbc.query("SELECT document, version, created_at, updated_at FROM approval_request_record "
-                + "WHERE request_status IN (" + placeholders + ") AND (" + String.join(" OR ", conditions) + ") "
-                + "FOR UPDATE", (rs, row) -> new RequestRecord(read(rs.getString(1)), rs.getLong(2),
+                + "WHERE request_status IN (" + placeholders + ") AND (" + String.join(" OR ", conditions) + ")",
+            (rs, row) -> new RequestRecord(read(rs.getString(1)), rs.getLong(2),
                 rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), queryArguments.toArray());
     }
 
