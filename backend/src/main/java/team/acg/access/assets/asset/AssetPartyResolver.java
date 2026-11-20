@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.idanchuang.ecp.api.common.model.directory.EcpUserProfile;
 import com.idanchuang.ecp.sdk.client.exception.EcpPermissionDeniedException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Service
 public class AssetPartyResolver {
@@ -193,8 +202,41 @@ public class AssetPartyResolver {
     }
 
     /** Enrich legacy asset rows with identity fields from the ECP directory. */
+    private static final Logger log = LoggerFactory.getLogger(AssetPartyResolver.class);
+    private static final long DIRECTORY_BUDGET_MS = 2_500;
+    private static final ExecutorService DIRECTORY_EXECUTOR = new ThreadPoolExecutor(
+        1, 2, 60, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8),
+        runnable -> {
+            Thread thread = new Thread(runnable, "asset-directory-enrich");
+            thread.setDaemon(true);
+            return thread;
+        },
+        new ThreadPoolExecutor.AbortPolicy());
+
+    /**
+     * Directory lookups are remote and can take seconds on a cold cache. The asset list
+     * must not hang on them: return the assets first and let the next refresh pick up
+     * the resolved emails once the snapshot is cached.
+     */
     public List<JsonNode> enrichOwnerEmails(List<JsonNode> assets, String authorization) {
         if (assets == null || assets.isEmpty()) return assets;
+        try {
+            return DIRECTORY_EXECUTOR.submit(() -> enrichOwnerEmailsBlocking(assets, authorization))
+                .get(DIRECTORY_BUDGET_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException error) {
+            log.warn("Owner email enrichment exceeded {} ms; returning the asset list without directory data",
+                DIRECTORY_BUDGET_MS);
+            return assets;
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return assets;
+        } catch (ExecutionException | RejectedExecutionException error) {
+            log.warn("Owner email enrichment failed: {}", error.getMessage());
+            return assets;
+        }
+    }
+
+    private List<JsonNode> enrichOwnerEmailsBlocking(List<JsonNode> assets, String authorization) {
         boolean hasBearer = authorization != null && authorization.trim().startsWith("Bearer ");
 
         Map<String, EcpUserProfile> bySubject = new LinkedHashMap<>();
