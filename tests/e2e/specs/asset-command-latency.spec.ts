@@ -154,3 +154,35 @@ test('退库不等待履历响应，也不重新读取整套资产目录', async
     releaseHistory()
   }
 })
+
+test('从资产详情退库后关闭抽屉，不保留退库前的状态快照', async ({ page, isMobile }) => {
+  test.skip(Boolean(isMobile), '管理端退库在桌面项目执行')
+  const publicAsset = {
+    id: 'AST-PUBLIC-RETURN-DETAIL', name: '公共领用退库详情电脑', status: '领用', category: 'IT设备', type: '设备',
+    owner: '公共领用', ownerSubject: 'asset:public-area', department: '研发部', company: '示例公司',
+    location: '杭州仓库', custodian: '管理员', brand: '测试品牌', model: 'T14', sn: 'PUBLIC-RETURN-DETAIL-SN',
+    price: 5000, purchaseDate: '2026-07-01', publicReceive: true, receiveType: '公共领用', lifecycle: []
+  }
+  await installApiMocks(page, { assets: [publicAsset] })
+  await page.route((url) => url.pathname === '/api/assets/commands/return', async (route) => {
+    await route.fulfill({ json: {
+      items: [{ ...publicAsset, status: '空闲', owner: '未分配', ownerSubject: '', department: '' }]
+    } })
+  })
+
+  await page.goto('/assets/receive-return')
+  await page.getByRole('button', { name: '公共领用', exact: true }).click()
+  const row = page.locator('.receive-return-table tbody tr').filter({ hasText: publicAsset.name })
+  await expect(row).toBeVisible()
+  await row.getByRole('button', { name: '查看', exact: true }).click()
+  const detail = page.getByRole('dialog', { name: '资产详情' })
+  await expect(detail).toContainText('领用')
+  await detail.getByRole('button', { name: '退库', exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: '新增退库单' })
+  await dialog.getByLabel(`选择${publicAsset.id}`, { exact: true }).check()
+  await dialog.getByRole('button', { name: '保存并提交', exact: true }).click()
+  await expect(page.locator('.el-message').filter({ hasText: '退库操作已完成' })).toBeVisible()
+  await expect(detail).toBeHidden()
+  await expect(row).toBeHidden()
+})

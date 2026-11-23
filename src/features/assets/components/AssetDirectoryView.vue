@@ -918,6 +918,11 @@ const clearAdvanced = (): void => {
 }
 
 const returnToAssetList = async (): Promise<void> => {
+  // The detail drawer keeps a snapshot of the row that opened it. Close it for
+  // every flow page, not only the main list, so a completed action can never
+  // leave an old status (and its action buttons) on screen.
+  detail.value = null
+  selected.value = []
   if (props.mode !== 'list') return
 
   // AssetListPage is cached. Clear its local view state before returning so a
@@ -929,8 +934,6 @@ const returnToAssetList = async (): Promise<void> => {
   Object.assign(assetAdvancedDraft, defaultAssetAdvanced())
   page.value = 1
   jumpPage.value = undefined
-  selected.value = []
-  detail.value = null
   advancedOpen.value = false
 
   await router.replace('/assets')
