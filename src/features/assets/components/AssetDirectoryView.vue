@@ -1162,7 +1162,7 @@ const returnLocationNeedsLeaf = computed(() => isReturnAction.value && actionAss
   )))
 const operatorAssignmentActions = new Set<AssetCommand>(['return', 'borrow', 'borrow-return', 'handover'])
 const actionOperatorSelectable = computed(() => operatorAssignmentActions.has(actionForm.action))
-const actionOperatorLocked = computed(() => actionForm.action === 'borrow')
+const actionOperatorLocked = computed(() => actionOperatorSelectable.value)
 const actionOperatorAssets = computed(() => {
   const checked = actionAssets.value.filter((asset) => selectedActionAssetIds.value.includes(asset.id))
   return checked.length ? checked : actionAssets.value
@@ -1251,7 +1251,7 @@ const initializeActionForm = async (items: AssetRecord[], action: AssetCommand):
     action, receiveType: 'personal', assetIds: items.map((item) => item.id), person: '', personSubject: '', personEmail: '',
     company: clearsUsage ? '' : first?.company || user.value?.company || '',
     department: clearsDepartment || clearsUsage ? '' : first?.department || '',
-    operator: action === 'borrow' ? '' : user.value?.name || '', handoverType: 'personal', location: normalizeLocation(first?.location || ''),
+    operator: assignsOperator ? '' : user.value?.name || '', handoverType: 'personal', location: normalizeLocation(first?.location || ''),
     date: new Date().toISOString().slice(0, 10), expectedReturnDate: action === 'borrow' ? new Date().toISOString().slice(0, 10) : '',
     expectedReturnDates: action === 'borrow' ? Object.fromEntries(items.map((item) => [item.id, new Date().toISOString().slice(0, 10)])) : {}, note: ''
   })
