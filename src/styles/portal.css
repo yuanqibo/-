@@ -17373,6 +17373,39 @@ body.is-resizing-column * {
   -webkit-text-fill-color: #1f2937;
 }
 
+/* Category-derived operator defaults stay visibly gray until the user
+   chooses a different operator manually. */
+.asset-flow-form .el-select.asset-operator-auto .el-select__wrapper,
+.asset-request-dialog .el-select.asset-operator-auto .el-select__wrapper {
+  background: #f5f7fa;
+  box-shadow: 0 0 0 1px #e5e7eb inset;
+}
+
+.asset-flow-form .el-select.asset-operator-auto .el-select__selected-item,
+.asset-flow-form .el-select.asset-operator-auto .el-select__placeholder:not(.is-transparent),
+.asset-request-dialog .el-select.asset-operator-auto .el-select__selected-item,
+.asset-request-dialog .el-select.asset-operator-auto .el-select__placeholder:not(.is-transparent) {
+  color: #6b7280;
+  -webkit-text-fill-color: #6b7280;
+}
+
+.asset-operator-assignment-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.asset-operator-assignment-warning.is-blocking {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
 .asset-unit-control {
   position: relative;
   width: 100%;
@@ -19739,6 +19772,11 @@ body:has(.mobile-asset-request-dialog) .el-overlay {
   font-weight: 400;
 }
 
+.mobile-self-service-value.auto-selected {
+  color: #6b7280;
+  font-weight: 500;
+}
+
 .mobile-self-service-arrow {
   grid-column: 2;
   grid-row: 1 / span 2;
@@ -19855,6 +19893,28 @@ body:has(.mobile-self-service-page) {
 .mobile-self-service-page .mobile-self-service-value.placeholder {
   color: #64748b;
   font-weight: 400;
+}
+
+.mobile-self-service-page .mobile-self-service-value.auto-selected {
+  color: #6b7280;
+  font-weight: 500;
+}
+
+.mobile-self-service-warning {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.mobile-self-service-warning.is-blocking {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
 }
 
 .mobile-self-service-page .mobile-self-service-arrow {

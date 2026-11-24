@@ -267,4 +267,101 @@ describe('asset directory render smoke', () => {
     }))
     wrapper.unmount()
   })
+
+  it('defaults the operator from the selected asset category for return, give-back and handover', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const assigned = { ...assets[0], id: 'OPERATOR-ASSIGNED', status: '领用', category: '笔记本电脑', location: '研发办公室' }
+    const idle = { ...assets[0], id: 'OPERATOR-IDLE', status: '空闲', category: '手机', location: '仓库' }
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: [assigned, idle] }, operations: { value: [] },
+      business: { value: { requests: [] } },
+      store: { value: {
+        assetCategoryTree: [
+          { id: 'it', name: 'IT设备', children: [{ id: 'laptop', name: '笔记本电脑', children: [] }] },
+          { id: 'mobile', name: '移动设备', children: [{ id: 'phone', name: '手机', children: [] }] }
+        ],
+        assetLocationTree: []
+      } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = mount(AssetDirectoryView, {
+      props: { mode: 'list' },
+      global: {
+        stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: true, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+        directives: { loading: {}, 'resizable-columns': {} }
+      }
+    })
+    await wrapper.vm.$nextTick()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      authorizedAdministrators: Array<{ subject: string; name: string; company: string; department: string }>
+      openAction: (item: typeof assigned, action: 'handover' | 'receive') => Promise<void>
+      actionForm: { operator: string }
+      actionOperatorAuto: boolean
+      actionOperatorSelectable: boolean
+    } } }).$.setupState
+    state.authorizedAdministrators = [
+      { subject: 'zhou', name: '周洲', company: '示例公司', department: '运维技术部' },
+      { subject: 'chen', name: '陈红琴', company: '示例公司', department: 'OA运维部' }
+    ]
+
+    await state.openAction(assigned, 'handover')
+    expect(state.actionOperatorSelectable).toBe(true)
+    expect(state.actionForm.operator).toBe('周洲')
+    expect(state.actionOperatorAuto).toBe(true)
+
+    await state.openAction(idle, 'receive')
+    expect(state.actionOperatorSelectable).toBe(false)
+    expect(state.actionForm.operator).toBe('管理员')
+    expect(state.actionOperatorAuto).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('blocks a handover that mixes assets handled by different operators', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const itAsset = { ...assets[0], id: 'OP-IT-MIX', status: '领用', category: '笔记本电脑', location: '研发办公室' }
+    const adminAsset = { ...assets[1], id: 'OP-ADMIN-MIX', status: '领用', category: '办公家具', location: '研发办公室' }
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: [itAsset, adminAsset] }, operations: { value: [] },
+      business: { value: { requests: [] } },
+      store: { value: {
+        assetCategoryTree: [
+          { id: 'it', name: 'IT设备', children: [{ id: 'laptop', name: '笔记本电脑', children: [] }] },
+          { id: 'admin', name: '行政资产', children: [{ id: 'furniture', name: '办公家具', children: [] }] }
+        ],
+        assetLocationTree: []
+      } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = mount(AssetDirectoryView, {
+      props: { mode: 'list' },
+      global: {
+        stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: true, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+        directives: { loading: {}, 'resizable-columns': {} }
+      }
+    })
+    await wrapper.vm.$nextTick()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      authorizedAdministrators: Array<{ subject: string; name: string; company: string; department: string }>
+      openActionForIds: (items: Array<typeof itAsset>, action: 'handover') => Promise<void>
+      actionForm: { operator: string }
+      actionOperatorSplitRequired: boolean
+      actionOperatorWarning: string
+    } } }).$.setupState
+    state.authorizedAdministrators = [
+      { subject: 'zhou', name: '周洲', company: '示例公司', department: '运维技术部' },
+      { subject: 'ma', name: '马宇丹', company: '示例公司', department: '行政管理' }
+    ]
+
+    await state.openActionForIds([itAsset, adminAsset], 'handover')
+    expect(state.actionOperatorSplitRequired).toBe(true)
+    expect(state.actionForm.operator).toBe('')
+    expect(state.actionOperatorWarning).toContain('周洲')
+    expect(state.actionOperatorWarning).toContain('马宇丹')
+    expect(state.actionOperatorWarning).toContain('请按经办人拆分提交')
+    wrapper.unmount()
+  })
 })

@@ -70,7 +70,10 @@ const organization = {
 }
 
 const storeValues = {
-  assetCategoryTree: [{ id: 'cat-it', code: '01', name: 'IT设备', enabled: true, unit: '台', usefulLife: '36', children: [{ id: 'cat-laptop', code: '0101', name: '笔记本电脑', enabled: true, children: [] }, { id: 'cat-display', code: '0102', name: '显示器', enabled: true, children: [] }] }],
+  assetCategoryTree: [
+    { id: 'cat-it', code: '01', name: 'IT设备', enabled: true, unit: '台', usefulLife: '36', children: [{ id: 'cat-laptop', code: '0101', name: '笔记本电脑', enabled: true, children: [] }, { id: 'cat-display', code: '0102', name: '显示器', enabled: true, children: [] }] },
+    { id: 'cat-admin', code: '08', name: '行政资产', enabled: true, children: [{ id: 'cat-furniture', code: '0801', name: '办公家具', enabled: true, children: [] }] }
+  ],
   assetLocationTree: [{ id: 'loc-campus', code: 'HZ', name: '杭州园区', enabled: true, children: [{ id: 'loc-hz', code: 'HZ-WH', name: '杭州仓库', enabled: true, children: [] }, { id: 'loc-rd', code: 'HZ-RD', name: '研发办公室', enabled: true, children: [] }] }],
   assetPortalAssetCodeRuleSettingsV1: { selectedFields: ['categoryCode'], serialLength: 5, customTexts: { customText: '' } },
   assetLabelPrintSettingsV2: { templateKey: 'standard', labelWidth: 40, labelHeight: 30, fields: ['name', 'id'], columns: 2, rows: 2, fontSize: 12, showLogo: false },
@@ -262,7 +265,10 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
     ] })
     if (url.pathname === '/api/ecp/request-operators') return fulfill({ items: [
       { subject: 'admin-1', name: '资产管理员甲', company: '示例公司', department: '信息部' },
-      { subject: 'admin-2', name: '资产管理员乙', company: '示例公司', department: '信息部' }
+      { subject: 'admin-2', name: '资产管理员乙', company: '示例公司', department: '信息部' },
+      { subject: 'admin-zhou', name: '周洲', company: '示例公司', department: '运维技术部' },
+      { subject: 'admin-chen', name: '陈红琴', company: '示例公司', department: 'OA运维部' },
+      { subject: 'admin-ma', name: '马宇丹', company: '示例公司', department: '行政管理' }
     ] })
     if (url.pathname === '/api/ecp/organization/stocktake-scope') return fulfill(organization)
     if (url.pathname === '/api/ecp/organization') return fulfill(organization)

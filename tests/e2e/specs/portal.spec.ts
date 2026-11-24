@@ -340,6 +340,121 @@ test.describe('登录后门户质量回归', () => {
       && (request.body as { assetIds?: string[] })?.assetIds?.includes('DISP-DIRECT-1'))).toBe(true)
   })
 
+  test('资产交接按分类自动带出默认经办人并允许手动修改', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '资产操作弹窗在桌面项目执行')
+    const handoverAsset = {
+      ...assets[0], id: 'OP-IT-001', assetCode: '010100001', name: '待交接笔记本', status: '领用', category: '笔记本电脑',
+      owner: '张三', ownerSubject: 'sub-1', location: '研发办公室'
+    }
+    await openApp(page, '/assets', { assets: [handoverAsset] })
+    await page.getByLabel('选择OP-IT-001').check()
+    await page.getByRole('button', { name: '操作', exact: true }).click()
+    await page.getByRole('menuitem', { name: '资产交接', exact: true }).click()
+
+    const dialog = page.getByRole('dialog', { name: '新增交接单' })
+    await expect(dialog).toBeVisible()
+    const operatorSelect = dialog.locator('.field').filter({ hasText: '经办人' }).first().locator('.el-select')
+    await expect(operatorSelect).toHaveClass(/asset-operator-auto/)
+    await expect(operatorSelect).toContainText('周洲')
+    const grayTone = await operatorSelect.locator('.el-select__selected-item.el-select__placeholder').evaluate((element) => getComputedStyle(element).color)
+    expect(grayTone).toBe('rgb(107, 114, 128)')
+
+    await operatorSelect.click()
+    await page.getByRole('option', { name: '陈红琴', exact: true }).click()
+    await expect(operatorSelect).not.toHaveClass(/asset-operator-auto/)
+    await expect(operatorSelect).toContainText('陈红琴')
+  })
+
+  test('资产交接混合不同经办人时提示拆分并禁止提交', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '资产操作弹窗在桌面项目执行')
+    const itAsset = {
+      ...assets[0], id: 'MIX-IT-001', assetCode: '010100001', name: 'IT待交接资产', status: '领用', category: '笔记本电脑',
+      owner: '张三', ownerSubject: 'sub-1', location: '研发办公室'
+    }
+    const adminAsset = {
+      ...assets[1], id: 'MIX-ADMIN-001', assetCode: '080000001', name: '行政待交接资产', status: '领用', category: '办公家具',
+      owner: '张三', ownerSubject: 'sub-1', location: '研发办公室'
+    }
+    await openApp(page, '/assets', { assets: [itAsset, adminAsset] })
+    await page.getByLabel('选择MIX-IT-001').check()
+    await page.getByLabel('选择MIX-ADMIN-001').check()
+    await page.getByRole('button', { name: '操作', exact: true }).click()
+    await page.getByRole('menuitem', { name: '资产交接', exact: true }).click()
+
+    const dialog = page.getByRole('dialog', { name: '新增交接单' })
+    await expect(dialog).toBeVisible()
+    await dialog.getByLabel('选择010100001').check()
+    await dialog.getByLabel('选择080000001').check()
+    const warning = dialog.locator('.asset-operator-assignment-warning.is-blocking')
+    await expect(warning).toContainText('周洲')
+    await expect(warning).toContainText('马宇丹')
+    await expect(warning).toContainText('请按经办人拆分提交')
+    await expect(dialog.getByRole('button', { name: '保存并提交', exact: true })).toBeDisabled()
+
+    await dialog.getByLabel('选择080000001').uncheck()
+    await expect(dialog.locator('.asset-operator-assignment-warning')).toHaveCount(0)
+    const operatorSelect = dialog.locator('.field').filter({ hasText: '经办人' }).first().locator('.el-select')
+    await expect(operatorSelect).toContainText('周洲')
+    await expect(dialog.getByRole('button', { name: '保存并提交', exact: true })).toBeEnabled()
+  })
+
+  test('资产借用按分类自动带出默认经办人并允许手动修改', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '资产操作弹窗在桌面项目执行')
+    await openApp(page, '/assets/borrow-return')
+    await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '新增借用单' })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: '选择资产', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: '选择借用资产' })
+    await picker.locator('tbody tr').filter({ hasText: 'AST-0002' }).locator('.el-checkbox').click()
+    await picker.getByRole('button', { name: '下一步', exact: true }).click()
+
+    const operatorSelect = dialog.locator('.field').filter({ hasText: '经办人' }).first().locator('.el-select')
+    await expect(operatorSelect).toHaveClass(/asset-operator-auto/)
+    await expect(operatorSelect).toContainText('周洲')
+
+    await operatorSelect.click()
+    await page.getByRole('option', { name: '陈红琴', exact: true }).click()
+    await expect(operatorSelect).not.toHaveClass(/asset-operator-auto/)
+    await expect(operatorSelect).toContainText('陈红琴')
+  })
+
+  test('资产借用混合不同经办人时提示拆分并禁止提交', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '资产操作弹窗在桌面项目执行')
+    const itAsset = {
+      ...assets[0], id: 'BORROW-MIX-IT', assetCode: '010100002', name: 'IT待借用资产', status: '空闲', category: 'IT设备',
+      owner: '未分配', ownerSubject: '', location: '杭州仓库'
+    }
+    const adminAsset = {
+      ...assets[1], id: 'BORROW-MIX-ADMIN', assetCode: '080000002', name: '行政待借用资产', status: '空闲', category: '办公家具',
+      owner: '未分配', ownerSubject: '', location: '杭州仓库'
+    }
+    await openApp(page, '/assets/borrow-return', { assets: [itAsset, adminAsset] })
+    await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '新增借用单' })
+    await dialog.getByRole('button', { name: '选择资产', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: '选择借用资产' })
+    await picker.locator('tbody tr').filter({ hasText: '010100002' }).locator('.el-checkbox').click()
+    await picker.locator('tbody tr').filter({ hasText: '080000002' }).locator('.el-checkbox').click()
+    await picker.getByRole('button', { name: '下一步', exact: true }).click()
+
+    const warning = dialog.locator('.asset-operator-assignment-warning.is-blocking')
+    await expect(warning).toContainText('周洲')
+    await expect(warning).toContainText('马宇丹')
+    await expect(warning).toContainText('请按经办人拆分提交')
+    await expect(dialog.getByRole('button', { name: '保存并提交', exact: true })).toBeDisabled()
+
+    await dialog.getByRole('button', { name: '选择资产', exact: true }).click()
+    await picker.locator('tbody tr').filter({ hasText: '080000002' }).locator('.el-checkbox').click()
+    await picker.getByRole('button', { name: '下一步', exact: true }).click()
+    await expect(dialog.locator('.asset-operator-assignment-warning')).toHaveCount(0)
+    const operatorSelect = dialog.locator('.field').filter({ hasText: '经办人' }).first().locator('.el-select')
+    await expect(operatorSelect).toHaveClass(/asset-operator-auto/)
+    await expect(operatorSelect).toContainText('周洲')
+    await dialog.getByLabel('选择010100002').check()
+    await expect(dialog.getByRole('button', { name: '保存并提交', exact: true })).toBeEnabled()
+  })
+
   test('处置空列表保持单一纯白区域且无悬停底色', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '处置明细密集表格在桌面项目执行')
     await openApp(page, '/assets/disposals')
@@ -937,6 +1052,9 @@ test.describe('登录后门户质量回归', () => {
     for (const label of ['退库人', '所属公司', '所在部门', '退库后位置', '经办人', '退库日期', '退库备注', '选择退还资产', '已选择资产 1']) {
       await expect(dialog.getByText(label, { exact: true }).first()).toBeVisible()
     }
+    const returnOperator = dialog.locator('.el-form-item').filter({ hasText: '经办人' }).locator('.el-select')
+    await expect(returnOperator).toHaveClass(/asset-operator-auto/)
+    await expect(returnOperator).toContainText('周洲')
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
 
     await page.getByRole('button', { name: '交接', exact: true }).click()
@@ -947,6 +1065,9 @@ test.describe('登录后门户质量回归', () => {
     for (const label of ['接收人', '接收公司', '接收部门', '接收位置', '交接日期', '经办人', '交接备注', '选择资产', '已选择资产 1']) {
       await expect(dialog.getByText(label, { exact: true }).first()).toBeVisible()
     }
+    const handoverOperator = dialog.locator('.el-form-item').filter({ hasText: '经办人' }).locator('.el-select')
+    await expect(handoverOperator).toHaveClass(/asset-operator-auto/)
+    await expect(handoverOperator).toContainText('周洲')
     const receiver = dialog.getByPlaceholder('搜索姓名、工号或邮箱')
     await receiver.fill('员工2')
     await page.getByRole('option').filter({ hasText: '员工2' }).first().click()
@@ -1071,6 +1192,40 @@ test.describe('登录后门户质量回归', () => {
     await expect(createdCard).toContainText('自助退还')
     await expect(createdCard).toContainText('待审批')
     await expect(createdCard).toContainText('2')
+  })
+
+  test('员工自助退还混合分类时要求拆分经办人', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '员工自助退还批量入口在桌面项目执行')
+    await page.addInitScript(() => localStorage.setItem('assetPortalTerminalMode', 'employee'))
+    await openApp(page, '/requests', {
+      assets: [
+        { id: 'AST-OP-MIX-001', name: '本人IT资产', status: '领用', category: 'IT设备', type: '设备', owner: '测试管理员', ownerSubject: 'E2E001', department: '研发部', company: '示例公司', location: '杭州仓库', custodian: '资产管理员', brand: '测试品牌', model: 'MIX-1', sn: 'MIX-SN-1', price: 5000 },
+        { id: 'AST-OP-MIX-002', name: '本人行政资产', status: '领用', category: '办公家具', type: '设备', owner: '测试管理员', ownerSubject: 'E2E001', department: '研发部', company: '示例公司', location: '杭州仓库', custodian: '资产管理员', brand: '测试品牌', model: 'MIX-2', sn: 'MIX-SN-2', price: 3000 }
+      ]
+    })
+    await page.getByText('自助退还', { exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '资产退还' })
+    await expect(dialog).toBeVisible()
+    await dialog.locator('.handover-asset-card').filter({ hasText: 'AST-OP-MIX-001' }).click()
+    await dialog.locator('.handover-asset-card').filter({ hasText: 'AST-OP-MIX-002' }).click()
+    await expect(dialog.getByText('已选择资产 2', { exact: true })).toBeVisible()
+
+    const warning = dialog.locator('.asset-operator-assignment-warning')
+    await expect(warning).toContainText('周洲')
+    await expect(warning).toContainText('马宇丹')
+    await expect(warning).toContainText('请按经办人拆分提交')
+    const operator = dialog.locator('.el-form-item').filter({ hasText: '经办人' }).locator('.el-select')
+    await expect(operator).not.toHaveClass(/asset-operator-auto/)
+    await expect(operator).toContainText('请选择经办人')
+    const confirm = dialog.getByRole('button', { name: '确认', exact: true })
+    await expect(confirm).toBeDisabled()
+
+    await dialog.locator('.handover-asset-card').filter({ hasText: 'AST-OP-MIX-002' }).click()
+    await expect(dialog.getByText('已选择资产 1', { exact: true })).toBeVisible()
+    await expect(warning).toHaveCount(0)
+    await expect(operator).toHaveClass(/asset-operator-auto/)
+    await expect(operator).toContainText('周洲')
+    await expect(confirm).toBeEnabled()
   })
 
   test('自助归还只展示本人借用资产并提交待审批申请', async ({ page, isMobile }) => {
@@ -1257,6 +1412,9 @@ test.describe('登录后门户质量回归', () => {
     await assetSearch.fill('TAG-BORROW-1')
     await assetSearch.press('Enter')
     await expect(dialog.getByText('已选择资产 1', { exact: true })).toBeVisible()
+    const borrowOperator = dialog.locator('.el-form-item').filter({ hasText: '经办人' }).locator('.el-select')
+    await expect(borrowOperator).toHaveClass(/asset-operator-auto/)
+    await expect(borrowOperator).toContainText('周洲')
     await choosePortalSelectOption(page, dialog.locator('.handover-request-fields .el-select'), '杭州仓库')
     const expectedReturnInput = dialog.locator('.el-form-item').filter({ hasText: '预计归还日期' }).locator('input')
     await expectedReturnInput.fill(expectedReturnDate)
