@@ -2002,7 +2002,9 @@ test.describe('登录后门户质量回归', () => {
     expect(sheet).toContain('IT设备')
     expect(sheet).toContain('IT设备 / 笔记本电脑')
     expect(sheet).toContain('IT设备 / 显示器')
-    expect(workbook).toContain('<definedName name="分类列表">\'系统选项\'!$C$2:$C$4</definedName>')
+    expect(sheet).toContain('行政资产')
+    expect(sheet).toContain('行政资产 / 办公家具')
+    expect(workbook).toContain('<definedName name="分类列表">\'系统选项\'!$C$2:$C$6</definedName>')
   })
 
   test('资产导入校验分类树中的父级分类并拦截未知分类', async ({ page, isMobile }) => {
@@ -2529,7 +2531,12 @@ test.describe('登录后门户质量回归', () => {
     await expect(page.getByText('已关闭“IT设备”的资产编码', { exact: true })).toBeVisible()
 
     const request = [...state.requests].reverse().find((item) => item.method === 'PUT' && item.path === '/api/config/catalog/categories')
-    expect(request?.body).toMatchObject({ value: [{ id: 'cat-it', name: 'IT设备', enabled: false }] })
+    expect(request?.body).toMatchObject({
+      value: [
+        { id: 'cat-it', name: 'IT设备', enabled: false },
+        { id: 'cat-admin', name: '行政资产', enabled: true }
+      ]
+    })
   })
 
   test('位置与分类的编码开关使用紧凑尺寸且操作文字与盘点一致', async ({ page, isMobile }) => {
