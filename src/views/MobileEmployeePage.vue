@@ -12,6 +12,7 @@ import { displayAssetCode, displayAssetOwner, displayAssetStatus, type AssetReco
 import { extractScannedAssetCode, matchesAssetScan } from '../features/assets/composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
 import { useMobilePageTitle } from '../shared/mobilePageTitle'
+import { employeeLandingTarget } from '../shared/mobileLanding'
 
 type MobileTab = 'home' | 'workspace' | 'signatures' | 'messages' | 'profile'
 type AssetStatusFilter = 'all' | 'repairing' | 'returning' | 'handover' | 'borrowReturning'
@@ -36,7 +37,8 @@ const operations = computed(() => assetOperations?.value || [])
 const loadOperations = loadAssetOperations || (() => Promise.resolve())
 const loadStore = loadAssetStore || (() => Promise.resolve())
 const { rows: approvalRows, load: loadApprovals } = useApprovals()
-const emit = defineEmits<{ (event: 'switch-to-manager'): void }>()
+const props = defineProps<{ landingPath?: string }>()
+const emit = defineEmits<{ (event: 'switch-to-manager'): void; (event: 'landingApplied'): void }>()
 const activeTab = ref<MobileTab>('home')
 const assetPageOpen = ref(false)
 const assetQuery = ref('')
@@ -255,6 +257,12 @@ const openTab = (tab: MobileTab): void => {
     assetPageOpen.value = false
   })
 }
+const applyLandingPath = (): void => {
+  if (!props.landingPath) return
+  const target = employeeLandingTarget(props.landingPath)
+  emit('landingApplied')
+  if (target) openTab(target)
+}
 const openDetail = (asset: AssetRecord): void => {
   navigateMobile(() => { detail.value = asset })
 }
@@ -379,6 +387,7 @@ onMounted(() => {
   if (typeof window === 'undefined') return
   historyReady.value = true
   replaceMobileHistory()
+  applyLandingPath()
   window.addEventListener('popstate', handleMobilePopState)
 })
 onBeforeUnmount(() => {

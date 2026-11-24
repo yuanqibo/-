@@ -15,6 +15,7 @@ import { buildDashboardStatusRows } from '../features/dashboard/dashboard-status
 import { extractScannedAssetCode, matchesAssetScan } from '../features/assets/composables/assetScan'
 import { FeishuScanConfigurationError, FeishuScanUnavailableError, isFeishuScanCancelled, scanWithFeishu } from '../features/assets/composables/feishuScan'
 import { useMobilePageTitle } from '../shared/mobilePageTitle'
+import { managerLandingTarget } from '../shared/mobileLanding'
 
 type ManagerTab = 'home' | 'workspace' | 'messages' | 'profile'
 type ManagerWorkspacePanel = 'menu' | 'assets' | 'inbound' | 'receive-return' | 'borrow' | 'borrow-return' | 'handover' | 'stocktake' | 'disposals' | 'approvals'
@@ -47,8 +48,8 @@ type ManagerHistoryState = {
   handoverRequestAssetPickerOpen: boolean
 }
 
-const props = defineProps<{ user: ManagerUser }>()
-const emit = defineEmits<{ switchToEmployee: [] }>()
+const props = defineProps<{ user: ManagerUser; landingPath?: string }>()
+const emit = defineEmits<{ switchToEmployee: []; landingApplied: [] }>()
 const { state, assets, disposedCount, operations, loadAssets, loadOperations, loadStore, create, command, patchAssets } = useAssets()
 const { rows: approvals, load: loadApprovals, decide } = useApprovals()
 const { items: disposals, load: loadDisposals, create: createDisposal, complete: completeDisposal, cancel: cancelDisposal } = useDisposals()
@@ -210,7 +211,7 @@ const displayCompanyDepartment = (company?: string, department?: string): string
 const handoverAssets = computed(() => {
   const value = operationQuery.value.trim().toLowerCase()
   return (operations?.value || [])
-    .filter((record): record is AssetOperationRecord => record.type === 'HANDOVER' && record.status === '已完成')
+    .filter((record): record is AssetOperationRecord => record.type === 'HANDOVER')
     .filter((record) => !value || [
       record.id, record.assetId, record.assetCode, record.assetName, record.assetCategory,
       record.party, record.company, record.department, record.location, record.operator, record.date
@@ -358,6 +359,14 @@ const openWorkspacePanel = (panel: Exclude<ManagerWorkspacePanel, 'menu'>): void
     if (panel === 'handover') operation.value = 'handover'
   })
   if (panel === 'disposals') void loadDisposals(true).catch(() => undefined)
+}
+const applyLandingPath = (): void => {
+  if (!props.landingPath) return
+  const target = managerLandingTarget(props.landingPath)
+  emit('landingApplied')
+  if (!target) return
+  openWorkspacePanel(target.panel)
+  if (target.operation) operation.value = target.operation
 }
 const operationPanels: Record<ManagerAssetOperation, ManagerOperationPanel> = {
   receive: 'receive-return',
@@ -850,6 +859,7 @@ onMounted(() => {
   if (typeof window === 'undefined') return
   historyReady.value = true
   replaceManagerHistory()
+  applyLandingPath()
   window.addEventListener('popstate', handleManagerPopState)
 })
 onBeforeUnmount(() => {
@@ -987,10 +997,10 @@ onBeforeUnmount(() => {
         <div v-if="can('asset:request:create')" class="manager-mobile-allocation-create-bar"><button type="button" class="manager-mobile-borrow-return-create" @click="openGiveBackRequest">新增</button></div>
       </section>
       <section v-else-if="workspacePanel === 'handover' && operation === 'handover'" class="manager-mobile-content manager-mobile-handover-page">
-        <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="operationQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索已完成交接资产"></label>
-        <p class="manager-mobile-count">已完成交接 {{ handoverAssets.length }} 项资产</p>
+        <label class="manager-mobile-search"><el-icon><Search /></el-icon><input v-model="operationQuery" type="search" inputmode="search" autocomplete="off" placeholder="搜索交接资产"></label>
+        <p class="manager-mobile-count">交接记录 {{ handoverAssets.length }} 项资产</p>
         <div v-if="handoverAssets.length" class="manager-mobile-handover-list"><article v-for="record in handoverAssets" :key="record.id" class="manager-mobile-allocation-card manager-mobile-handover-card"><header><strong>{{ record.id }}</strong><span class="manager-mobile-allocation-status" :class="statusClass(record.status || '已交接')">{{ record.status || '已交接' }}</span></header><div class="manager-mobile-allocation-card__body"><p>交接资产：{{ handoverRecordName(record) }}</p><p>资产编码：{{ handoverRecordCode(record) }}</p><p>交接日期：{{ record.date || record.createdAt || '-' }}</p><p>接收人：{{ record.party || '未填写' }}</p><p>接收公司-部门：{{ displayCompanyDepartment(record.company, record.department) }}</p></div></article></div>
-        <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>{{ operationQuery ? '未找到匹配的已完成交接资产' : '暂无已完成交接资产' }}</span></div>
+        <div v-else class="manager-mobile-empty"><el-icon><Box /></el-icon><span>{{ operationQuery ? '未找到匹配的交接记录' : '暂无交接记录' }}</span></div>
         <div v-if="can('asset:request:create')" class="manager-mobile-allocation-create-bar"><button type="button" class="manager-mobile-handover-create" @click="openHandoverRequest">新增</button></div>
       </section>
       <section v-else-if="isOperationPanel" class="manager-mobile-content manager-mobile-operation-page">

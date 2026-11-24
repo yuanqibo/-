@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { User } from '@element-plus/icons-vue'
 import { usePortalSession } from '../core/auth/portal-session'
 import MobileEmployeePage from './MobileEmployeePage.vue'
@@ -8,8 +9,11 @@ import MobileManagerPage from './MobileManagerPage.vue'
 type MobileView = 'employee' | 'manager'
 
 const { ready, user, errorMessage } = usePortalSession()
+const route = useRoute()
+const router = useRouter()
 const isManager = computed(() => Boolean(user.value?.managerRoleCode))
 const activeView = ref<MobileView>('employee')
+const landingPath = ref(typeof route.query.from === 'string' ? route.query.from : '')
 const mobileViewStoragePrefix = 'asset-portal:mobile-view:'
 const restoredSession = ref('')
 const sessionIdentity = computed(() => String(user.value?.externalSubject || user.value?.account || '').trim())
@@ -35,6 +39,12 @@ const selectView = (view: MobileView): void => {
   }
 }
 
+const consumeLandingPath = (): void => {
+  if (!landingPath.value) return
+  landingPath.value = ''
+  void router.replace({ query: {} })
+}
+
 watch([ready, sessionIdentity, isManager], ([sessionReady, identity, manager]) => {
   if (!sessionReady || !identity) return
   const sessionKey = `${identity}:${manager ? 'manager' : 'employee'}`
@@ -50,8 +60,8 @@ watch([ready, sessionIdentity, isManager], ([sessionReady, identity, manager]) =
     <strong>{{ errorMessage || '正在通过 ECP 统一认证' }}</strong>
     <span>{{ errorMessage ? '请返回桌面端重新登录' : '认证完成后将进入移动资产工作台' }}</span>
   </main>
-  <MobileManagerPage v-else-if="isManager && activeView === 'manager'" :user="user" @switch-to-employee="selectView('employee')" />
-  <MobileEmployeePage v-else @switch-to-manager="selectView('manager')" />
+  <MobileManagerPage v-else-if="isManager && activeView === 'manager'" :user="user" :landing-path="landingPath" @landing-applied="consumeLandingPath" @switch-to-employee="selectView('employee')" />
+  <MobileEmployeePage v-else :landing-path="landingPath" @landing-applied="consumeLandingPath" @switch-to-manager="selectView('manager')" />
 </template>
 
 <style>

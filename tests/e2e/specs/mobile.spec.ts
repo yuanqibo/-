@@ -263,7 +263,7 @@ test.describe('移动资产工作台', () => {
     await page.goBack()
     await expect(page.getByRole('button', { name: '资产清单', exact: true })).toBeVisible()
     await page.getByRole('button', { name: '交接', exact: true }).click()
-    await expect(page.locator('.manager-mobile-handover-page')).toContainText('已完成交接 1 项资产')
+    await expect(page.locator('.manager-mobile-handover-page')).toContainText('交接记录 1 项资产')
     await expect(page.locator('.manager-mobile-handover-list')).toContainText('JJ-001')
     await expect(page.locator('.manager-mobile-operation-tabs')).toHaveCount(0)
     await page.getByRole('button', { name: '新增', exact: true }).click()
@@ -354,5 +354,37 @@ test.describe('移动资产工作台', () => {
     await page.goBack()
     await expect(page.locator('.employee-signature-page--mobile')).toBeHidden()
     await expect(page.getByRole('navigation', { name: '移动端导航' })).toBeVisible()
+  })
+
+  test('飞书交接通知直达移动端交接记录并显示未完成单据', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await installApiMocks(page, {
+      assetOperations: [
+        { id: 'JJ-CARD-PENDING', type: 'HANDOVER', assetId: 'AST-0001', assetName: '测试笔记本', assetCode: 'AST-0001', status: '待签字', date: '2026-11-24', operator: '管理员', party: '李四', company: '示例公司', department: '研发部', location: '研发办公室' },
+        { id: 'JJ-CARD-REJECTED', type: 'HANDOVER', assetId: 'AST-0002', assetName: '测试显示器', assetCode: 'AST-0002', status: '已打回', date: '2026-11-23', operator: '管理员', party: '王五', company: '示例公司', department: '研发部', location: '研发办公室' },
+        { id: 'JJ-CARD-DONE', type: 'HANDOVER', assetId: 'AST-0003', assetName: '测试显示器', assetCode: 'AST-0003', status: '已完成', date: '2026-11-22', operator: '管理员', party: '赵六', company: '示例公司', department: '研发部', location: '研发办公室' }
+      ]
+    })
+    await page.goto('/assets/handover')
+    await expect(page.locator('.manager-mobile-handover-page')).toBeVisible()
+    await expect(page.locator('.manager-mobile-count')).toContainText('交接记录 3 项资产')
+    const list = page.locator('.manager-mobile-handover-list')
+    await expect(list).toContainText('JJ-CARD-PENDING')
+    await expect(list).toContainText('待签字')
+    await expect(list).toContainText('JJ-CARD-REJECTED')
+    await expect(list).toContainText('已打回')
+    await expect(list).toContainText('JJ-CARD-DONE')
+    await expect(page).toHaveURL(/\/m$/)
+  })
+
+  test('飞书申请通知直达移动端审批处理', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await installApiMocks(page, {
+      approvals: [{ id: 'REQ-CARD-001', type: '资产交接', applicant: '李四', asset: '测试笔记本', status: '待审批', date: '2026-11-24' }]
+    })
+    await page.goto('/requests')
+    await expect(page.locator('.manager-mobile-approval-list')).toContainText('REQ-CARD-001')
+    await expect(page).toHaveTitle('审批处理')
+    await expect(page).toHaveURL(/\/m$/)
   })
 })

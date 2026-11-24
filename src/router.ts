@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AppRouteLayout from './components/AppRouteLayout.vue'
 import { releaseAllHistoryOverlays } from './shared/useHistoryOverlay'
+import { mobileLandingPath } from './shared/mobileLanding'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -53,7 +54,10 @@ export const isEcpLoginPath = (path: string): boolean => {
 router.beforeEach((to, from) => {
   if (to.path !== from.path) releaseAllHistoryOverlays()
   if (!isMobileViewport() || to.path === MOBILE_WORKSPACE_PATH || isEcpLoginPath(to.path) || to.path === '/no-permission') return true
-  return { name: 'mobile-workspace', replace: true }
+  const landing = mobileLandingPath(to.fullPath)
+  return landing
+    ? { name: 'mobile-workspace', query: { from: landing }, replace: true }
+    : { name: 'mobile-workspace', replace: true }
 })
 
 // A tab can keep an older immutable entry chunk while the server has already

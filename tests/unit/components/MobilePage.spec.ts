@@ -7,7 +7,9 @@ const mocks = vi.hoisted(() => ({
   useAssets: vi.fn(),
   useApprovals: vi.fn(),
   scanWithFeishu: vi.fn(),
-  push: vi.fn()
+  push: vi.fn(),
+  replace: vi.fn(),
+  route: { query: {} as Record<string, string> }
 }))
 
 vi.mock('../../../src/core/auth/portal-session', () => ({ usePortalSession: mocks.usePortalSession }))
@@ -27,7 +29,10 @@ vi.mock('../../../src/features/assets/composables/feishuScan', () => ({
   scanWithFeishu: mocks.scanWithFeishu
 }))
 vi.mock('element-plus', () => ({ ElMessage: { error: vi.fn(), info: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
+  useRoute: () => mocks.route
+}))
 
 import MobilePage from '../../../src/views/MobilePage.vue'
 import { ElMessage } from 'element-plus'
@@ -62,6 +67,8 @@ describe('MobilePage ECP session gate', () => {
   beforeEach(() => {
     window.sessionStorage.clear()
     mocks.scanWithFeishu.mockReset()
+    mocks.route.query = {}
+    mocks.replace.mockReset()
   })
 
   it('does not render or load business data before ECP authentication is ready', () => {
@@ -648,10 +655,11 @@ describe('MobilePage ECP session gate', () => {
     const handoverButton = wrapper.findAll('button').find((button) => button.text().trim() === '交接')
     await handoverButton?.trigger('click')
     expect(wrapper.find('.manager-mobile-handover-page').exists()).toBe(true)
-    expect(wrapper.find('.manager-mobile-handover-page').text()).toContain('已完成交接 1 项资产')
+    expect(wrapper.find('.manager-mobile-handover-page').text()).toContain('交接记录 2 项资产')
     expect(wrapper.find('.manager-mobile-handover-list').text()).toContain('已交接笔记本')
     expect(wrapper.find('.manager-mobile-handover-list').text()).toContain('JJ-MOBILE-001')
-    expect(wrapper.find('.manager-mobile-handover-list').text()).not.toContain('待签字笔记本')
+    expect(wrapper.find('.manager-mobile-handover-list').text()).toContain('待签字笔记本')
+    expect(wrapper.find('.manager-mobile-handover-list').text()).toContain('待签字')
     expect(wrapper.find('.manager-mobile-operation-tabs').exists()).toBe(false)
     expect(wrapper.find('.manager-mobile-handover-create').exists()).toBe(true)
     await wrapper.findAll('button').find((button) => button.text().trim() === '新增')?.trigger('click')
@@ -818,6 +826,41 @@ describe('MobilePage ECP session gate', () => {
 
     expect(wrapper.text()).toContain('REQ-MOBILE-002')
     expect(wrapper.find('.mobile-approval-actions').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('opens the handover panel directly from a Feishu card entry', async () => {
+    mocks.route.query = { from: '/assets/handover' }
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({
+        name: '资产管理员', externalSubject: 'ecp:manager-3', managerRoleCode: 'admin',
+        permissionCodes: ['asset:item:view', 'asset:receive_return:view', 'asset:receive_return:handover']
+      }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([]),
+      operations: ref([
+        { id: 'JJ-CARD-001', type: 'HANDOVER', assetId: 'AST-1', assetName: '待签字笔记本', assetCode: '010100999', assetCategory: '电脑', status: '待签字', date: '2026-11-24', party: '王五', location: '杭州仓库' }
+      ]),
+      disposedCount: ref(0),
+      store: ref({}),
+      loadAssets: vi.fn().mockResolvedValue(undefined),
+      loadOperations: vi.fn().mockResolvedValue(undefined),
+      loadStore: vi.fn().mockResolvedValue(undefined),
+      create: vi.fn(),
+      command: vi.fn(),
+      patchAssets: vi.fn()
+    })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: vi.fn().mockResolvedValue(undefined), decide: vi.fn() })
+
+    const wrapper = mountPage()
+    await vi.waitFor(() => expect(wrapper.find('.manager-mobile-handover-page').exists()).toBe(true))
+    expect(wrapper.find('.manager-mobile-handover-page').text()).toContain('交接记录 1 项资产')
+    expect(wrapper.find('.manager-mobile-handover-list').text()).toContain('待签字笔记本')
+    expect(mocks.replace).toHaveBeenCalled()
     wrapper.unmount()
   })
 })
