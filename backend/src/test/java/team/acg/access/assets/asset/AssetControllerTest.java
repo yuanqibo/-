@@ -12,6 +12,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import team.acg.access.assets.store.AppStoreRepository;
 
 import java.util.Map;
@@ -34,6 +35,7 @@ class AssetControllerTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired AppStoreRepository storeRepository;
     @Autowired ObjectMapper mapper;
+    @Autowired AssetService assetService;
 
     @BeforeEach
     void clearAssets() {
@@ -458,6 +460,138 @@ class AssetControllerTest {
             .andExpect(jsonPath("$.items[0].status").value("已完成"))
             .andExpect(jsonPath("$.items[0].signer").value("新责任人"))
             .andExpect(jsonPath("$.items[0].signatureImage").value("data:image/png;base64,AA=="));
+    }
+
+    @Test
+    void handoverSignatureKeepsTheAssetCustodian() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-HANDOVER-CUSTODIAN","name":"交接资产","category":"电脑","location":"总部",
+              "owner":"原责任人","ownerSubject":"user-old","custodian":"周洲"}}
+            """))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/assets/commands/handover").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-HANDOVER-CUSTODIAN"],"fields":{"receiver":"新责任人","receiverSubject":"user-new",
+              "location":"总部","handoverType":"员工交接","operator":"郁嘉诚","date":"2026-07-10"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].custodian").value("周洲"))
+            .andExpect(jsonPath("$.items[0].pendingReceipt.custodian").doesNotExist());
+
+        mvc.perform(post("/api/assets/commands/handover-sign").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-HANDOVER-CUSTODIAN"],"fields":{"operator":"新责任人","operatorSubject":"user-new",
+              "signatureImage":"data:image/png;base64,AA==","date":"2026-07-13"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].owner").value("新责任人"))
+            .andExpect(jsonPath("$.items[0].custodian").value("周洲"));
+    }
+
+    @Test
+    void receiveOnlyWritesANonBlankAssetCustodian() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-RECEIVE-CUSTODIAN","name":"领用资产一","category":"电脑","location":"总部","custodian":"周洲"}}
+            """))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-RECEIVE-NO-CUSTODIAN","name":"领用资产二","category":"电脑","location":"总部","custodian":"周洲"}}
+            """))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/assets/commands/receive").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-RECEIVE-CUSTODIAN"],"fields":{"receiver":"使用人甲","receiverSubject":"user-a",
+              "location":"总部","custodian":"马宇丹","operator":"马宇丹","date":"2026-07-10"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].custodian").value("马宇丹"));
+
+        mvc.perform(post("/api/assets/commands/receive").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-RECEIVE-NO-CUSTODIAN"],"fields":{"receiver":"使用人乙","receiverSubject":"user-b",
+              "location":"总部","operator":"马宇丹","date":"2026-07-10"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].custodian").value("周洲"));
+    }
+
+    @Test
+    void returnAndBorrowReturnKeepTheAssetCustodian() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-RETURN-CUSTODIAN","name":"退库资产","category":"电脑","location":"总部",
+              "owner":"使用人甲","ownerSubject":"user-a","custodian":"周洲"}}
+            """))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/assets/commands/return").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-RETURN-CUSTODIAN"],"fields":{"location":"总部","operator":"陈波","date":"2026-07-10"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].custodian").value("周洲"));
+
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-BORROW-CUSTODIAN","name":"借用资产","category":"电脑","location":"总部","custodian":"周洲"}}
+            """))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/assets/commands/borrow").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-BORROW-CUSTODIAN"],"fields":{"borrower":"使用人乙","borrowerSubject":"user-b",
+              "location":"总部","expectedReturnDate":"2026-08-10","operator":"陈波","date":"2026-07-10"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].custodian").value("周洲"));
+        mvc.perform(post("/api/assets/commands/borrow-return").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-BORROW-CUSTODIAN"],"fields":{"location":"总部","operator":"陈波","date":"2026-08-10"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].custodian").value("周洲"));
+    }
+
+    @Test
+    void importAndCatalogReplacementDoNotEraseOrReplaceTheCustodianWithBlankCells() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-IMPORT-CUSTODIAN","name":"导入资产","category":"电脑","location":"总部","custodian":"周洲"}}
+            """))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/assets/import").contentType(MediaType.APPLICATION_JSON).content("""
+            {"items":[{"id":"PC-IMPORT-NEW","name":"新导入资产","category":"电脑","location":"总部","custodian":""}]}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].custodian").value("系统"));
+
+        mvc.perform(post("/api/assets/replace").contentType(MediaType.APPLICATION_JSON).content("""
+            {"items":[{"id":"PC-IMPORT-CUSTODIAN","name":"导入资产改名","category":"电脑","location":"总部",
+              "status":"空闲","owner":"未分配","custodian":""}]}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[?(@.id == 'PC-IMPORT-CUSTODIAN')].custodian").value("周洲"));
+
+        mvc.perform(post("/api/assets/replace").contentType(MediaType.APPLICATION_JSON).content("""
+            {"resetHistory":true,"items":[{"id":"PC-IMPORT-CUSTODIAN","name":"导入资产再次改名","category":"电脑",
+              "location":"总部","status":"空闲","owner":"未分配","custodian":""}]}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].custodian").value("周洲"));
+    }
+
+    @Test
+    void editAndStocktakeCorrectionIgnoreBlankCustodian() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-EDIT-CUSTODIAN","name":"编辑资产","category":"电脑","location":"总部","custodian":"周洲"}}
+            """))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/assets/commands/edit").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-EDIT-CUSTODIAN"],"fields":{"name":"编辑资产改名","custodian":"","operator":"测试管理员","date":"2026-11-24"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].custodian").value("周洲"));
+
+        ObjectNode correction = (ObjectNode) mapper.readTree("""
+            {"name":"盘点修正改名","custodian":"","operator":"测试管理员","description":"盘点审核","date":"2026-11-24"}
+            """);
+        assetService.execute("stocktake-correction", List.of("PC-EDIT-CUSTODIAN"), correction);
+        mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[?(@.id == 'PC-EDIT-CUSTODIAN')].custodian").value("周洲"))
+            .andExpect(jsonPath("$.items[?(@.id == 'PC-EDIT-CUSTODIAN')].name").value("盘点修正改名"));
     }
 
     @Test

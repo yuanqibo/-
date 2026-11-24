@@ -103,7 +103,7 @@ const assetAssignmentDate = (item: AssetRecord): string => ['借用', '借用中
   : String(item.receiveDate || approvedRequestForAsset(item)?.receiveDate || item.borrowDate || '-')
 const assetCustodian = (item: AssetRecord): string => {
   const custodian = String(item.custodian || '').trim()
-  return custodian && custodian !== '-' ? custodian : String(approvedRequestForAsset(item)?.decisionOperator || '-')
+  return custodian && custodian !== '-' ? custodian : '-'
 }
 const assetModelLabel = (item: AssetRecord): string => [item.brand, item.model].filter(Boolean).join(' ') || '-'
 const openEmployeeRequest = (action: 'return' | 'handover', item: AssetRecord): void => {

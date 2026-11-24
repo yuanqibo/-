@@ -364,4 +364,35 @@ describe('asset directory render smoke', () => {
     expect(state.actionOperatorWarning).toContain('请按经办人拆分提交')
     wrapper.unmount()
   })
+
+  it('shows the asset custodian in handover rows instead of the process operator', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const handoverAsset = { ...assets[0], id: 'JJ-CUST-1', status: '领用', custodian: '周洲' }
+    const handoverOperation = {
+      id: 'JJ-CUST-1', type: 'HANDOVER', assetId: 'JJ-CUST-1', status: '已完成', date: '2026-11-23',
+      operator: '郁嘉诚', party: '李四', company: '示例公司', department: '研发部', location: '研发办公室'
+    }
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: [handoverAsset] }, operations: { value: [handoverOperation] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:receive_return:view'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = mount(AssetDirectoryView, {
+      props: { mode: 'handover' },
+      global: {
+        stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: true, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+        directives: { loading: {}, 'resizable-columns': {} }
+      }
+    })
+    await wrapper.vm.$nextTick()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      modeRows: Array<{ custodian: string; operator: string }>
+    } } }).$.setupState
+    expect(state.modeRows).toHaveLength(1)
+    expect(state.modeRows[0].custodian).toBe('周洲')
+    expect(state.modeRows[0].operator).toBe('郁嘉诚')
+    wrapper.unmount()
+  })
 })

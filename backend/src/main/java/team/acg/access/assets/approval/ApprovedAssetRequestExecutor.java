@@ -63,10 +63,14 @@ public class ApprovedAssetRequestExecutor {
             assetService.requireSelfServiceScopeForApprovedRequest(assetIds, item);
             assetService.requireStatusForApprovedRequest(assetIds, Set.of("空闲"));
         }
-        fields.put("operator", operator.name());
-        fields.put("custodian", custodian(item, operator));
-        fields.put("operatorAccount", operator.account());
-        fields.put("operatorSubject", operator.subject());
+        String requestOperator = requestOperatorName(item, operator);
+        String requestOperatorSubject = text(item.path("operatorSubject").asText());
+        fields.put("operator", requestOperator);
+        fields.put("operatorAccount", requestOperatorSubject.isEmpty() ? operator.account() : "");
+        fields.put("operatorSubject", requestOperatorSubject.isEmpty() ? operator.subject() : requestOperatorSubject);
+        if (Set.of("receive", "borrow").contains(action)) {
+            fields.put("custodian", custodian(item, operator, requestOperator));
+        }
         fields.put("note", item.path("reason").asText(""));
         fields.put("company", item.path("company").asText(""));
         fields.put("department", item.path("department").asText(""));
@@ -253,12 +257,19 @@ public class ApprovedAssetRequestExecutor {
         if (!value.isEmpty()) target.put(targetField, value);
     }
 
-    private String custodian(JsonNode item, Operator operator) {
-        if (!"OA".equals(item.path("approvalProvider").asText("").trim())) return operator.name();
-        String value = item.path("operator").asText("").trim();
-        if (value.isEmpty()) value = item.path("applicant").asText("").trim();
-        if (value.isEmpty()) value = operator.name();
-        return value;
+    private String requestOperatorName(JsonNode item, Operator operator) {
+        String value = text(item.path("operator").asText());
+        return value.isEmpty() ? operator.name() : value;
+    }
+
+    private String custodian(JsonNode item, Operator operator, String requestOperator) {
+        String selected = text(item.path("operator").asText());
+        if (!selected.isEmpty()) return selected;
+        if ("OA".equals(item.path("approvalProvider").asText("").trim())) {
+            String applicant = text(item.path("applicant").asText());
+            if (!applicant.isEmpty()) return applicant;
+        }
+        return requestOperator;
     }
 
     public record Operator(String name, String account, String subject, String identitySubject) {

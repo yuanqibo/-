@@ -384,7 +384,15 @@ public class AssetService {
             asset.put("name", name);
             asset.put("category", category);
             asset.put("type", category);
-            copyFields.forEach(field -> { if (draft.has(field)) asset.set(field, draft.get(field)); });
+            copyFields.forEach(field -> {
+                JsonNode value = draft.get(field);
+                if (value == null) return;
+                // The administrator is master data, not a workflow field. A blank
+                // spreadsheet cell must not erase the administrator already stored
+                // on the asset (or replace it with the importer).
+                if ("custodian".equals(field) && value.asText("").trim().isEmpty()) return;
+                asset.set(field, value);
+            });
 
             String owner = asset.path("owner").asText("").trim();
             if (owner.isEmpty() || "未分配".equals(owner)) {
@@ -399,7 +407,10 @@ public class AssetService {
                 if (!asset.has("purchaseMethod")) asset.put("purchaseMethod", "采购");
                 if (!asset.has("purchaseDate")) asset.put("purchaseDate", today);
                 if (!asset.has("receiveDate")) asset.put("receiveDate", asset.path("ownerSubject").asText("").isBlank() ? "" : today);
-                if (!asset.has("custodian")) asset.put("custodian", trustedActor.name());
+                if (asset.path("custodian").asText("").trim().isEmpty()) {
+                    String previousCustodian = previous == null ? "" : previous.path("custodian").asText("").trim();
+                    asset.put("custodian", previousCustodian.isEmpty() ? trustedActor.name() : previousCustodian);
+                }
                 ArrayNode lifecycle = mapper.createArrayNode();
                 lifecycle.add(lifecycleEntry(operationTimestamp(), "资产清单替换", "通过完整资产清单导入", trustedActor));
                 asset.set("lifecycle", lifecycle);
@@ -691,6 +702,9 @@ public class AssetService {
             "receiveDate", "phone", "email", "purchaseMethod", "orderNo", "unit", "note", "brand", "company",
             "companyUnionId", "ownerCompany", "condition", "usageMonths");
         allowed.forEach(field -> { if (draft.has(field)) asset.set(field, draft.get(field)); });
+        if (asset.path("custodian").asText("").trim().isEmpty()) {
+            asset.put("custodian", trustedActor.name());
+        }
         String category = requiredText(asset, "category", 128);
         String location = requiredText(asset, "location", 255);
         asset.put("category", category);
@@ -738,7 +752,7 @@ public class AssetService {
                 } else {
                     copyText(fields, asset, "department", "departmentUnionId", "company", "companyUnionId", "email", "note");
                     asset.put("location", location);
-                    copyText(fields, asset, "custodian");
+                    copyNonBlankText(fields, asset, "custodian");
                     asset.put("owner", receiver); asset.put("ownerSubject", receiverSubject);
                     clearLegacyOwnerState(asset);
                     asset.put("receiveType", publicReceive ? "公共领用" : "个人领用");
@@ -775,7 +789,7 @@ public class AssetService {
                 } else {
                     copyText(fields, asset, "department", "departmentUnionId", "company", "companyUnionId", "note");
                     asset.put("location", location);
-                    copyText(fields, asset, "custodian");
+                    copyNonBlankText(fields, asset, "custodian");
                     asset.put("owner", borrower); asset.put("ownerSubject", borrowerSubject);
                     clearLegacyOwnerState(asset);
                     asset.put("status", "借用");
@@ -957,7 +971,11 @@ public class AssetService {
                 Set<String> allowed = Set.of("company", "companyUnionId", "department", "departmentUnionId",
                     "name", "category", "type", "custodian", "brand", "model", "ownerCompany",
                     "location", "price", "purchaseDate", "purchaseMethod", "orderNo", "unit", "rent", "note");
-                allowed.forEach(field -> { if (fields.has(field)) asset.set(field, fields.get(field)); });
+                allowed.forEach(field -> {
+                    if (!fields.has(field)) return;
+                    if ("custodian".equals(field) && fields.path(field).asText("").trim().isEmpty()) return;
+                    asset.set(field, fields.get(field));
+                });
                 if (fields.has("category")) {
                     String category = requiredField(fields, "category");
                     asset.put("category", category);
@@ -970,7 +988,11 @@ public class AssetService {
                 Set<String> allowed = Set.of("company", "department", "name", "category", "type", "custodian", "brand",
                     "model", "sn", "assetTag", "ownerCompany", "location", "price", "purchaseDate", "purchaseMethod", "rent", "note",
                     "condition", "image");
-                allowed.forEach(field -> { if (fields.has(field)) asset.set(field, fields.get(field)); });
+                allowed.forEach(field -> {
+                    if (!fields.has(field)) return;
+                    if ("custodian".equals(field) && fields.path(field).asText("").trim().isEmpty()) return;
+                    asset.set(field, fields.get(field));
+                });
                 if (fields.has("category")) {
                     String category = requiredField(fields, "category");
                     asset.put("category", category);
@@ -1619,7 +1641,7 @@ public class AssetService {
 
     private static final List<String> PENDING_RECEIPT_FIELDS = List.of(
         "email", "employeeCode", "company", "companyUnionId", "department", "departmentUnionId",
-        "location", "custodian", "note", "receiveType", "publicReceive", "legacyUseType",
+        "location", "note", "receiveType", "publicReceive", "legacyUseType",
         "receiveDate", "borrowDate", "expectedReturnDate", "handoverDate", "handoverType");
 
     /**
@@ -1634,6 +1656,12 @@ public class AssetService {
         pending.put("ownerSubject", ownerSubject);
         for (String field : PENDING_RECEIPT_FIELDS) {
             if (fields.has(field)) pending.set(field, fields.get(field).deepCopy());
+        }
+        // Receiving or borrowing may assign the category administrator. A handover
+        // changes the user, not the asset administrator, and must keep the original.
+        if (Set.of("receive", "borrow").contains(action)) {
+            String custodian = fields.path("custodian").asText("").trim();
+            if (!custodian.isEmpty()) pending.put("custodian", custodian);
         }
         String operationDate = date(fields.path("date").asText(""));
         switch (action) {
@@ -1712,6 +1740,11 @@ public class AssetService {
 
     private void copyText(JsonNode fields, ObjectNode asset, String... names) {
         for (String name : names) if (fields.has(name)) asset.put(name, fields.path(name).asText());
+    }
+
+    private void copyNonBlankText(JsonNode fields, ObjectNode asset, String name) {
+        String value = fields.path(name).asText("").trim();
+        if (!value.isEmpty()) asset.put(name, value);
     }
 
     private String date(String value) {

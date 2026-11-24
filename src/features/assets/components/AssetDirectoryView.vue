@@ -556,7 +556,7 @@ const operationAsset = (record: AssetOperationRecord): AssetRecord => {
     department: String(record.department || current?.department || ''),
     company: String(record.company || current?.company || current?.ownerCompany || ''),
     location: String(record.location || current?.location || ''),
-    custodian: String(record.operator || ''),
+    custodian: String(current?.custodian || '-'),
     model: String(record.assetModel || current?.model || ''),
     brand: String(record.assetBrand || current?.brand || ''),
     sn: String(record.assetSn || current?.sn || ''),
@@ -646,7 +646,7 @@ const employeeRequestRows = computed<AssetRecord[]>(() => (Array.isArray(busines
   .filter((request) => request.type === '资产领用' && Array.isArray(request.assetIds))
   .flatMap((request) => (request.assetIds as string[]).flatMap((assetId) => {
     const asset = assets.value.find((item) => item.id === assetId)
-    return asset ? [{ ...asset, status: String(request.status || '待处理'), operationId: request.id, operationDate: request.date || '-', custodian: String(request.decisionOperator || '-'), owner: String(request.applicant || '-'), requestId: request.id } as AssetRecord] : []
+    return asset ? [{ ...asset, status: String(request.status || '待处理'), operationId: request.id, operationDate: request.date || '-', custodian: String(asset.custodian || '-'), owner: String(request.applicant || '-'), requestId: request.id } as AssetRecord] : []
   })))
 const isPublicReceiveAsset = (item: AssetRecord): boolean => {
   if (item.publicReceive === true || item.receiveType === '公共领用' || Number(item.legacyUseType) === 2) return true
