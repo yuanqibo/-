@@ -83,6 +83,41 @@ test.describe('移动资产工作台', () => {
     await expect(requestPage.locator('.mobile-self-service-form')).toBeVisible()
   })
 
+  test('员工自助借用自动带出经办人且不可手动选择', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await installApiMocks(page, {
+      borrowCategories: ['IT设备'],
+      assets: [{
+        id: 'MOB-BORROW-001', name: '移动端可借用笔记本', status: '空闲', category: 'IT设备', type: '设备',
+        owner: '', ownerSubject: '', department: '', company: '示例公司', location: '杭州仓库', custodian: '管理员',
+        model: 'M-B1', brand: '测试品牌', sn: 'MOB-SN-BORROW', assetTag: '', supplier: '测试供应商',
+        price: 5000, purchaseDate: '2026-07-01', warrantyDate: '', note: '', lifecycle: []
+      }]
+    })
+
+    await page.goto('/')
+    await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '我的', exact: true }).click()
+    await page.getByRole('button', { name: '切换至员工端', exact: true }).click()
+    await page.getByRole('navigation', { name: '移动端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
+    await page.getByRole('button', { name: '资产借用', exact: true }).click()
+
+    const requestPage = page.locator('.mobile-self-service-page')
+    await expect(requestPage).toBeVisible()
+    const operatorRow = requestPage.locator('.mobile-self-service-row-static').filter({ hasText: '经办人' })
+    await expect(operatorRow).toContainText('选择资产后自动带出')
+    await expect(requestPage.getByRole('button', { name: /经办人/ })).toHaveCount(0)
+
+    const addAsset = requestPage.getByRole('button', { name: '添加资产', exact: true })
+    await expect(addAsset).toBeEnabled()
+    await addAsset.click()
+    await expect(requestPage.locator('.mobile-request-asset-page')).toBeVisible()
+    await requestPage.getByLabel('选择资产 MOB-BORROW-001').click()
+    await requestPage.getByRole('button', { name: '确定', exact: true }).click()
+    await expect(requestPage.locator('.mobile-self-service-form')).toBeVisible()
+    await expect(operatorRow).toContainText('周洲')
+    await expect(requestPage.getByRole('button', { name: /经办人/ })).toHaveCount(0)
+  })
+
   test('退还和交接沿用全页表单，并各自限制本人可操作资产', async ({ page, isMobile }) => {
     test.skip(!isMobile, '仅在移动端项目执行')
     await installApiMocks(page, {

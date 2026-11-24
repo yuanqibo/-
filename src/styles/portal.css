@@ -17389,6 +17389,24 @@ body.is-resizing-column * {
   -webkit-text-fill-color: #6b7280;
 }
 
+.asset-flow-form .asset-operator-locked .el-input__wrapper,
+.asset-request-dialog .asset-operator-locked .el-input__wrapper {
+  background: #f5f7fa;
+  box-shadow: 0 0 0 1px #e5e7eb inset;
+}
+
+.asset-flow-form .asset-operator-locked .el-input__inner,
+.asset-request-dialog .asset-operator-locked .el-input__inner {
+  color: #6b7280;
+  -webkit-text-fill-color: #6b7280;
+}
+
+.asset-flow-form .asset-operator-locked .el-input__inner::placeholder,
+.asset-request-dialog .asset-operator-locked .el-input__inner::placeholder {
+  color: #9ca3af;
+  -webkit-text-fill-color: #9ca3af;
+}
+
 .asset-operator-assignment-warning {
   margin: 0;
   padding: 8px 10px;

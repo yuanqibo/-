@@ -1162,19 +1162,27 @@ const returnLocationNeedsLeaf = computed(() => isReturnAction.value && actionAss
   )))
 const operatorAssignmentActions = new Set<AssetCommand>(['return', 'borrow', 'borrow-return', 'handover'])
 const actionOperatorSelectable = computed(() => operatorAssignmentActions.has(actionForm.action))
+const actionOperatorLocked = computed(() => actionForm.action === 'borrow')
 const actionOperatorAssets = computed(() => {
   const checked = actionAssets.value.filter((asset) => selectedActionAssetIds.value.includes(asset.id))
   return checked.length ? checked : actionAssets.value
 })
+const actionOperatorLockedPlaceholder = computed(() => authorizedAdministratorsLoading.value
+  ? '正在加载经办人'
+  : actionOperatorAssets.value.length ? '所选资产未匹配到默认经办人' : '选择资产后自动带出')
 const actionOperatorAssignment = computed(() => summarizeOperatorAssignment(
   store.value.assetCategoryTree || [],
   actionOperatorSelectable.value ? actionOperatorAssets.value.map((asset) => asset.category) : [],
   authorizedAdministrators.value
 ))
 const actionOperatorSplitRequired = computed(() => actionOperatorAssignment.value.groups.length > 1)
-const actionOperatorWarning = computed(() => actionOperatorSelectable.value
-  ? operatorAssignmentWarning(actionOperatorAssignment.value)
-  : '')
+const actionOperatorWarning = computed(() => {
+  if (!actionOperatorSelectable.value) return ''
+  const warning = operatorAssignmentWarning(actionOperatorAssignment.value)
+  return actionOperatorLocked.value
+    ? warning.replace('请手动确认本次经办人。', '请联系系统管理员处理。')
+    : warning
+})
 const actionAutoOperator = computed(() => {
   const summary = actionOperatorAssignment.value
   if (summary.groups.length !== 1 || summary.unmappedCategories.length || !summary.groups[0].operator) return null
@@ -1222,7 +1230,7 @@ const applyActionOperatorDefault = (force = false): void => {
     return
   }
   if (actionOperatorAuto.value) {
-    actionForm.operator = user.value?.name || ''
+    actionForm.operator = actionOperatorLocked.value ? '' : user.value?.name || ''
     actionOperatorAuto.value = false
     actionOperatorAutoName = ''
   }
@@ -1243,7 +1251,7 @@ const initializeActionForm = async (items: AssetRecord[], action: AssetCommand):
     action, receiveType: 'personal', assetIds: items.map((item) => item.id), person: '', personSubject: '', personEmail: '',
     company: clearsUsage ? '' : first?.company || user.value?.company || '',
     department: clearsDepartment || clearsUsage ? '' : first?.department || '',
-    operator: user.value?.name || '', handoverType: 'personal', location: normalizeLocation(first?.location || ''),
+    operator: action === 'borrow' ? '' : user.value?.name || '', handoverType: 'personal', location: normalizeLocation(first?.location || ''),
     date: new Date().toISOString().slice(0, 10), expectedReturnDate: action === 'borrow' ? new Date().toISOString().slice(0, 10) : '',
     expectedReturnDates: action === 'borrow' ? Object.fromEntries(items.map((item) => [item.id, new Date().toISOString().slice(0, 10)])) : {}, note: ''
   })
@@ -1305,7 +1313,12 @@ const submitAction = async (): Promise<void> => {
   if (!assetIds.length) { ElMessage.warning('请勾选至少一项资产'); return }
   if (actionOperatorSplitRequired.value) { ElMessage.warning(actionOperatorWarning.value); return }
   if (needsPerson.value && !actionForm.personSubject) { ElMessage.warning('请搜索并选择 ECP 人员'); return }
-  if (actionOperatorSelectable.value && !actionForm.operator) { ElMessage.warning('请选择经办人'); return }
+  if (actionOperatorSelectable.value && !actionForm.operator) {
+    ElMessage.warning(actionOperatorLocked.value
+      ? '所选资产未匹配到默认经办人，请联系系统管理员'
+      : '请选择经办人')
+    return
+  }
   if (actionForm.action !== 'cancel-inbound' && !actionForm.location) { ElMessage.warning('请选择资产位置'); return }
   if (returnLocationNeedsLeaf.value) {
     ElMessage.warning('退库/归还请选择资产所在的具体楼层或房间，不能选择上级位置')
@@ -2577,7 +2590,7 @@ onBeforeUnmount(clearCreateValidationTimer)
             <el-form-item class="field" :style="actionForm.action === 'return' ? { order: 1 } : actionForm.action === 'handover' ? { order: 5 } : undefined" :label="actionForm.action === 'return' ? '退库日期' : actionForm.action === 'borrow-return' ? '归还日期：' : actionForm.action === 'borrow' ? '借用日期：' : actionForm.action === 'handover' ? '交接日期：' : '领用日期'" required><el-date-picker v-model="actionForm.date" value-format="YYYY-MM-DD" /></el-form-item>
             <el-form-item v-if="actionForm.action === 'borrow'" class="field" label="预计归还日期："><el-date-picker v-model="actionForm.expectedReturnDate" value-format="YYYY-MM-DD" /></el-form-item>
             <el-form-item class="field" :style="actionForm.action === 'return' || actionForm.action === 'handover' ? { order: 4 } : undefined" :label="actionForm.action === 'return' ? '退库后位置' : actionForm.action === 'borrow-return' ? '归还后位置：' : actionForm.action === 'borrow' ? '借用后位置：' : actionForm.action === 'handover' ? '接收位置：' : '领用后位置'" required><el-tree-select v-model="actionForm.location" class="asset-catalog-tree-select" :class="{ 'has-value': Boolean(actionForm.location) }" popper-class="asset-catalog-tree-select-popper" :data="managedLocationTree" node-key="value" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expand-all="false" :default-expanded-keys="[]" placement="bottom-start" :placeholder="actionLocationPlaceholder" /></el-form-item>
-            <el-form-item class="field" :style="actionForm.action === 'return' ? { order: 5 } : actionForm.action === 'handover' ? { order: 6 } : undefined" :label="actionForm.action === 'borrow' || actionForm.action === 'borrow-return' || actionForm.action === 'handover' ? '经办人：' : '经办人'" required><el-select v-if="actionOperatorSelectable" v-model="actionForm.operator" class="asset-operator-select" :class="{ 'asset-operator-auto': actionOperatorAuto }" filterable :loading="authorizedAdministratorsLoading" placement="bottom-start" placeholder="请选择经办人" @change="markActionOperatorManual"><el-option v-for="item in actionOperatorOptions" :key="item" :label="item" :value="item" /></el-select><el-input v-else v-model="actionForm.operator" :readonly="actionForm.action !== 'return'" /></el-form-item>
+            <el-form-item class="field" :style="actionForm.action === 'return' ? { order: 5 } : actionForm.action === 'handover' ? { order: 6 } : undefined" :label="actionForm.action === 'borrow' || actionForm.action === 'borrow-return' || actionForm.action === 'handover' ? '经办人：' : '经办人'" required><el-select v-if="actionOperatorSelectable && !actionOperatorLocked" v-model="actionForm.operator" class="asset-operator-select" :class="{ 'asset-operator-auto': actionOperatorAuto }" filterable :loading="authorizedAdministratorsLoading" placement="bottom-start" placeholder="请选择经办人" @change="markActionOperatorManual"><el-option v-for="item in actionOperatorOptions" :key="item" :label="item" :value="item" /></el-select><el-input v-else-if="actionOperatorLocked" :model-value="actionForm.operator" disabled class="asset-operator-locked" :placeholder="actionOperatorLockedPlaceholder" /><el-input v-else v-model="actionForm.operator" :readonly="actionForm.action !== 'return'" /></el-form-item>
             <el-form-item class="field full" :style="actionForm.action === 'return' ? { order: 6 } : actionForm.action === 'handover' ? { order: 7 } : undefined" :label="actionForm.action === 'return' ? '退库备注' : actionForm.action === 'borrow-return' ? '归还备注：' : actionForm.action === 'borrow' ? '借用备注：' : actionForm.action === 'handover' ? '交接备注：' : '领用备注'"><el-input v-model="actionForm.note" type="textarea" :rows="2" placeholder="请输入" /></el-form-item>
           </div>
           <p v-if="actionOperatorWarning" class="asset-operator-assignment-warning" :class="{ 'is-blocking': actionOperatorSplitRequired }">{{ actionOperatorWarning }}</p>

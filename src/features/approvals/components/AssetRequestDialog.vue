@@ -170,6 +170,11 @@ const requestOperatorPlaceholder = computed(() => requestOperatorsLoading.value
   : requestOperatorsError.value
     ? '经办人加载失败'
     : requestOperators.value.length ? '请选择经办人' : '暂未配置经办人')
+const lockedOperatorPlaceholder = computed(() => requestOperatorsLoading.value
+  ? '正在加载经办人'
+  : requestOperatorsError.value
+    ? '经办人加载失败'
+    : form.assetIds.length ? '所选资产未匹配到默认经办人' : '选择资产后自动带出')
 const availableCategories = computed(() => {
   return selfServiceAssetsLoaded.value
     ? [...new Set(selfServiceAssets.value.map((item) => item.category).filter(Boolean))]
@@ -325,9 +330,13 @@ const operatorAssignment = computed(() => summarizeOperatorAssignment(
   requestOperators.value
 ))
 const operatorSplitRequired = computed(() => operatorAssignment.value.groups.length > 1)
-const operatorAssignmentHint = computed(() => usesCategoryOperatorDefault.value
-  ? operatorAssignmentWarning(operatorAssignment.value)
-  : '')
+const operatorAssignmentHint = computed(() => {
+  if (!usesCategoryOperatorDefault.value) return ''
+  const warning = operatorAssignmentWarning(operatorAssignment.value)
+  return isSelfBorrow.value
+    ? warning.replace('请手动确认本次经办人。', '请联系系统管理员处理。')
+    : warning
+})
 const autoOperator = computed(() => {
   const summary = operatorAssignment.value
   if (summary.groups.length !== 1 || summary.unmappedCategories.length || !summary.groups[0].operator) return null
@@ -409,7 +418,10 @@ const confirmMobileFieldPicker = (): void => {
   const field = mobileFieldPicker.value
   if (!field) return
   if (field === 'location') form.location = mobilePickerValue.value
-  if (field === 'operator') form.operatorSubject = mobilePickerValue.value
+  if (field === 'operator') {
+    if (isSelfBorrow.value) { closeMobileFieldPicker(); return }
+    form.operatorSubject = mobilePickerValue.value
+  }
   if (field === 'date') form.date = mobilePickerValue.value
   if (field === 'expectedDate') form.expectedReturnDate = mobilePickerValue.value
   closeMobileFieldPicker()
@@ -605,7 +617,11 @@ const submit = async (): Promise<void> => {
   if (!requestOperators.value.length) { ElMessage.warning('未获取到已授权的资产管理员，请联系系统管理员'); return }
   if (usesCategoryOperatorDefault.value && operatorSplitRequired.value) { ElMessage.warning(operatorAssignmentHint.value); return }
   if (!usesCategoryOperatorDefault.value && !form.operatorSubject) form.operatorSubject = requestOperators.value[0]?.subject || ''
-  if (!form.operatorSubject) { ElMessage.warning('请选择经办人'); return }
+  if (isSelfBorrow.value && !form.assetIds.length) { ElMessage.warning('请至少选择一项资产'); return }
+  if (!form.operatorSubject) {
+    ElMessage.warning(isSelfBorrow.value ? '所选资产未匹配到默认经办人，请联系系统管理员' : '请选择经办人')
+    return
+  }
   if (!isDeviceRequest.value && !form.assetIds.length) { ElMessage.warning('请至少选择一项资产'); return }
   if (!isDeviceRequest.value && !form.location.trim()) { ElMessage.warning(isHandover.value ? '请选择接收位置' : isSelfReturn.value ? '请选择退库后位置' : isSelfGiveBack.value ? '请选择归还后位置' : isSelfBorrow.value ? '请选择借用后位置' : '请选择领用后位置'); return }
   if (form.type === '资产借用' && !form.expectedReturnDate) { ElMessage.warning('请选择预计归还日期'); return }
@@ -752,7 +768,11 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <strong class="mobile-self-service-value" :class="{ placeholder: !form.location }">{{ form.location || '请选择' }}</strong>
             <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
           </button>
-          <button type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('operator')">
+          <div v-if="isSelfBorrow" class="mobile-self-service-row mobile-self-service-row-static">
+            <span class="mobile-self-service-label">经办人<em>*</em></span>
+            <strong class="mobile-self-service-value" :class="{ placeholder: !mobileOperatorName, 'auto-selected': Boolean(mobileOperatorName) }">{{ mobileOperatorName || lockedOperatorPlaceholder }}</strong>
+          </div>
+          <button v-else type="button" class="mobile-self-service-row" @click="openMobileFieldPicker('operator')">
             <span class="mobile-self-service-label">经办人<em>*</em></span>
             <strong class="mobile-self-service-value" :class="{ placeholder: !mobileOperatorName, 'auto-selected': operatorAuto }">{{ mobileOperatorName || (requestOperatorsLoading ? '正在加载经办人' : '请选择') }}</strong>
             <span class="mobile-self-service-arrow" aria-hidden="true">&gt;</span>
@@ -842,7 +862,7 @@ watch(() => [props.modelValue, props.type, props.preselectedAssetId] as const, (
             <el-form-item label="所属公司"><el-input :model-value="user?.company || ''" disabled /></el-form-item>
             <el-form-item label="所在部门"><el-input :model-value="user?.department || ''" disabled /></el-form-item>
             <el-form-item :label="mobile ? '所在位置' : '借用后位置'" required><el-tree-select v-model="form.location" :data="locationTreeOptions" filterable check-strictly :automatic-dropdown="false" :render-after-expand="false" :default-expanded-keys="[]" :placeholder="mobile ? '请选择' : '选择借用后位置'" /></el-form-item>
-            <el-form-item label="经办人" required><el-select v-model="form.operatorSubject" :class="{ 'asset-operator-auto': operatorAuto }" filterable clearable :loading="requestOperatorsLoading" :disabled="requestOperatorsError || !requestOperators.length" :placeholder="requestOperatorPlaceholder" placement="bottom-start" @change="markOperatorManual"><el-option v-for="item in requestOperators" :key="item.subject" :label="item.name" :value="item.subject" /></el-select></el-form-item>
+            <el-form-item label="经办人" required><el-input :model-value="mobileOperatorName" disabled class="asset-operator-locked" :placeholder="lockedOperatorPlaceholder" /></el-form-item>
             <el-form-item label="借用日期" required><el-date-picker v-model="form.date" value-format="YYYY-MM-DD" :editable="true" style="width: 100%" /></el-form-item>
             <el-form-item label="预计归还日期" required><el-date-picker v-model="form.expectedReturnDate" :disabled-date="(date: Date) => date.getTime() < new Date(`${form.date}T00:00:00`).getTime()" value-format="YYYY-MM-DD" :editable="true" style="width: 100%" /></el-form-item>
           </template>
