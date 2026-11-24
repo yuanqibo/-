@@ -78,10 +78,15 @@ export const matchesAssetScan = (asset: unknown, value: unknown): boolean => {
  * the "资产编码" label so `extractScannedAssetCode` can still resolve the code
  * for portal lookups and the legacy AMS scanner.
  */
+export const labelAssetCode = (asset: unknown): string => {
+  const item = record(asset)
+  return scalar(item.legacyAssetCode) || scalar(record(item.legacySourcePayload).assetCode)
+    || scalar(item.assetCode) || scalar(item.id) || '-'
+}
+
 export const assetLabelScanText = (asset: unknown): string => {
   const item = record(asset)
-  const code = scalar(item.legacyAssetCode) || scalar(record(item.legacySourcePayload).assetCode)
-    || scalar(item.assetCode) || scalar(item.id) || '-'
+  const code = labelAssetCode(item)
   const lines = [`资产编码：${code}`]
   const name = scalar(item.name)
   if (name) lines.push(`资产名称：${name}`)

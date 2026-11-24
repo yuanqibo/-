@@ -293,6 +293,14 @@ const loadMobileData = async (): Promise<void> => {
     selfServiceSettingsReady.value = true
   }
 }
+const handleRequestSubmitted = async (): Promise<void> => {
+  // The detail sheet stores the asset row that was visible before the request.
+  // Reload the catalog and close that snapshot so Feishu/mobile users do not
+  // continue seeing the old status after a successful self-service request.
+  detail.value = null
+  requestAssetId.value = ''
+  await loadMobileData()
+}
 const openScanner = async (): Promise<void> => {
   if (scanBusy.value) return
   scanBusy.value = true
@@ -337,6 +345,9 @@ const openRequest = (type: string, asset?: AssetRecord): void => {
     ElMessage.info('该资产自助功能暂未开放，请联系资产管理员')
     return
   }
+  // Do not keep an asset snapshot in the history state behind the request
+  // layer: closing the request would otherwise restore the pre-request status.
+  detail.value = null
   navigateMobile(() => {
     requestType.value = type
     requestAssetId.value = asset?.id || ''
@@ -463,7 +474,7 @@ onBeforeUnmount(() => {
 
     <div v-if="requestDetail" class="mobile-sheet-backdrop" @click.self="closeCurrentLayer"><section class="mobile-sheet mobile-detail-sheet" role="dialog" aria-modal="true" aria-label="申请详情"><div class="mobile-sheet-head"><h2>申请详情</h2><button type="button" aria-label="关闭" @click="closeCurrentLayer">×</button></div><div class="mobile-detail-code">{{ requestDetail.id }}<span class="mobile-status" :class="statusClass(requestDetail.status)">{{ requestDetail.status || '-' }}</span></div><dl class="mobile-detail-grid"><div><dt>申请类型</dt><dd>{{ requestDetail.type || '-' }}</dd></div><div><dt>申请人</dt><dd>{{ requestDetail.applicant || '-' }}</dd></div><div><dt>申请日期</dt><dd>{{ requestDetail.date || '-' }}</dd></div><div><dt>审批平台</dt><dd>{{ requestDetail.approvalProvider === 'OA' ? 'OA' : requestDetail.system || '-' }}</dd></div><div><dt>OA 流程编号</dt><dd>{{ oaProcessNumberText(requestDetail) }}</dd></div><div><dt>OA 单号</dt><dd>{{ requestDetail.externalApprovalId || requestDetail.approvalNo || '-' }}</dd></div><div><dt>OA 状态</dt><dd>{{ oaStatusText(requestDetail) }}</dd></div><div><dt>当前节点</dt><dd>{{ requestDetail.currentNode || '-' }}</dd></div><div><dt>当前审批人</dt><dd>{{ (requestDetail.oaCurrentOperators || []).join('、') || '-' }}</dd></div><div><dt>提交状态</dt><dd>{{ requestDetail.approvalProvider === 'OA' ? oaSubmitText(requestDetail) : '-' }}</dd></div><div><dt>OA 发起时间</dt><dd>{{ formatOaTime(requestDetail.oaCreatedAt) }}</dd></div><div><dt>最后同步</dt><dd>{{ formatOaTime(requestDetail.oaSyncedAt) }}</dd></div><div><dt>资产执行</dt><dd>{{ requestDetail.approvalProvider === 'OA' ? oaExecutionText(requestDetail) : '-' }}</dd></div><div><dt>申请说明</dt><dd>{{ requestDetail.reason || '-' }}</dd></div></dl><section class="mobile-request-assets"><h3>申请明细 <span>{{ requestAssetList.length }} 项</span></h3><ul v-if="requestAssetList.length"><li v-for="asset in requestAssetList" :key="asset.id"><strong>{{ asset.name || '资产' }}</strong><span>{{ displayAssetCode(asset) }}</span><small>{{ [asset.brand, asset.model].filter(Boolean).join(' ') || '-' }} · {{ asset.location || '-' }}</small></li></ul><p v-else class="mobile-request-assets__empty">{{ requestDetail.asset || '暂无关联资产明细' }}</p></section><div v-if="requestDetail.approvalProvider === 'OA' && (requestDetail.approvalSyncError || requestDetail.executionError)" class="mobile-request-warning"><strong>同步/执行异常</strong><p>{{ requestDetail.approvalSyncError || requestDetail.executionError }}</p></div></section></div>
 
-    <AssetRequestDialog :model-value="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" mobile :asset-picker-open="requestAssetPickerOpen" @update:model-value="setRequestOpen" @update:asset-picker-open="setRequestAssetPickerOpen" @submitted="loadMobileData" />
+    <AssetRequestDialog :model-value="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" mobile :asset-picker-open="requestAssetPickerOpen" @update:model-value="setRequestOpen" @update:asset-picker-open="setRequestAssetPickerOpen" @submitted="handleRequestSubmitted" />
     <div v-if="state.loading" class="mobile-loading" aria-live="polite">正在加载</div>
   </main>
 </template>

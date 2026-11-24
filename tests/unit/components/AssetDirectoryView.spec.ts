@@ -227,4 +227,44 @@ describe('asset directory render smoke', () => {
     expect(assignedRows.every((row) => row.operator !== '周洲')).toBe(true)
     wrapper.unmount()
   })
+
+  it('closes the stale detail snapshot after a flow status adjustment', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const pending = {
+      ...assets[0], id: 'AST-ADMIN-DETAIL', assetCode: '010600201', name: '详情状态回归电脑',
+      status: '交接待签字', owner: '待签收人', ownerSubject: 'sub-pending', location: '研发办公室'
+    }
+    const command = vi.fn().mockResolvedValue(undefined)
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: [pending] }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:item:update'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = mount(AssetDirectoryView, {
+      props: { mode: 'receive-return' },
+      global: {
+        stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: true, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+        directives: { loading: {}, 'resizable-columns': {} }
+      }
+    })
+    await wrapper.vm.$nextTick()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      detail: typeof pending | null
+      beginAdminStatus: (items: Array<typeof pending>) => void
+      adminStatusNote: string
+      submitAdminStatus: () => Promise<void>
+    } } }).$.setupState
+    state.detail = pending
+    state.beginAdminStatus([pending])
+    state.adminStatusNote = '交接长期未签字，管理员确认调整'
+    await state.submitAdminStatus()
+
+    expect(state.detail).toBeNull()
+    expect(command).toHaveBeenCalledWith('admin-status', [pending.id], expect.objectContaining({
+      targetStatus: '空闲', note: '交接长期未签字，管理员确认调整'
+    }))
+    wrapper.unmount()
+  })
 })

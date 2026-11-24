@@ -242,11 +242,12 @@ const allVisibleTasksSelected = computed(() => visibleTaskRows.value.length > 0
 const detail = computed<BusinessRecord | null>(() => rows.value.find(item => item.id === detailId.value) || null)
 useHistoryOverlays([
   { key: 'stocktake-detail', enabled: () => !isEmployeeWorkspace.value, isOpen: () => Boolean(detail.value), close: () => { detailId.value = '' } },
+  { key: 'stocktake-asset-detail', isOpen: () => assetDetailOpen.value, close: () => { assetDetailOpen.value = false } },
   { key: 'stocktake-advanced', isOpen: () => advancedOpen.value, close: () => { advancedOpen.value = false } },
   { key: 'stocktake-detail-advanced', isOpen: () => detailAdvancedOpen.value, close: () => { detailAdvancedOpen.value = false } },
   { key: 'stocktake-create', isOpen: () => createOpen.value, close: () => { createOpen.value = false } },
   { key: 'stocktake-count', isOpen: () => countOpen.value, close: () => { countOpen.value = false } }
-], { enabled: () => !props.mobile })
+])
 function employeeSubjectMatches(value: unknown): boolean {
   const subject = String(value || '').trim()
   return Boolean(subject) && [user.value?.directorySubject, user.value?.externalSubject].some((candidate) => String(candidate || '').trim() === subject)
@@ -1160,6 +1161,9 @@ function openStocktakeAssetDetail(item: StocktakeItem): void {
   for (const key of assetDetailEditableFields) assetDetailForm[key] = assetDetailRaw(key)
   assetDetailOpen.value = true
 }
+function closeAssetDetailFor(assetId: string): void {
+  if (assetDetailOpen.value && assetDetailTarget.value?.assetId === assetId) assetDetailOpen.value = false
+}
 function readAssetDetailPhoto(event: Event): void {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -1533,6 +1537,7 @@ async function submitCount(): Promise<void> {
   }
   submitting.value = true
   try {
+    const countedAssetId = countTarget.value?.assetId || ''
     const fields = isGainForm.value
       ? { name: countForm.fields.name, category: countForm.fields.category, location: countForm.fields.location, note: countForm.fields.note }
       : countCorrectionFields()
@@ -1542,6 +1547,7 @@ async function submitCount(): Promise<void> {
       result: countForm.result === 'GAIN' ? 'FOUND' : countForm.result,
       note, photo: countForm.photo || undefined, scanCode: countForm.scanCode, fields
     })
+    if (countedAssetId) closeAssetDetailFor(countedAssetId)
     countOpen.value = false
     ElMessage.success(gainMode.value ? '盘盈资产已加入待审核列表' : '资产盘点结果已保存')
   } catch (error) {
@@ -1559,6 +1565,7 @@ async function resolveException(item: StocktakeItem): Promise<void> {
   if (!result) return
   try {
     await resolveStocktakeException(detail.value.id, item.assetId, result.value)
+    closeAssetDetailFor(item.assetId)
     ElMessage.success('异常已标记为已处理')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '处理异常失败')
@@ -1577,6 +1584,7 @@ async function review(item: StocktakeItem, decision: 'APPROVED' | 'REJECTED'): P
   }
   try {
     await reviewStocktakeAsset(detail.value.id, item.assetId, decision, reason)
+    closeAssetDetailFor(item.assetId)
     ElMessage.success(decision === 'APPROVED' ? '审核已通过' : '已驳回，待重新盘点')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '审核失败')

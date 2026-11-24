@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { createQrGraphic, type QrGraphic } from '../composables/qrGraphic'
-import { assetLabelScanText } from '../composables/assetScan'
-import { displayAssetCode, displayAssetStatus, type AssetRecord } from '../types/assets'
+import { assetLabelScanText, labelAssetCode } from '../composables/assetScan'
+import { displayAssetStatus, type AssetRecord } from '../types/assets'
 import AccessLabelArtwork from './AccessLabelArtwork.vue'
 
 type LabelSettings = {
@@ -121,7 +121,7 @@ const normalizedSettings = computed<LabelSettings>(() => {
 
 const fieldValue = (asset: AssetRecord, key: string): string => {
   const values: Record<string, unknown> = {
-    id: displayAssetCode(asset), name: asset.name, category: asset.category, status: displayAssetStatus(asset), owner: asset.owner,
+    id: labelAssetCode(asset), name: asset.name, category: asset.category, status: displayAssetStatus(asset), owner: asset.owner,
     employeeCode: asset.employeeCode, department: asset.department, location: asset.location, brand: asset.brand, model: asset.model,
     sn: asset.sn, phone: asset.phone, email: asset.email, receiveDate: asset.receiveDate, assetTag: asset.assetTag,
     price: asset.price ? `¥${Number(asset.price).toLocaleString('zh-CN')}` : '', supplier: asset.supplier,
@@ -233,7 +233,7 @@ const templateRows = (entry: LabelEntry, count: number): LabelRow[] => {
               <template v-else-if="baseTemplateKey === 'access'">
                 <div class="access-template-svg-print-content">
                   <AccessLabelArtwork
-                    :asset-code="displayAssetCode(entry.asset)"
+                    :asset-code="labelAssetCode(entry.asset)"
                     :asset-name="entry.asset.name || '-'"
                     :qr-text="entry.scanText"
                     :ownership-text="normalizedSettings.ownershipText"
@@ -244,7 +244,7 @@ const templateRows = (entry: LabelEntry, count: number): LabelRow[] => {
                 <div class="asset-label-main">
                   <header class="asset-label-header">
                     <span v-if="normalizedSettings.showLogo" class="asset-label-logo" :class="{ 'has-image': normalizedSettings.logoImage }"><img v-if="normalizedSettings.logoImage" :src="normalizedSettings.logoImage" :alt="normalizedSettings.logoText || 'Logo'"><template v-else>{{ normalizedSettings.logoText || 'AM' }}</template></span>
-                    <strong>{{ displayAssetCode(entry.asset) }}</strong>
+                    <strong>{{ labelAssetCode(entry.asset) }}</strong>
                   </header>
                   <div class="asset-label-name">{{ entry.asset.name || '-' }}</div>
                   <div class="asset-label-fields"><div v-for="row in entry.rows" :key="row.label" :style="{ '--label-row-font-size': `${row.fontSize}px` }"><span>{{ row.label }}</span><strong>{{ row.value }}</strong></div></div>

@@ -444,10 +444,20 @@ class AssetControllerTest {
         mvc.perform(post("/api/assets/commands/handover-sign").contentType(MediaType.APPLICATION_JSON).content("""
             {"assetIds":["PC-HANDOVER"],"fields":{"operatorSubject":"user-new","date":"2026-07-13"}}
             """))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/assets/commands/handover-sign").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-HANDOVER"],"fields":{"operator":"新责任人","operatorSubject":"user-new",
+              "signatureImage":"data:image/png;base64,AA==","date":"2026-07-13"}}
+            """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.items[0].status").value("领用"))
             .andExpect(jsonPath("$.items[0].owner").value("新责任人"))
             .andExpect(jsonPath("$.items[0].handoverPreviousOwner").doesNotExist());
+        mvc.perform(get("/api/asset-operations").param("type", "HANDOVER"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("已完成"))
+            .andExpect(jsonPath("$.items[0].signer").value("新责任人"))
+            .andExpect(jsonPath("$.items[0].signatureImage").value("data:image/png;base64,AA=="));
     }
 
     @Test
@@ -1019,7 +1029,7 @@ class AssetControllerTest {
             .andExpect(status().isOk());
 
         assertThat(awaitAuditValue("SELECT summary FROM portal_audit_log "
-                + "WHERE request_path = '/api/assets/commands/edit' ORDER BY occurred_at DESC LIMIT 1"))
+                + "WHERE request_path = '/api/assets/commands/edit' ORDER BY occurred_at DESC LIMIT 1", "审计电脑（AUDIT-EDIT）"))
             .contains("编辑资产").contains("审计电脑（AUDIT-EDIT）").contains("成功");
     }
 
@@ -1033,7 +1043,7 @@ class AssetControllerTest {
             .andExpect(status().isBadRequest());
 
         assertThat(awaitAuditValue("SELECT summary FROM portal_audit_log "
-                + "WHERE request_path = '/api/assets/commands/edit' ORDER BY occurred_at DESC LIMIT 1"))
+                + "WHERE request_path = '/api/assets/commands/edit' ORDER BY occurred_at DESC LIMIT 1", "审计驳回电脑（AUDIT-REJECT）"))
             .contains("编辑资产").contains("审计驳回电脑（AUDIT-REJECT）")
             .contains("失败：").contains("Workflow fields must be changed");
     }
@@ -1060,10 +1070,10 @@ class AssetControllerTest {
             java.sql.Timestamp.from(java.time.Instant.now()));
     }
 
-    private String awaitAuditValue(String sql) throws InterruptedException {
+    private String awaitAuditValue(String sql, String expected) throws InterruptedException {
         for (int attempt = 0; attempt < 40; attempt++) {
             List<String> values = jdbc.queryForList(sql, String.class);
-            if (!values.isEmpty()) return values.get(0);
+            if (!values.isEmpty() && values.get(0).contains(expected)) return values.get(0);
             Thread.sleep(50);
         }
         return "";

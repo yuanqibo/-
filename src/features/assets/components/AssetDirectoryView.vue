@@ -1432,6 +1432,7 @@ const submitAdminStatus = async (): Promise<void> => {
   }
   adminStatusSubmitting.value = true
   const count = adminStatusAssets.value.length
+  const adjustedIds = new Set(adminStatusAssets.value.map((item) => item.id))
   try {
     const fields: Record<string, unknown> = {
       targetStatus,
@@ -1452,6 +1453,7 @@ const submitAdminStatus = async (): Promise<void> => {
       ...fields
     })
     adminStatusOpen.value = false
+    if (detail.value && adjustedIds.has(detail.value.id)) detail.value = null
     adminStatusAssets.value = []
     selected.value = []
     ElMessage.success(`已将 ${count} 项资产调整为${targetStatus}`)
@@ -1470,6 +1472,7 @@ const removeAssets = async (items: AssetRecord[]): Promise<void> => {
       optimistic: true,
       onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '删除资产失败，已恢复原状态')
     })
+    if (detail.value && items.some((item) => item.id === detail.value?.id)) detail.value = null
     selected.value = []
     ElMessage.success('资产已删除')
   }
@@ -1601,6 +1604,7 @@ const submitImport = async (): Promise<void> => {
       await ElMessageBox.confirm(`将用文件中的 ${validImportRows.value.length} 条资产建立新的资产基础库，并清空当前交接、签收、审批及其他业务历史。此操作不可恢复，是否继续？`, '全量替换资产', { type: 'warning', confirmButtonText: '确认替换' })
       const count = await replaceAll(validImportRows.value)
       importOpen.value = false
+      detail.value = null
       selected.value = []
       ElMessage.success(`资产基础库已重置，共 ${count} 条新资产`)
       return
@@ -1608,6 +1612,7 @@ const submitImport = async (): Promise<void> => {
     if (importMode.value === 'asset') {
       const count = await importMany(validImportRows.value)
       importOpen.value = false
+      detail.value = null
       ElMessage.success(`已导入 ${count} 条资产`)
       return
     }
@@ -1649,6 +1654,7 @@ const submitImport = async (): Promise<void> => {
     }
     selected.value = []
     importOpen.value = false
+    detail.value = null
     ElMessage.success(`${importTitle.value}完成，共处理 ${ids.length} 条资产`)
   }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '资产导入失败') }
@@ -1967,6 +1973,8 @@ const terminateReceipt = async (item: AssetRecord): Promise<void> => {
       optimistic: true,
       onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '终止失败，已恢复原状态')
     })
+    if (detail.value?.id === item.id) detail.value = null
+    selected.value = selected.value.filter((selectedItem) => selectedItem.id !== item.id)
     ElMessage.success(isHandover ? '交接单已撤回' : '待签收单已终止')
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') ElMessage.error(error instanceof Error ? error.message : '终止失败')

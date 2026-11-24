@@ -123,6 +123,26 @@ class AssetActionNotificationServiceTest {
     }
 
     @Test
+    void notifiesHandoverAdministratorAfterSignatureUsingLegacySignedStatus() {
+        // Older clients completed a handover through receipt-sign, which stores
+        // the record as 已签字 rather than 已完成.
+        when(operations.findLatest("asset-1", "HANDOVER", Set.of("已完成", "已签字")))
+            .thenReturn(operation("JJ20261118002").put("partySubject", "receiver-sub")
+                .put("party", "王五").put("email", "old-owner@example.com"));
+
+        service.notifyCommand("handover-sign", mapper.createObjectNode(), List.of("asset-1"),
+            List.of(mapper.createObjectNode().put("id", "asset-1").put("assetCode", "ACG-001")), admin);
+
+        ArgumentCaptor<FeishuActionNotifier.Notification> captor =
+            ArgumentCaptor.forClass(FeishuActionNotifier.Notification.class);
+        verify(notifier).sendAsync(captor.capture());
+        assertThat(captor.getValue().title()).isEqualTo("交接完成提醒");
+        assertThat(captor.getValue().emails()).containsExactly("admin@example.com");
+        assertThat(captor.getValue().content()).contains("交接签字").contains("JJ20261118002")
+            .contains("请知悉");
+    }
+
+    @Test
     void skipsReceiveAndDisposal() {
         service.notifyCommand("receive", mapper.createObjectNode(), List.of("asset-1"),
             List.of(mapper.createObjectNode().put("id", "asset-1")), admin);

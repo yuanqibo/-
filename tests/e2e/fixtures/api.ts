@@ -21,6 +21,7 @@ export type ApiMockOptions = {
   receiveRemarkRequired?: boolean
   returnEnabled?: boolean
   selfServiceEnabled?: boolean
+  assetOperations?: Array<Record<string, unknown>>
 }
 export type ApiMockState = {
   requests: Array<{ method: string; path: string; body: unknown }>
@@ -144,7 +145,10 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
     if (url.pathname === '/api/assets/self-service/available' && method === 'GET') {
       return fulfill({ items: currentAssets.filter((asset) => asset.status === '空闲') })
     }
-    if (url.pathname === '/api/asset-operations' && method === 'GET') return fulfill({ items: assetOperations, total: assetOperations.length, page: 1, size: 500 })
+    if (url.pathname === '/api/asset-operations' && method === 'GET') {
+      const items = options.assetOperations || assetOperations
+      return fulfill({ items, total: items.length, page: 1, size: 500 })
+    }
     if (url.pathname === '/api/assets' && method === 'POST') return fulfill({ item: { ...assets[0], ...(body as { item?: object })?.item, id: 'AST-NEW' } }, 201)
     if (url.pathname === '/api/assets/import') return fulfill({ items: [] }, 201)
     if (url.pathname.startsWith('/api/assets/commands/')) return fulfill({ items: currentAssets.slice(0, 1) })

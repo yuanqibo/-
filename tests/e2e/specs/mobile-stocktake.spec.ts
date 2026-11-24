@@ -315,4 +315,24 @@ test.describe('移动端管理盘点', () => {
     await expect(drawer.getByRole('button', { name: '异常处理', exact: true })).toHaveCount(0)
   })
 
+  test('浏览器后退先关闭盘点资产详情再关闭盘点详情', async ({ page }) => {
+    await installStocktakes(page)
+    await openStocktakes(page)
+    await page.getByRole('button', { name: '移动端季度盘点', exact: true }).click()
+    const drawer = page.locator('.stocktake-detail-drawer:visible')
+    await expect(drawer).toBeVisible()
+
+    await drawer.locator('.stocktake-asset-code-link').first().click()
+    const assetDetail = page.locator('.stocktake-asset-detail-dialog:visible')
+    await expect(assetDetail).toBeVisible()
+
+    await page.goBack()
+    await expect(assetDetail).toBeHidden()
+    await expect(drawer).toBeVisible()
+
+    await page.goBack()
+    await expect(drawer).toBeHidden()
+    await expect(page.locator('.stocktake-view--mobile')).toBeVisible()
+  })
+
 })

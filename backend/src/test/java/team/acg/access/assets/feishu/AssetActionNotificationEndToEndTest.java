@@ -153,7 +153,8 @@ class AssetActionNotificationEndToEndTest {
 
         sent.clear();
         command("handover-sign", "A-HANDOVER", """
-            {"operator":"王五","operatorSubject":"receiver-sub"}
+            {"operator":"王五","operatorSubject":"receiver-sub",
+             "signatureImage":"data:image/png;base64,AA=="}
             """);
 
         FeishuActionNotifier.Notification signed = last();

@@ -213,11 +213,14 @@ public class AssetActionNotificationService {
                 false, true, true, "", "", text(properties.getBorrowReturnPath()));
             case "handover" -> new ActionSpec("交接提醒", "资产交接", "HANDOVER", Set.of("待签字", "已完成"),
                 false, false, false, "receiverSubject", "receiver", text(properties.getHandoverPath()));
-            case "handover-sign" -> new ActionSpec("交接完成提醒", "交接签字", "HANDOVER", Set.of("已完成"),
+            // receipt-sign was used by older clients to sign a handover and
+            // persisted the record as 已签字. Accept both states so the
+            // receiver is still resolved instead of falling back to admins.
+            case "handover-sign" -> new ActionSpec("交接完成提醒", "交接签字", "HANDOVER", Set.of("已完成", "已签字"),
                 true, false, true, "", "", text(properties.getHandoverPath()));
             case "handover-reject" -> new ActionSpec("交接退回提醒", "交接退回", "HANDOVER", Set.of("已打回"),
                 true, false, true, "", "", text(properties.getHandoverPath()));
-            case "handover-cancel" -> new ActionSpec("交接取消提醒", "交接取消", "HANDOVER", Set.of("已取消"),
+            case "handover-cancel" -> new ActionSpec("交接取消提醒", "交接取消", "HANDOVER", Set.of("已取消", "已终止"),
                 true, false, true, "", "", text(properties.getHandoverPath()));
             default -> null;
         };

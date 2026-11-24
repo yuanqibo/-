@@ -839,6 +839,7 @@ public class AssetService {
                     throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                         "Only the designated handover receiver can sign this asset");
                 }
+                requiredSignatureImage(fields);
                 applyPendingReceipt(asset);
                 clearLegacyOwnerState(asset);
                 asset.put("status", "领用");
@@ -1094,16 +1095,19 @@ public class AssetService {
                 case "handover" -> operationRepository.create(buildOperation(
                     asset, previous, commandFields, "HANDOVER", "JJ",
                     "交接待签字".equals(asset.path("status").asText()) ? "待签字" : "已完成"));
-                case "handover-sign" -> operationRepository.updateLatest(
-                    assetId, "HANDOVER", Set.of("待签字"), operation -> {
+                case "handover-sign" -> {
+                    String signatureImage = requiredSignatureImage(commandFields);
+                    operationRepository.updateLatest(assetId, "HANDOVER", Set.of("待签字"), operation -> {
                         operation.put("status", "已完成");
                         operation.put("signedAt", operationTimestamp());
                         operation.put("signer", commandFields.path("operator").asText());
                         operation.put("signerSubject", commandFields.path("operatorSubject").asText());
+                        operation.put("signatureImage", signatureImage);
                         operation.put("lastEventPreviousStatus", previous.path("status").asText());
                         operation.put("lastEventStatus", asset.path("status").asText());
                         operation.put("lastEventAt", operationTimestamp());
                     });
+                }
                 case "handover-cancel" -> updatePendingHandoverOperation(
                     assetId, commandFields, operation -> {
                         operation.put("status", "已取消");
@@ -1256,15 +1260,20 @@ public class AssetService {
     private void completeReceipt(ObjectNode asset, JsonNode fields) {
         String type = receiptType(asset.path("status").asText());
         requireDesignatedRecipient(asset, fields);
-        String signatureImage = fields.path("signatureImage").asText("").trim();
-        if (!signatureImage.matches("^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$") || signatureImage.length() > 700_000) {
-            throw new IllegalArgumentException("A valid PNG or JPEG signature image is required");
-        }
+        requiredSignatureImage(fields);
         applyPendingReceipt(asset);
         clearLegacyOwnerState(asset);
         asset.put("status", "BORROW".equals(type) ? "借用" : "领用");
         lifecycle(asset, fields, "员工签收", asset.path("owner").asText("接收人") + " 已签字确认");
         clearReceiptSnapshot(asset);
+    }
+
+    private String requiredSignatureImage(JsonNode fields) {
+        String signatureImage = fields.path("signatureImage").asText("").trim();
+        if (!signatureImage.matches("^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$") || signatureImage.length() > 700_000) {
+            throw new IllegalArgumentException("A valid PNG or JPEG signature image is required");
+        }
+        return signatureImage;
     }
 
     private void rejectReceipt(ObjectNode asset, JsonNode fields, boolean cancelledByAdministrator) {

@@ -30,6 +30,7 @@ describe('asset labels shared with AMS', () => {
       expect(scanText).toContain(`资产编码：${code}`)
       expect(matchesAssetScan(assets[index], scanText)).toBe(true)
     }
+    expect(labels[0].find('.access-template-svg-code').text()).toBe('010100123')
     expect(labels[0].find('svg.asset-label-qr').attributes('aria-label')).toContain('资产名称：笔记本')
     expect(labels[0].find('svg.asset-label-qr').attributes('aria-label')).toContain('序列号：SN-2024-0001')
     expect(labels[0].find('svg.asset-label-qr').attributes('aria-label')).toContain('资产位置：杭州仓库')

@@ -387,6 +387,7 @@ const openReceiveRequest = (): void => {
     ElMessage.warning('当前 ECP 账号没有新增领用单权限')
     return
   }
+  detail.value = null
   navigateManager(() => {
     receiveRequestOpen.value = true
     receiveRequestAssetPickerOpen.value = false
@@ -415,6 +416,7 @@ const setReceiveRequestAssetPickerOpen = (value: boolean): void => {
   if (receiveRequestAssetPickerOpen.value) closeCurrentLayer()
 }
 const reloadAfterReceiveRequest = (): void => {
+  detail.value = null
   void loadManagerData()
 }
 const openBorrowRequest = (): void => {
@@ -422,6 +424,7 @@ const openBorrowRequest = (): void => {
     ElMessage.warning('当前 ECP 账号没有新增借用单权限')
     return
   }
+  detail.value = null
   navigateManager(() => {
     borrowRequestOpen.value = true
     borrowRequestAssetPickerOpen.value = false
@@ -442,6 +445,7 @@ const setBorrowRequestAssetPickerOpen = (value: boolean): void => {
   if (borrowRequestAssetPickerOpen.value) closeCurrentLayer()
 }
 const reloadAfterBorrowRequest = (): void => {
+  detail.value = null
   void loadManagerData()
 }
 const openGiveBackRequest = (): void => {
@@ -449,6 +453,7 @@ const openGiveBackRequest = (): void => {
     ElMessage.warning('当前 ECP 账号没有新增归还单权限')
     return
   }
+  detail.value = null
   navigateManager(() => {
     giveBackRequestOpen.value = true
     giveBackRequestAssetPickerOpen.value = false
@@ -469,6 +474,7 @@ const setGiveBackRequestAssetPickerOpen = (value: boolean): void => {
   if (giveBackRequestAssetPickerOpen.value) closeCurrentLayer()
 }
 const reloadAfterGiveBackRequest = (): void => {
+  detail.value = null
   void loadManagerData()
 }
 const openReturnRequest = (): void => {
@@ -476,6 +482,7 @@ const openReturnRequest = (): void => {
     ElMessage.warning('当前 ECP 账号没有新增退库单权限')
     return
   }
+  detail.value = null
   navigateManager(() => {
     returnRequestOpen.value = true
     returnRequestAssetPickerOpen.value = false
@@ -496,6 +503,7 @@ const setReturnRequestAssetPickerOpen = (value: boolean): void => {
   if (returnRequestAssetPickerOpen.value) closeCurrentLayer()
 }
 const reloadAfterReturnRequest = (): void => {
+  detail.value = null
   void loadManagerData()
 }
 const openHandoverRequest = (): void => {
@@ -503,6 +511,7 @@ const openHandoverRequest = (): void => {
     ElMessage.warning('当前 ECP 账号没有新增交接单权限')
     return
   }
+  detail.value = null
   navigateManager(() => {
     handoverRequestOpen.value = true
     handoverRequestAssetPickerOpen.value = false
@@ -523,6 +532,7 @@ const setHandoverRequestAssetPickerOpen = (value: boolean): void => {
   if (handoverRequestAssetPickerOpen.value) closeCurrentLayer()
 }
 const reloadAfterHandoverRequest = (): void => {
+  detail.value = null
   void loadManagerData()
 }
 const openAssetLedgerForStatus = (item: ManagerDashboardStat): void => {
@@ -700,6 +710,7 @@ const submitOperation = async (): Promise<void> => {
       optimistic: true,
       onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : `${operationLabel.value}失败，已恢复原状态`)
     })
+    if (detail.value?.id === asset.id) detail.value = null
     operationAsset.value = null
     // The visible row is updated locally; the authoritative write reconciles
     // in the background without reloading the full asset catalog.

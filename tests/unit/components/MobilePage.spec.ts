@@ -16,8 +16,8 @@ vi.mock('../../../src/features/approvals/composables/useApprovals', () => ({ use
 vi.mock('../../../src/features/approvals/components/AssetRequestDialog.vue', () => ({
   default: {
     props: { modelValue: Boolean },
-    emits: ['update:modelValue'],
-    template: '<div v-if="modelValue" class="request-dialog-stub"><button type="button" @click="$emit(\'update:modelValue\', false)">关闭申请</button></div>'
+    emits: ['update:modelValue', 'submitted'],
+    template: '<div v-if="modelValue" class="request-dialog-stub"><button type="button" @click="$emit(\'update:modelValue\', false)">关闭申请</button><button type="button" class="request-dialog-submit" @click="$emit(\'submitted\')">提交申请</button></div>'
   }
 }))
 vi.mock('../../../src/features/assets/composables/feishuScan', () => ({
@@ -313,6 +313,42 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.find('.mobile-detail-actions').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('申请退还')
     expect(wrapper.text()).not.toContain('发起交接')
+    wrapper.unmount()
+  })
+
+  it('closes the asset detail before opening a self-service request from it', async () => {
+    const loadAssets = vi.fn().mockResolvedValue(undefined)
+    const loadApprovals = vi.fn().mockResolvedValue(undefined)
+    const loadOperations = vi.fn().mockResolvedValue(undefined)
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(true),
+      user: ref({ name: '张三', externalSubject: 'ecp:user-1' }),
+      errorMessage: ref('')
+    })
+    mocks.useAssets.mockReturnValue({
+      state: { loading: false },
+      assets: ref([{
+        id: 'AST-OWNED', name: '我的笔记本', status: '领用', owner: '张三', ownerSubject: 'user-1',
+        category: '电脑', brand: '', model: '', location: '', sn: ''
+      }]),
+      store: selfServiceStore(),
+      loadAssets,
+      loadOperations,
+      loadStore: vi.fn().mockResolvedValue(undefined)
+    })
+    mocks.useApprovals.mockReturnValue({ rows: ref([]), load: loadApprovals })
+
+    const wrapper = mountPage()
+    await wrapper.find('.mobile-summary--assets').trigger('click')
+    await wrapper.find('.mobile-asset-card-detail').trigger('click')
+    expect(wrapper.find('.mobile-detail-sheet').exists()).toBe(true)
+    await wrapper.findAll('button').find((button) => button.text().trim() === '申请退还')?.trigger('click')
+
+    expect(wrapper.find('.mobile-detail-sheet').exists()).toBe(false)
+    expect(wrapper.find('.request-dialog-stub').exists()).toBe(true)
+    await wrapper.find('.request-dialog-submit').trigger('click')
+    await vi.waitFor(() => expect(loadAssets).toHaveBeenCalledTimes(2))
+    expect(wrapper.find('.mobile-detail-sheet').exists()).toBe(false)
     wrapper.unmount()
   })
 

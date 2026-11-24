@@ -24,7 +24,7 @@ useHistoryOverlays([
   { key: 'signature-detail', isOpen: () => Boolean(detail.value), close: () => { detail.value = null } },
   { key: 'signature-sign', isOpen: () => signOpen.value, close: () => { signOpen.value = false } },
   { key: 'signature-reject', isOpen: () => rejectOpen.value, close: () => { rejectOpen.value = false } }
-], { enabled: () => !props.mobile })
+])
 
 const receiptTypes = new Set(['RECEIVE', 'BORROW', 'HANDOVER'])
 const receiptRows = computed(() => operations.value.filter((item) => receiptTypes.has(item.type) && (
@@ -83,11 +83,16 @@ const submitSign = async (): Promise<void> => {
   if (!signatureImage.value) { ElMessage.warning('请先完成签字'); return }
   submitting.value = true
   try {
-    await command('receipt-sign', [item.assetId], { signatureImage: signatureImage.value, date: new Date().toISOString().slice(0, 10) }, {
+    // Handover has its own completion command. Using receipt-sign here left
+    // HANDOVER records in 已签字, so the completion notification could not
+    // resolve the receiver and silently fell back to the administrator.
+    const action = item.type === 'HANDOVER' ? 'handover-sign' : 'receipt-sign'
+    await command(action, [item.assetId], { signatureImage: signatureImage.value, date: new Date().toISOString().slice(0, 10) }, {
       optimistic: true,
       onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '签收失败，资产状态已恢复')
     })
     signOpen.value = false
+    if (detail.value?.id === item.id) detail.value = null
     selectedId.value = ''
     tab.value = '已签字'
     ElMessage.success('签收完成')
@@ -110,6 +115,7 @@ const submitReject = async (): Promise<void> => {
       onError: (error: unknown) => ElMessage.error(error instanceof Error ? error.message : '驳回失败，资产状态已恢复')
     })
     rejectOpen.value = false
+    if (detail.value?.id === item.id) detail.value = null
     selectedId.value = ''
     tab.value = '已驳回'
     ElMessage.success('单据已驳回')

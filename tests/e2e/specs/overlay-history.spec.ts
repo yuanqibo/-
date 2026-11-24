@@ -21,6 +21,59 @@ test.describe('桌面弹窗历史返回', () => {
     await expect(page.locator('.stocktake-list-table')).toBeVisible()
   })
 
+  test('浏览器后退先关闭盘点资产详情弹窗，再关闭外层盘点详情', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
+
+    await installApiMocks(page)
+    const task = {
+      id: 'STK-HISTORY-DETAIL',
+      name: '历史层盘点',
+      type: 'NORMAL',
+      manager: '测试管理员',
+      reviewer: '测试管理员',
+      progress: '盘点中',
+      total: 1,
+      checked: 1,
+      items: [{
+        assetId: 'AST-HISTORY-001',
+        assetCode: '010100999',
+        name: '历史层盘点电脑',
+        category: '电脑',
+        owner: '张三',
+        location: '杭州公司',
+        result: 'FOUND',
+        reviewStatus: 'PENDING',
+        assetSnapshot: { name: '历史层盘点电脑', location: '杭州公司' }
+      }]
+    }
+    await page.route(url => url.pathname === '/api/business-data', async route => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ values: { stocktakes: [task], requests: [], consumables: [], repairs: [], contracts: [] }, versions: {} })
+      })
+    })
+
+    await page.goto('/assets/stocktake')
+    await page.getByRole('button', { name: '历史层盘点', exact: true }).click()
+    const drawer = page.locator('.stocktake-detail-drawer:visible')
+    await expect(drawer).toBeVisible()
+    await drawer.locator('.stocktake-asset-code-link').click()
+    const assetDialog = page.locator('.stocktake-asset-detail-dialog:visible')
+    await expect(assetDialog).toBeVisible()
+    const url = page.url()
+
+    await page.evaluate(() => window.history.back())
+    await expect(assetDialog).toBeHidden()
+    await expect(drawer).toBeVisible()
+    expect(page.url()).toBe(url)
+
+    await page.evaluate(() => window.history.back())
+    await expect(drawer).toBeHidden()
+    expect(page.url()).toBe(url)
+    await expect(page.locator('.stocktake-list-table')).toBeVisible()
+  })
+
   test('浏览器后退先关闭流程资产状态调整弹窗并留在资产列表页', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '桌面端弹窗历史行为')
     const pending = {

@@ -10,6 +10,12 @@ const openApp = async (page: Page, path: string, options?: ApiMockOptions): Prom
   return state
 }
 
+const localDateAfter = (days: number): string => {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
 const expectNoPageOverflow = async (page: Page): Promise<void> => {
   const metrics = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -1206,6 +1212,7 @@ test.describe('登录后门户质量回归', () => {
 
   test('自助借用按配置分类展示空闲资产并支持扫码提交待审批申请', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '自助借用完整表单在桌面项目执行')
+    const expectedReturnDate = localDateAfter(7)
     await page.addInitScript(() => localStorage.setItem('assetPortalTerminalMode', 'employee'))
     const state = await openApp(page, '/requests', {
       borrowApprovalRequired: true,
@@ -1252,7 +1259,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(dialog.getByText('已选择资产 1', { exact: true })).toBeVisible()
     await choosePortalSelectOption(page, dialog.locator('.handover-request-fields .el-select'), '杭州仓库')
     const expectedReturnInput = dialog.locator('.el-form-item').filter({ hasText: '预计归还日期' }).locator('input')
-    await expectedReturnInput.fill('2026-11-22')
+    await expectedReturnInput.fill(expectedReturnDate)
     await expectedReturnInput.press('Enter')
     await dialog.getByPlaceholder('请输入借用备注').fill('项目临时借用')
     await dialog.getByRole('button', { name: '确认提交', exact: true }).click()
@@ -1266,8 +1273,8 @@ test.describe('登录后门户质量回归', () => {
         assetIds: ['AST-BORROW-001'],
         assetCount: 1,
         borrowLocation: '杭州仓库',
-        borrowDate: new Date().toISOString().slice(0, 10),
-        expectedReturnDate: '2026-11-22'
+        borrowDate: localDateAfter(0),
+        expectedReturnDate
       }
     })
     const createdCard = page.locator('.employee-request-card').filter({ hasText: 'REQ-NEW' })
@@ -1277,6 +1284,7 @@ test.describe('登录后门户质量回归', () => {
 
   test('免审批自助借用立即生效并出现在我的资产', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '自助借用即时落账在桌面项目执行')
+    const expectedReturnDate = localDateAfter(7)
     await page.addInitScript(() => localStorage.setItem('assetPortalTerminalMode', 'employee'))
     await openApp(page, '/requests', {
       borrowApprovalRequired: false,
@@ -1289,7 +1297,7 @@ test.describe('登录后门户质量回归', () => {
     await dialog.locator('.handover-asset-card').filter({ hasText: 'AST-BORROW-NOW' }).click()
     await choosePortalSelectOption(page, dialog.locator('.handover-request-fields .el-select'), '杭州仓库')
     const expectedReturnInput = dialog.locator('.el-form-item').filter({ hasText: '预计归还日期' }).locator('input')
-    await expectedReturnInput.fill('2026-11-22')
+    await expectedReturnInput.fill(expectedReturnDate)
     await expectedReturnInput.press('Enter')
     await dialog.getByRole('button', { name: '确认提交', exact: true }).click()
     await expect(dialog).toBeHidden()
@@ -2099,7 +2107,7 @@ test.describe('登录后门户质量回归', () => {
     await expect(dialog.getByText('共 1 张 / 1 页', { exact: true })).toBeVisible()
     await expect(dialog.locator('.asset-label-sheet')).toHaveCount(1)
     await expect(dialog.locator('.asset-print-label')).toHaveCount(1)
-    const qr = dialog.locator('svg[aria-label="AST-0001"]')
+    const qr = dialog.locator('svg[aria-label^="资产编码：AST-0001"]')
     await expect(qr).toHaveCount(1)
     await expect(qr.locator('path')).toHaveAttribute('d', /M\d/)
     const panel = dialog.locator('.el-dialog.asset-label-print-dialog')

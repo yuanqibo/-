@@ -32,7 +32,7 @@ test.describe('移动资产工作台', () => {
     await expectTitle('资产退还')
     await page.goBack()
     await expectTitle('工作台')
-    await page.getByRole('button', { name: '我的签字', exact: true }).click()
+    await page.getByRole('button', { name: /^我的签字/ }).click()
     await expectTitle('我的签字')
   })
 
@@ -324,5 +324,35 @@ test.describe('移动资产工作台', () => {
     }))
     expect(metrics.scrollWidth, JSON.stringify(metrics)).toBeLessThanOrEqual(metrics.viewport + 1)
     expect(metrics.bodyScrollWidth, JSON.stringify(metrics)).toBeLessThanOrEqual(metrics.viewport + 1)
+  })
+
+  test('签字详情返回时先关闭详情并留在签字页', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await installApiMocks(page, {
+      assetOperations: [{
+        id: 'JJ-MOBILE-SIGN', type: 'HANDOVER', assetId: 'AST-0001', assetName: '测试笔记本',
+        assetCode: 'AST-0001', status: '待签字', date: '2026-11-20',
+        operator: '管理员', party: '张三', partySubject: 'sub-1', canSign: true
+      }]
+    })
+    await page.goto('/')
+    await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '我的', exact: true }).click()
+    await page.getByRole('button', { name: '切换至员工端', exact: true }).click()
+    await page.getByRole('navigation', { name: '移动端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
+    await page.getByRole('button', { name: /^我的签字/ }).click()
+
+    const card = page.locator('.employee-signature-mobile-card').first()
+    await expect(card).toBeVisible()
+    await card.getByRole('button', { name: '查看详情', exact: true }).click()
+    const drawer = page.locator('.el-drawer:visible')
+    await expect(drawer).toContainText('JJ-MOBILE-SIGN')
+
+    await page.goBack()
+    await expect(drawer).toBeHidden()
+    await expect(page.locator('.employee-signature-page--mobile')).toBeVisible()
+
+    await page.goBack()
+    await expect(page.locator('.employee-signature-page--mobile')).toBeHidden()
+    await expect(page.getByRole('navigation', { name: '移动端导航' })).toBeVisible()
   })
 })
