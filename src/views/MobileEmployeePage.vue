@@ -263,6 +263,7 @@ const applyLandingPath = (): void => {
   emit('landingApplied')
   if (target) openTab(target)
 }
+watch(() => props.landingPath, (value) => { if (value) applyLandingPath() })
 const openDetail = (asset: AssetRecord): void => {
   navigateMobile(() => { detail.value = asset })
 }

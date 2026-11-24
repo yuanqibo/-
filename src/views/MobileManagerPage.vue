@@ -368,6 +368,7 @@ const applyLandingPath = (): void => {
   openWorkspacePanel(target.panel)
   if (target.operation) operation.value = target.operation
 }
+watch(() => props.landingPath, (value) => { if (value) applyLandingPath() })
 const operationPanels: Record<ManagerAssetOperation, ManagerOperationPanel> = {
   receive: 'receive-return',
   return: 'receive-return',

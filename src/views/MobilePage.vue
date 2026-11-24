@@ -14,6 +14,9 @@ const router = useRouter()
 const isManager = computed(() => Boolean(user.value?.managerRoleCode))
 const activeView = ref<MobileView>('employee')
 const landingPath = ref(typeof route.query.from === 'string' ? route.query.from : '')
+watch(() => route.query.from, (value) => {
+  landingPath.value = typeof value === 'string' ? value : ''
+})
 const mobileViewStoragePrefix = 'asset-portal:mobile-view:'
 const restoredSession = ref('')
 const sessionIdentity = computed(() => String(user.value?.externalSubject || user.value?.account || '').trim())
