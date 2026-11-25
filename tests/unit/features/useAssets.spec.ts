@@ -16,7 +16,7 @@ const deferred = <T>() => {
 const operation = (id: string): AssetOperationRecord => ({ id, type: 'RECEIVE', assetId: 'AST-1' })
 
 const api = vi.hoisted(() => ({
-  createAsset: vi.fn(), copyAsset: vi.fn(), createStocktake: vi.fn(), fetchAssetCatalog: vi.fn(), fetchAssetOperations: vi.fn(), fetchBusinessData: vi.fn(), fetchPortalStore: vi.fn(), importAssets: vi.fn(), runAssetCommand: vi.fn(), saveAssetCodeSettings: vi.fn(), saveCatalog: vi.fn(), saveLabelSettings: vi.fn(), updateStocktake: vi.fn(), reviewStocktakeAssets: vi.fn(), submitEmployeeStocktake: vi.fn()
+  createAsset: vi.fn(), copyAsset: vi.fn(), createStocktake: vi.fn(), fetchAssetCatalog: vi.fn(), fetchAssetChanges: vi.fn(), fetchAssetOperations: vi.fn(), fetchBusinessData: vi.fn(), fetchPortalStore: vi.fn(), importAssets: vi.fn(), runAssetCommand: vi.fn(), saveAssetCodeSettings: vi.fn(), saveCatalog: vi.fn(), saveLabelSettings: vi.fn(), updateStocktake: vi.fn(), reviewStocktakeAssets: vi.fn(), submitEmployeeStocktake: vi.fn()
 }))
 vi.mock('../../../src/features/assets/api/assets.api', () => api)
 
@@ -26,7 +26,8 @@ describe('useAssets', () => {
   beforeEach(() => {
     resetAssetLocalOverrides()
     Object.values(api).forEach((mock) => mock.mockReset())
-    api.fetchAssetCatalog.mockResolvedValue({ items: [asset('AST-1', '笔记本')], disposedCount: 0 })
+    api.fetchAssetCatalog.mockResolvedValue({ items: [asset('AST-1', '笔记本')], disposedCount: 0, total: 1, version: '2026-11-25T00:00:00Z' })
+    api.fetchAssetChanges.mockResolvedValue({ items: [], total: 1, version: '2026-11-25T00:00:01Z' })
     api.fetchAssetOperations.mockResolvedValue([])
     api.fetchBusinessData.mockResolvedValue({ values: { stocktakes: [] } })
     api.fetchPortalStore.mockResolvedValue({})
@@ -386,5 +387,56 @@ describe('useAssets', () => {
     await assets.loadAssets(true)
 
     expect(assets.assets.value).toHaveLength(0)
+  })
+
+  it('applies only the rows returned by the delta poll', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    expect(assets.assets.value[0]).toMatchObject({ status: '闲置' })
+
+    api.fetchAssetChanges.mockResolvedValueOnce({
+      items: [{ ...asset('AST-1', '笔记本', '领用'), owner: '张三' }],
+      total: 1,
+      version: '2026-11-25T00:00:02Z'
+    })
+    await assets.refreshAssetDelta()
+
+    expect(assets.assets.value[0]).toMatchObject({ status: '领用', owner: '张三' })
+    // The delta re-reads a short overlap so a write committing right after the
+    // last revision is not skipped until the next full reconcile.
+    expect(api.fetchAssetChanges).toHaveBeenCalledWith('2026-11-24T23:59:58.000Z')
+    expect(api.fetchAssetCatalog).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to a full catalog read when the delta reports a different total', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    api.fetchAssetChanges.mockResolvedValueOnce({ items: [], total: 2, version: '2026-11-25T00:00:03Z' })
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [asset('AST-1', '笔记本'), asset('AST-2', '显示器')],
+      disposedCount: 0,
+      total: 2,
+      version: '2026-11-25T00:00:03Z'
+    })
+    await assets.refreshAssetDelta()
+
+    expect(api.fetchAssetCatalog).toHaveBeenCalledTimes(2)
+    expect(assets.assets.value).toHaveLength(2)
+  })
+
+  it('re-reads the scoped catalog when the server withholds deltas for a non-manager', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    api.fetchAssetChanges.mockResolvedValueOnce({
+      items: [], total: 0, version: '2026-11-25T00:00:04Z', skipDelta: true
+    })
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [asset('AST-1', '笔记本', '已退库')], disposedCount: 0, version: '2026-11-25T00:00:04Z'
+    })
+
+    await assets.refreshAssetDelta(true)
+
+    expect(api.fetchAssetCatalog).toHaveBeenCalledTimes(2)
+    expect(assets.assets.value[0]).toMatchObject({ status: '已退库' })
   })
 })

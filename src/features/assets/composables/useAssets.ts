@@ -22,6 +22,7 @@ import {
   settleStocktake as settleStocktakeRequest,
   fetchAssetOperations,
   fetchAssetCatalog,
+  fetchAssetChanges,
   fetchBusinessData,
   fetchPortalStore,
   importAssets as importAssetsRequest,
@@ -36,6 +37,7 @@ import {
   deleteStocktake as deleteStocktakeRequest
 } from '../api/assets.api'
 import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, PortalStoreValues } from '../types/assets'
+import { connectAssetChangeStream, type AssetChangeStreamHandle } from './asset-change-stream'
 
 const isObjectRecord = (value: unknown): value is Record<string, unknown> => Boolean(
   value && typeof value === 'object' && !Array.isArray(value)
@@ -88,13 +90,30 @@ let businessPending: Promise<void> | null = null
 let businessRequestVersion = 0
 let storePending: Promise<void> | null = null
 
-// The asset list is edited by explicit commands and refreshed after every
-// write, so the background poll only needs to pick up changes made elsewhere.
-const AUTO_REFRESH_INTERVAL_MS = 30_000
+// The SSE stream is the fast path; this poll only covers a dropped stream or a
+// browser that cannot read a streaming response. It fetches changed rows only,
+// so it does not re-download the 2.3 MB catalog.
+const ASSET_DELTA_INTERVAL_MS = 3_000
+// History and business data still use a full read; they are cheaper than the
+// catalog and only the receive/return and approval views need them.
+const SUPPORT_REFRESH_INTERVAL_MS = 10_000
+// Safety net: rebuild the whole catalog periodically in case a delta is missed
+// (for example rows removed by a full replacement while the tab was hidden).
+const FULL_RECONCILE_INTERVAL_MS = 60_000
+// Focus and visibility events fire in bursts while an operator works. Dedupe
+// them without delaying the first refresh after the page becomes visible.
+const FOCUS_REFRESH_MIN_INTERVAL_MS = 2_000
 // A catalog read can return a snapshot created before a completed command.
 // Keep the local row authoritative for a short window so that a refresh
 // cannot paint the old status back over it.
 const LOCAL_MUTATION_GRACE_MS = 15_000
+// A write commit can land just after the revision we polled. Re-reading a small
+// overlap makes that row visible immediately instead of at the next reconcile;
+// duplicate rows are merged by id, so the overlap is harmless.
+const DELTA_OVERLAP_MS = 2_000
+// Non-managers get a scoped catalog whose membership can shrink after a return.
+// Re-read it on push, throttled only against bursts.
+const SCOPED_REFRESH_MIN_INTERVAL_MS = 5_000
 let autoRefreshTimer: number | null = null
 let autoRefreshConsumers = 0
 let autoRefreshInFlight = false
@@ -102,6 +121,16 @@ let autoRefreshListenersAttached = false
 let assetMutationUnsubscribe: (() => void) | null = null
 let lastCatalogLoadedAt = 0
 let lastLocalMutationAt = 0
+let catalogRevision = ''
+// A non-manager's catalog is already filtered server-side, so it has no global
+// row count to compare against and no way to learn about rows leaving its scope.
+let scopedCatalog = false
+let lastScopedRefreshAt = 0
+let deltaSyncInFlight = false
+let assetChangeStream: AssetChangeStreamHandle | null = null
+let assetDeltaTimer: number | null = null
+let supportRefreshTimer: number | null = null
+let fullReconcileTimer: number | null = null
 const localMutationUntil = new Map<string, number>()
 const localDeletionUntil = new Map<string, number>()
 
@@ -186,6 +215,10 @@ export const resetAssetLocalOverrides = (): void => {
   localDeletionUntil.clear()
   lastLocalMutationAt = 0
   lastCatalogLoadedAt = 0
+  catalogRevision = ''
+  scopedCatalog = false
+  lastScopedRefreshAt = 0
+  deltaSyncInFlight = false
 }
 
 const subscribeAssetMutation = (listener: () => void): (() => void) => {
@@ -252,6 +285,7 @@ const loadAssets = async (force = false, silent = false): Promise<void> => {
         state.disposedCount = Math.max(0, Number(catalog.disposedCount || 0))
         state.assetsLoaded = true
         lastCatalogLoadedAt = Date.now()
+        catalogRevision = catalog.version || ''
         syncInitialized()
       }
     } catch (error) {
@@ -947,6 +981,10 @@ const command = async (
       } else {
         replaceAssets(items)
       }
+      // A slow write can outlive the grace period that started with the
+      // optimistic patch. Restart it from completion so the next catalog read
+      // cannot paint a pre-command snapshot over the authoritative response.
+      markLocalMutation(assetIds)
       publishAssetMutation(assetIds)
 
       // The command response contains every affected asset. Do not block the
@@ -969,6 +1007,7 @@ const command = async (
     if (current && previous.length) {
       assetsRequestVersion += 1
       replaceAssets(previous)
+      markLocalMutation(assetIds)
     }
     clearLocalDeletion(assetIds)
     rollbackOptimisticOperationMutation(optimisticOperations)
@@ -1050,13 +1089,12 @@ const settleStocktake = async (stocktakeId: string): Promise<void> => {
 }
 
 const refreshAssetData = async (force = true): Promise<void> => {
-  if (autoRefreshInFlight || pendingOptimisticCommands > 0 || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
-  // Activation and focus happen frequently while an operator is working. Do
-  // not start a full catalog read when the local snapshot is already recent,
-  // or immediately after a local command; the 30s interval still reconciles
-  // external changes.
+  if (autoRefreshInFlight || deltaSyncInFlight || pendingOptimisticCommands > 0 || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+  // Activation and focus happen frequently while an operator is working. Only
+  // dedupe the burst; do not wait for the 10s interval, otherwise a tab that
+  // was hidden for a while still shows another operator's stale status.
   if (!force && (Date.now() - lastLocalMutationAt < LOCAL_MUTATION_GRACE_MS
-    || Date.now() - lastCatalogLoadedAt < AUTO_REFRESH_INTERVAL_MS)) return
+    || Date.now() - lastCatalogLoadedAt < FOCUS_REFRESH_MIN_INTERVAL_MS)) return
   autoRefreshInFlight = true
   try {
     // A background refresh must always bypass the short read cache. This is
@@ -1066,6 +1104,70 @@ const refreshAssetData = async (force = true): Promise<void> => {
       loadOperations(true, true),
       loadBusiness(true, true)
     ])
+  } finally {
+    autoRefreshInFlight = false
+  }
+}
+
+const revisionWithOverlap = (revision: string): string => {
+  const parsed = Date.parse(revision)
+  return Number.isFinite(parsed) ? new Date(parsed - DELTA_OVERLAP_MS).toISOString() : revision
+}
+
+/**
+ * Pulls the rows changed since the last revision. Push is the fast path (SSE);
+ * the 3s poll is the fallback. Non-managers re-read their scoped list because a
+ * return removes the row from their scope instead of updating it in place.
+ */
+const syncAssetCatalogChanges = async (push = false): Promise<void> => {
+  if (deltaSyncInFlight || autoRefreshInFlight || pendingOptimisticCommands > 0) return
+  if (!state.assetsLoaded || !catalogRevision) return
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  deltaSyncInFlight = true
+  try {
+    if (scopedCatalog) {
+      if (!push && Date.now() - lastScopedRefreshAt < SCOPED_REFRESH_MIN_INTERVAL_MS) return
+      lastScopedRefreshAt = Date.now()
+      await loadAssets(true, true)
+      return
+    }
+    const changes = await fetchAssetChanges(revisionWithOverlap(catalogRevision))
+    if (changes.skipDelta) {
+      // Scoped catalog: its visible set is small, so a plain read is cheap and
+      // correctly reflects rows that left the user's scope.
+      scopedCatalog = true
+      if (push) {
+        lastScopedRefreshAt = Date.now()
+        await loadAssets(true, true)
+      }
+      return
+    }
+    if (changes.resetRequired || changes.hasMore || !changes.version) {
+      await loadAssets(true, true)
+      return
+    }
+    const items = asAssetRecords(changes.items).filter((item) => !isLocallyDeleted(item.id))
+    if (items.length) replaceAssets(items)
+    // Rows disappear only through deletion or moving to 已处置. The delta cannot
+    // express either, so reconcile with a full read when the count disagrees.
+    if (Number(changes.total) !== state.assets.length) {
+      await loadAssets(true, true)
+      return
+    }
+    catalogRevision = changes.version
+    lastCatalogLoadedAt = Date.now()
+  } catch {
+    // Keep the previous revision; the next tick retries the same window.
+  } finally {
+    deltaSyncInFlight = false
+  }
+}
+
+const refreshSupportingData = async (): Promise<void> => {
+  if (autoRefreshInFlight || deltaSyncInFlight || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+  autoRefreshInFlight = true
+  try {
+    await Promise.all([loadOperations(true, true), loadBusiness(true, true)])
   } finally {
     autoRefreshInFlight = false
   }
@@ -1087,6 +1189,19 @@ const stopAutoRefresh = (): void => {
     clearInterval(autoRefreshTimer)
     autoRefreshTimer = null
   }
+  if (assetDeltaTimer !== null) {
+    clearInterval(assetDeltaTimer)
+    assetDeltaTimer = null
+  }
+  if (supportRefreshTimer !== null) {
+    clearInterval(supportRefreshTimer)
+    supportRefreshTimer = null
+  }
+  if (fullReconcileTimer !== null) {
+    clearInterval(fullReconcileTimer)
+    fullReconcileTimer = null
+  }
+  stopAssetChangeStream()
   if (autoRefreshListenersAttached && typeof window !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
     window.removeEventListener('focus', handleWindowFocus)
@@ -1101,17 +1216,39 @@ const stopAutoRefresh = (): void => {
 const startAutoRefresh = (): void => {
   if (autoRefreshTimer !== null || typeof window === 'undefined') return
   assetMutationUnsubscribe = subscribeAssetMutation(() => { void refreshAssetSnapshot() })
-  autoRefreshTimer = window.setInterval(() => { void refreshAssetData() }, AUTO_REFRESH_INTERVAL_MS)
+  startAssetChangeStream()
+  autoRefreshTimer = window.setInterval(() => { void syncAssetCatalogChanges() }, ASSET_DELTA_INTERVAL_MS)
+  assetDeltaTimer = autoRefreshTimer
+  supportRefreshTimer = window.setInterval(() => { void refreshSupportingData() }, SUPPORT_REFRESH_INTERVAL_MS)
+  fullReconcileTimer = window.setInterval(() => { void refreshAssetData() }, FULL_RECONCILE_INTERVAL_MS)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   window.addEventListener('focus', handleWindowFocus)
   autoRefreshListenersAttached = true
 }
 
+const startAssetChangeStream = (): void => {
+  if (assetChangeStream || typeof window === 'undefined') return
+  // Any operator or Feishu write triggers this; the callback pulls just the delta.
+  assetChangeStream = connectAssetChangeStream(() => { void syncAssetCatalogChanges(true) })
+}
+
+const stopAssetChangeStream = (): void => {
+  assetChangeStream?.close()
+  assetChangeStream = null
+}
+
 function handleVisibilityChange(): void {
-  if (document.visibilityState === 'visible') void refreshAssetData(false)
+  if (document.visibilityState === 'visible') {
+    startAssetChangeStream()
+    void syncAssetCatalogChanges(true)
+    void refreshAssetData(false)
+  } else {
+    stopAssetChangeStream()
+  }
 }
 
 function handleWindowFocus(): void {
+  void syncAssetCatalogChanges(true)
   void refreshAssetData(false)
 }
 
@@ -1159,6 +1296,7 @@ export const useAssets = (options: { autoRefresh?: boolean } = {}) => {
     loadOperations,
     loadBusiness,
     loadStore,
+    refreshAssetDelta: syncAssetCatalogChanges,
     create,
     copy,
     importMany,

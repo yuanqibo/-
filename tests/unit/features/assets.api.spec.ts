@@ -40,7 +40,7 @@ describe('assets feature API', () => {
   it('reuses recent asset reads and invalidates them after a write', async () => {
     apiRequest.mockResolvedValueOnce({ items: [{ id: 'AST-1' }], disposedCount: 2 })
     await fetchAssets()
-    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [{ id: 'AST-1' }], disposedCount: 2 })
+    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [{ id: 'AST-1' }], disposedCount: 2, total: 0, version: '' })
     expect(apiRequest).toHaveBeenCalledTimes(1)
 
     apiRequest.mockResolvedValueOnce({ item: { id: 'AST-2' } })
@@ -55,9 +55,9 @@ describe('assets feature API', () => {
       .mockResolvedValueOnce({ items: [{ id: 'AST-OLD' }], disposedCount: 1 })
       .mockResolvedValueOnce({ items: [{ id: 'AST-CURRENT' }], disposedCount: 2 })
 
-    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [{ id: 'AST-OLD' }], disposedCount: 1 })
-    await expect(fetchAssetCatalog(true)).resolves.toEqual({ items: [{ id: 'AST-CURRENT' }], disposedCount: 2 })
-    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [{ id: 'AST-CURRENT' }], disposedCount: 2 })
+    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [{ id: 'AST-OLD' }], disposedCount: 1, total: 0, version: '' })
+    await expect(fetchAssetCatalog(true)).resolves.toEqual({ items: [{ id: 'AST-CURRENT' }], disposedCount: 2, total: 0, version: '' })
+    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [{ id: 'AST-CURRENT' }], disposedCount: 2, total: 0, version: '' })
     expect(apiRequest).toHaveBeenCalledTimes(2)
   })
 
@@ -74,7 +74,7 @@ describe('assets feature API', () => {
   it('normalizes empty successful catalog and business responses', async () => {
     apiRequest.mockResolvedValueOnce(null).mockResolvedValueOnce(null)
 
-    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [], disposedCount: 0 })
+    await expect(fetchAssetCatalog()).resolves.toEqual({ items: [], disposedCount: 0, total: 0, version: '' })
     await expect(fetchBusinessData()).resolves.toEqual({})
   })
 

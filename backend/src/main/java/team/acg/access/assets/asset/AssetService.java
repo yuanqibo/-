@@ -68,6 +68,9 @@ public class AssetService {
     private final AssetOperationRepository operationRepository;
     private final SelfServiceAssetScopeService selfServiceAssetScope;
     private final AssetApprovalRecoveryService approvalRecovery;
+
+    @Autowired(required = false)
+    private AssetChangeStream assetChangeStream;
     /**
      * During the overlap period the legacy system remains the only write authority.
      * Keeping this as configuration rather than a compile-time switch allows a
@@ -124,6 +127,18 @@ public class AssetService {
             .map(this::normalizeStatusAliases)
             .toList();
     }
+
+    /** Rows changed since the client's last revision, bounded by one read window. */
+    public AssetChanges changesSince(Instant since, int limit) {
+        Instant revision = Instant.now();
+        int bounded = Math.max(1, Math.min(limit, 500));
+        List<JsonNode> items = repository.findActiveUpdatedBetween(since, revision, bounded).stream()
+            .map(this::normalizeStatusAliases)
+            .toList();
+        return new AssetChanges(items, repository.countActive(), revision, items.size() >= bounded);
+    }
+
+    public record AssetChanges(List<JsonNode> items, long total, Instant revision, boolean hasMore) {}
 
     /**
      * The former borrow label is migrated once at startup. Running the table-wide update on
@@ -334,6 +349,7 @@ public class AssetService {
         Instant now = Instant.now();
         repository.replaceAll(assets, existingRecords, now);
         auditChanges(existing, assets, now);
+        publishCatalogChanged();
         return now;
     }
 
@@ -474,6 +490,11 @@ public class AssetService {
         List<JsonNode> documents = new ArrayList<JsonNode>(updates);
         repository.replaceAll(documents, existingRecords, now);
         auditChanges(existing, documents, now);
+        publishCatalogChanged();
+    }
+
+    private void publishCatalogChanged() {
+        if (assetChangeStream != null) assetChangeStream.publishAfterCommit();
     }
 
     @Transactional

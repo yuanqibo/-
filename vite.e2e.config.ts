@@ -122,6 +122,9 @@ const browserQaApi = (): Plugin => {
 
 export default defineConfig({
   plugins: [vue(), browserQaApi()],
+  define: {
+    'import.meta.env.VITE_DISABLE_ASSET_STREAM': JSON.stringify('1')
+  },
   resolve: {
     alias: [
       { find: './ecp', replacement: new URL('./tests/e2e/mocks/ecp.ts', import.meta.url).pathname },

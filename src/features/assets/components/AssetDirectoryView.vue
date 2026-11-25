@@ -542,8 +542,12 @@ const clearAssetAdvancedTextField = (key: AssetAdvancedTextKey): void => {
   page.value = 1
   selected.value = []
 }
+const assetById = computed(() => new Map(assets.value.map((item) => [item.id, item])))
 const operationAsset = (record: AssetOperationRecord): AssetRecord => {
-  const current = assets.value.find((item) => item.id === record.assetId)
+  // History rows are rebuilt on every status change. A linear find per record
+  // is O(operations x assets); with 1,800 history rows and 2,480 assets that
+  // alone made the receive/return table lag by seconds after each command.
+  const current = assetById.value.get(record.assetId)
   return {
     ...current,
     id: record.assetId,
@@ -645,7 +649,7 @@ const matchesBorrowFilters = (item: AssetRecord): boolean => matchesFlowQuery(it
 const employeeRequestRows = computed<AssetRecord[]>(() => (Array.isArray(business.value.requests) ? business.value.requests : [])
   .filter((request) => request.type === '资产领用' && Array.isArray(request.assetIds))
   .flatMap((request) => (request.assetIds as string[]).flatMap((assetId) => {
-    const asset = assets.value.find((item) => item.id === assetId)
+    const asset = assetById.value.get(assetId)
     return asset ? [{ ...asset, status: String(request.status || '待处理'), operationId: request.id, operationDate: request.date || '-', custodian: String(asset.custodian || '-'), owner: String(request.applicant || '-'), requestId: request.id } as AssetRecord] : []
   })))
 const isPublicReceiveAsset = (item: AssetRecord): boolean => {
@@ -1144,7 +1148,7 @@ const actionLocationPlaceholder = computed(() => ({
   'borrow-return': '请选择归还后位置',
   handover: '请选择接收位置'
 } as Partial<Record<AssetCommand, string>>)[actionForm.action] || '请选择位置')
-const actionAssets = computed(() => actionForm.assetIds.map((id) => assets.value.find((item) => item.id === id)).filter((item): item is AssetRecord => Boolean(item)))
+const actionAssets = computed(() => actionForm.assetIds.map((id) => assetById.value.get(id)).filter((item): item is AssetRecord => Boolean(item)))
 const selectedActionAssetIds = computed(() => actionForm.assetIds.filter((id) => actionSelectedIds.value.includes(id)))
 const allActionAssetsSelected = computed(() => actionAssets.value.length > 0 && actionAssets.value.every((item) => actionSelectedIds.value.includes(item.id)))
 const canSubmitAction = computed(() => actionForm.action === 'cancel-inbound' || selectedActionAssetIds.value.length > 0)

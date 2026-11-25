@@ -2,7 +2,20 @@ import { apiRequest } from '../../../shared/api/http'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, DirectoryPerson, PortalStoreValues, StocktakeScope } from '../types/assets'
 
-export type AssetCatalogResponse = { items: AssetRecord[]; disposedCount: number }
+export type AssetCatalogResponse = {
+  items: AssetRecord[]
+  disposedCount: number
+  total: number
+  version: string
+}
+export type AssetChangesResponse = {
+  items: AssetRecord[]
+  total: number
+  version: string
+  hasMore?: boolean
+  resetRequired?: boolean
+  skipDelta?: boolean
+}
 type AssetListResponse = { items: AssetRecord[] }
 type BusinessDataResponse = {
   values?: Record<string, BusinessRecord[]>
@@ -46,9 +59,26 @@ export const fetchAssetCatalog = (refresh = false): Promise<AssetCatalogResponse
   const catalog = payload && typeof payload === 'object' ? payload : {}
   return {
     items: arrayValue<AssetRecord>(catalog.items).filter(isObjectRecord) as AssetRecord[],
-    disposedCount: Math.max(0, Number(catalog.disposedCount || 0))
+    disposedCount: Math.max(0, Number(catalog.disposedCount || 0)),
+    total: Math.max(0, Number(catalog.total || 0)),
+    version: String(catalog.version || '')
   }
 }, refresh)
+
+/** Delta poll: only rows changed after the revision returned by the full catalog read. */
+export const fetchAssetChanges = async (since: string, limit = 500): Promise<AssetChangesResponse> => {
+  const payload = await apiRequest<Partial<AssetChangesResponse> | null>(
+    `/api/assets/changes?since=${encodeURIComponent(since)}&limit=${limit}`)
+  const changes = isObjectRecord(payload) ? payload : {}
+  return {
+    items: arrayValue<AssetRecord>(changes.items).filter(isObjectRecord) as AssetRecord[],
+    total: Math.max(0, Number(changes.total || 0)),
+    version: String(changes.version || ''),
+    hasMore: changes.hasMore === true,
+    resetRequired: changes.resetRequired === true,
+    skipDelta: changes.skipDelta === true
+  }
+}
 
 export const fetchAssets = async (): Promise<AssetRecord[]> => (await fetchAssetCatalog()).items
 

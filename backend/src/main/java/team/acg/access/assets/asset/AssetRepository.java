@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.annotation.PostConstruct;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
@@ -23,6 +24,9 @@ import java.util.stream.Collectors;
 public class AssetRepository {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+
+    @Autowired(required = false)
+    private AssetChangeStream assetChangeStream;
 
     public AssetRepository(JdbcTemplate jdbc, ObjectMapper mapper) {
         this.jdbc = jdbc;
@@ -99,6 +103,24 @@ public class AssetRepository {
         return count == null ? 0 : count;
     }
 
+    /** Active rows only, matching {@link #findActive()} (disposed assets are not listed). */
+    public long countActive() {
+        Long count = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM asset_record WHERE status <> ?", Long.class, "已处置");
+        return count == null ? 0 : count;
+    }
+
+    /**
+     * Rows changed inside the given window. The window is bounded on both sides so a
+     * concurrent write cannot be returned with a revision that predates it.
+     */
+    public List<JsonNode> findActiveUpdatedBetween(Instant since, Instant until, int limit) {
+        return jdbc.query(
+            "SELECT document FROM asset_record WHERE status <> ? AND updated_at >= ? AND updated_at <= ? "
+                + "ORDER BY updated_at, asset_id LIMIT ?",
+            (rs, row) -> read(rs.getString(1)), "已处置", Timestamp.from(since), Timestamp.from(until), limit);
+    }
+
     public Map<String, AssetRecord> findAllRecords() {
         Map<String, AssetRecord> records = new LinkedHashMap<>();
         jdbc.query("SELECT asset_id, document, version FROM asset_record ORDER BY updated_at DESC, asset_id",
@@ -140,10 +162,16 @@ public class AssetRepository {
         if (versions.isEmpty()) {
             jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
                 id, asset.path("status").asText(), asset.toString(), 1L, Timestamp.from(now));
+            publishCatalogChanged();
             return;
         }
         jdbc.update("UPDATE asset_record SET status = ?, document = ?, version = ?, updated_at = ? WHERE asset_id = ?",
             asset.path("status").asText(), asset.toString(), versions.get(0) + 1, Timestamp.from(now), id);
+        publishCatalogChanged();
+    }
+
+    private void publishCatalogChanged() {
+        if (assetChangeStream != null) assetChangeStream.publishAfterCommit();
     }
 
     /** Removes records that do not belong to the configured source system. */

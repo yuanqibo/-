@@ -141,7 +141,23 @@ export const installApiMocks = async (page: Page, options: ApiMockOptions = {}):
     }
     if (url.pathname === '/api/assets' && method === 'GET') return options.failAssets
       ? fulfill({ error: '资产服务暂不可用' }, 503)
-      : fulfill({ items: currentAssets, disposedCount: options.disposedCount || 0 })
+      : fulfill({
+          items: currentAssets,
+          disposedCount: options.disposedCount || 0,
+          total: currentAssets.length,
+          version: '2026-11-25T00:00:00Z'
+        })
+    if (url.pathname === '/api/assets/changes' && method === 'GET') {
+      return fulfill({
+        items: [],
+        total: currentAssets.filter((asset) => asset.status !== '已处置').length,
+        version: '2026-11-25T00:00:01Z',
+        hasMore: false
+      })
+    }
+    if (url.pathname === '/api/assets/events' && method === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: ':connected\n\n' })
+    }
     if (url.pathname === '/api/assets/self-service/candidates' && method === 'GET') {
       return fulfill({ items: currentAssets.filter((asset) => asset.status === '空闲') })
     }

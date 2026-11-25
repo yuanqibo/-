@@ -7,6 +7,7 @@ import com.idanchuang.ecp.sdk.spring.annotation.PermissionSpec;
 import com.idanchuang.ecp.sdk.spring.annotation.RequireAnyPermission;
 import com.idanchuang.ecp.sdk.spring.annotation.RequirePermission;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import team.acg.access.assets.audit.AuditLogContext;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.feishu.AssetActionNotificationService;
@@ -18,10 +19,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.List;
 import java.util.Map;
 import java.util.ArrayList;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 
 @RestController
 @RequestMapping("/api/assets")
@@ -31,6 +38,9 @@ public class AssetController {
     private final RequestIdentityService identityService;
     private final AssetPartyResolver partyResolver;
     private final AssetActionNotificationService actionNotifications;
+
+    @Autowired(required = false)
+    private AssetChangeStream assetChangeStream;
 
     public AssetController(AssetService service, AssetCatalogReplacementService replacementService,
                            RequestIdentityService identityService, AssetPartyResolver partyResolver) {
@@ -51,6 +61,9 @@ public class AssetController {
     @GetMapping
     @RequirePermission(permissions = "asset:item:view")
     public Map<String, Object> list(HttpServletRequest request) {
+        // Read the revision before the snapshot: a write that lands during the read
+        // then falls *after* the revision and is picked up by the next delta poll.
+        Instant revision = Instant.now();
         var identity = identityService.current(request);
         long disposedCount = identity
             .map(value -> value.manager() ? service.disposedCount() : 0L)
@@ -59,7 +72,66 @@ public class AssetController {
             identity.map(service::listFor).orElseGet(service::list));
         return Map.of(
             "items", partyResolver.enrichOwnerEmails(items, request.getHeader(HttpHeaders.AUTHORIZATION)),
-            "disposedCount", disposedCount);
+            "disposedCount", disposedCount,
+            "total", items.size(),
+            "version", revision.toString());
+    }
+
+    /**
+     * Delta poll for the asset list. Managers receive only the rows changed since the
+     * caller's revision; other identities keep using the scoped full list because the
+     * visibility rules (self-service scope, unassigned pool) are too costly to re-apply
+     * per changed row, and their visible set is small.
+     */
+    @GetMapping("/changes")
+    @RequirePermission(permissions = "asset:item:view")
+    public Map<String, Object> changes(@RequestParam(required = false) String since,
+                                       @RequestParam(defaultValue = "500") int limit,
+                                       HttpServletRequest request) {
+        var identity = identityService.current(request);
+        Instant now = Instant.now();
+        if (identity.isPresent() && !identity.get().manager()) {
+            return Map.of("items", List.of(), "total", 0L, "version", now.toString(),
+                "hasMore", false, "skipDelta", true);
+        }
+        Instant parsed = parseRevision(since);
+        if (parsed == null) {
+            return Map.of("items", List.of(), "total", 0L, "version", now.toString(),
+                "hasMore", false, "resetRequired", true);
+        }
+        var changes = service.changesSince(parsed, limit);
+        List<JsonNode> items = AssetResponseCompactor.compact(changes.items());
+        return Map.of(
+            "items", partyResolver.enrichOwnerEmails(items, request.getHeader(HttpHeaders.AUTHORIZATION)),
+            "total", changes.total(),
+            "version", changes.revision().toString(),
+            "hasMore", changes.hasMore());
+    }
+
+    /**
+     * Change signal stream. The payload is intentionally tiny: clients pull the
+     * delta endpoint themselves, so asset visibility is still enforced per user.
+     */
+    @GetMapping(value = "/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @RequirePermission(permissions = "asset:item:view")
+    public SseEmitter events(HttpServletResponse response) {
+        if (assetChangeStream == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Asset event stream is not available");
+        }
+        // Ask the reverse proxy not to buffer; nginx honours X-Accel-Buffering.
+        response.setHeader("X-Accel-Buffering", "no");
+        response.setHeader("Cache-Control", "no-cache");
+        return assetChangeStream.subscribe();
+    }
+
+    private Instant parseRevision(String value) {
+        String text = value == null ? "" : value.trim();
+        if (text.isEmpty()) return null;
+        try {
+            return Instant.parse(text);
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
     }
 
     @GetMapping("/self-service/available")

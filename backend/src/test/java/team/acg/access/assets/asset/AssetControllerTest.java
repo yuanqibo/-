@@ -71,6 +71,36 @@ class AssetControllerTest {
     }
 
     @Test
+    void reportsOnlyRowsChangedAfterTheCatalogRevision() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-DELTA-001","name":"增量测试电脑","category":"电脑","location":"总部","price":5000}}
+            """))
+            .andExpect(status().isOk());
+
+        String catalog = mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(1))
+            .andReturn().getResponse().getContentAsString();
+        String version = mapper.readTree(catalog).path("version").asText();
+        assertThat(version).isNotBlank();
+
+        mvc.perform(post("/api/assets/commands/edit").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-DELTA-001"],"fields":{"note":"刚改过"}}
+            """))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/assets/changes").param("since", version))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(1))
+            .andExpect(jsonPath("$.items[0].id").value("PC-DELTA-001"))
+            .andExpect(jsonPath("$.resetRequired").doesNotExist());
+
+        mvc.perform(get("/api/assets/changes").param("since", "not-a-revision"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.resetRequired").value(true));
+    }
+
+    @Test
     void persistsTheCompleteInboundAssetProfile() throws Exception {
         mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
             {"item":{"id":"PC-INBOUND-001","name":"研发笔记本","category":"电脑","location":"总部",
