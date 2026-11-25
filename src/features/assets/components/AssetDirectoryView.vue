@@ -10,7 +10,6 @@ import type { AssetImportMode } from '../composables/parseAssetWorkbook'
 import { useAssets } from '../composables/useAssets'
 import { ASSET_PURCHASE_METHOD_OPTIONS, displayAssetCode, displayAssetOwner, displayAssetStatus, isOffboardedAssetOwner, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
 import { legacyLifecycleActor, operationEventActor, operationEventTime, parseLifecycleEvent, type AssetLifecycleEvent } from '../utils/assetLifecycle'
-import { operatorAssignmentWarning, summarizeOperatorAssignment } from '../utils/operatorAssignment'
 import { hasPortalPermission } from '../../../authz/permission-aliases'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
@@ -1166,6 +1165,9 @@ const returnLocationNeedsLeaf = computed(() => isReturnAction.value && actionAss
   )))
 const operatorAssignmentActions = new Set<AssetCommand>(['return', 'borrow', 'borrow-return', 'handover'])
 const actionOperatorSelectable = computed(() => operatorAssignmentActions.has(actionForm.action))
+// The category-default operator lock belongs to the employee self-service
+// dialog. Managers act on their own behalf, so the operator is simply the
+// signed-in user and is not rewritten from the asset category.
 const actionOperatorLocked = computed(() => actionOperatorSelectable.value)
 const actionOperatorAssets = computed(() => {
   const checked = actionAssets.value.filter((asset) => selectedActionAssetIds.value.includes(asset.id))
@@ -1174,24 +1176,9 @@ const actionOperatorAssets = computed(() => {
 const actionOperatorLockedPlaceholder = computed(() => authorizedAdministratorsLoading.value
   ? '正在加载经办人'
   : actionOperatorAssets.value.length ? '所选资产未匹配到默认经办人' : '选择资产后自动带出')
-const actionOperatorAssignment = computed(() => summarizeOperatorAssignment(
-  store.value.assetCategoryTree || [],
-  actionOperatorSelectable.value ? actionOperatorAssets.value.map((asset) => asset.category) : [],
-  authorizedAdministrators.value
-))
-const actionOperatorSplitRequired = computed(() => actionOperatorAssignment.value.groups.length > 1)
-const actionOperatorWarning = computed(() => {
-  if (!actionOperatorSelectable.value) return ''
-  const warning = operatorAssignmentWarning(actionOperatorAssignment.value)
-  return actionOperatorLocked.value
-    ? warning.replace('请手动确认本次经办人。', '请联系系统管理员处理。')
-    : warning
-})
-const actionAutoOperator = computed(() => {
-  const summary = actionOperatorAssignment.value
-  if (summary.groups.length !== 1 || summary.unmappedCategories.length || !summary.groups[0].operator) return null
-  return summary.groups[0].operator
-})
+// Managers are not split by the employee self-service category defaults.
+const actionOperatorSplitRequired = computed(() => false)
+const actionOperatorWarning = computed(() => '')
 const actionOperatorOptions = computed(() => Array.from(new Set([
   ...authorizedAdministrators.value.map((item) => item.name),
   actionForm.operator,
@@ -1199,45 +1186,17 @@ const actionOperatorOptions = computed(() => Array.from(new Set([
 ].map((item) => String(item || '').trim()).filter(Boolean))))
 const actionOperatorAuto = ref(false)
 const actionOperatorManuallySelected = ref(false)
-let actionOperatorAutoName = ''
 const markActionOperatorManual = (): void => {
   actionOperatorManuallySelected.value = true
   actionOperatorAuto.value = false
-  actionOperatorAutoName = ''
 }
-const applyActionOperatorDefault = (force = false): void => {
+const applyActionOperatorDefault = (): void => {
   if (!actionOperatorSelectable.value) {
     actionOperatorAuto.value = false
-    actionOperatorAutoName = ''
     return
   }
-  if (actionOperatorSplitRequired.value) {
-    actionForm.operator = ''
-    actionOperatorAuto.value = false
-    actionOperatorAutoName = ''
-    return
-  }
-  if (actionOperatorAssignment.value.unmappedCategories.length && !actionOperatorManuallySelected.value) {
-    actionForm.operator = ''
-    actionOperatorAuto.value = false
-    actionOperatorAutoName = ''
-    return
-  }
-  if (actionOperatorManuallySelected.value && !force) return
-  const matched = actionAutoOperator.value
-  if (matched) {
-    if (!actionOperatorManuallySelected.value || force || !actionForm.operator || actionForm.operator === actionOperatorAutoName || actionOperatorAuto.value) {
-      actionForm.operator = matched.name
-      actionOperatorAutoName = matched.name
-      actionOperatorAuto.value = true
-    }
-    return
-  }
-  if (actionOperatorAuto.value) {
-    actionForm.operator = actionOperatorLocked.value ? '' : user.value?.name || ''
-    actionOperatorAuto.value = false
-    actionOperatorAutoName = ''
-  }
+  actionForm.operator = user.value?.name || actionForm.operator
+  actionOperatorAuto.value = false
 }
 watch([
   () => actionForm.action,
@@ -1255,16 +1214,15 @@ const initializeActionForm = async (items: AssetRecord[], action: AssetCommand):
     action, receiveType: 'personal', assetIds: items.map((item) => item.id), person: '', personSubject: '', personEmail: '',
     company: clearsUsage ? '' : first?.company || user.value?.company || '',
     department: clearsDepartment || clearsUsage ? '' : first?.department || '',
-    operator: assignsOperator ? '' : user.value?.name || '', handoverType: 'personal', location: normalizeLocation(first?.location || ''),
+    operator: user.value?.name || '', handoverType: 'personal', location: normalizeLocation(first?.location || ''),
     date: new Date().toISOString().slice(0, 10), expectedReturnDate: action === 'borrow' ? new Date().toISOString().slice(0, 10) : '',
     expectedReturnDates: action === 'borrow' ? Object.fromEntries(items.map((item) => [item.id, new Date().toISOString().slice(0, 10)])) : {}, note: ''
   })
   actionSelectedIds.value = []
   actionOperatorManuallySelected.value = false
   actionOperatorAuto.value = false
-  actionOperatorAutoName = ''
   actionOpen.value = true
-  applyActionOperatorDefault(true)
+  applyActionOperatorDefault()
 }
 const openActionForIds = async (items: AssetRecord[], action: AssetCommand): Promise<void> => {
   if (!items.length) { ElMessage.warning('请先选择资产'); return }

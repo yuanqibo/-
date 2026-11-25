@@ -268,7 +268,7 @@ describe('asset directory render smoke', () => {
     wrapper.unmount()
   })
 
-  it('defaults the operator from the selected asset category for return, give-back and handover', async () => {
+  it('defaults the operator to the signed-in manager instead of the asset category', async () => {
     Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
     const assigned = { ...assets[0], id: 'OPERATOR-ASSIGNED', status: '领用', category: '笔记本电脑', location: '研发办公室' }
     const idle = { ...assets[0], id: 'OPERATOR-IDLE', status: '空闲', category: '手机', location: '仓库' }
@@ -308,8 +308,8 @@ describe('asset directory render smoke', () => {
 
     await state.openAction(assigned, 'handover')
     expect(state.actionOperatorSelectable).toBe(true)
-    expect(state.actionForm.operator).toBe('周洲')
-    expect(state.actionOperatorAuto).toBe(true)
+    expect(state.actionForm.operator).toBe('管理员')
+    expect(state.actionOperatorAuto).toBe(false)
 
     await state.openAction(idle, 'receive')
     expect(state.actionOperatorSelectable).toBe(false)
@@ -318,7 +318,7 @@ describe('asset directory render smoke', () => {
     wrapper.unmount()
   })
 
-  it('blocks a handover that mixes assets handled by different operators', async () => {
+  it('keeps the signed-in manager for a handover that spans categories', async () => {
     Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
     const itAsset = { ...assets[0], id: 'OP-IT-MIX', status: '领用', category: '笔记本电脑', location: '研发办公室' }
     const adminAsset = { ...assets[1], id: 'OP-ADMIN-MIX', status: '领用', category: '办公家具', location: '研发办公室' }
@@ -357,11 +357,8 @@ describe('asset directory render smoke', () => {
     ]
 
     await state.openActionForIds([itAsset, adminAsset], 'handover')
-    expect(state.actionOperatorSplitRequired).toBe(true)
-    expect(state.actionForm.operator).toBe('')
-    expect(state.actionOperatorWarning).toContain('周洲')
-    expect(state.actionOperatorWarning).toContain('马宇丹')
-    expect(state.actionOperatorWarning).toContain('请按经办人拆分提交')
+    expect(state.actionOperatorSplitRequired).toBe(false)
+    expect(state.actionForm.operator).toBe('管理员')
     wrapper.unmount()
   })
 

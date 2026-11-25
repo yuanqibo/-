@@ -340,7 +340,7 @@ test.describe('登录后门户质量回归', () => {
       && (request.body as { assetIds?: string[] })?.assetIds?.includes('DISP-DIRECT-1'))).toBe(true)
   })
 
-  test('资产交接按分类自动带出默认经办人且不可手动修改', async ({ page, isMobile }) => {
+  test('资产交接默认使用当前操作人且不可手动修改', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '资产操作弹窗在桌面项目执行')
     const handoverAsset = {
       ...assets[0], id: 'OP-IT-001', assetCode: '010100001', name: '待交接笔记本', status: '领用', category: '笔记本电脑',
@@ -356,13 +356,13 @@ test.describe('登录后门户质量回归', () => {
     const operatorField = dialog.locator('.field').filter({ hasText: '经办人' }).first()
     const operatorInput = operatorField.locator('input')
     await expect(operatorInput).toBeDisabled()
-    await expect(operatorInput).toHaveValue('周洲')
+    await expect(operatorInput).toHaveValue('测试管理员')
     await expect(operatorField.locator('.el-select')).toHaveCount(0)
     const grayTone = await operatorInput.evaluate((element) => getComputedStyle(element).color)
     expect(grayTone).toBe('rgb(107, 114, 128)')
   })
 
-  test('资产交接混合不同经办人时提示拆分并禁止提交', async ({ page, isMobile }) => {
+  test('资产交接跨分类时仍使用当前操作人并允许提交', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '资产操作弹窗在桌面项目执行')
     const itAsset = {
       ...assets[0], id: 'MIX-IT-001', assetCode: '010100001', name: 'IT待交接资产', status: '领用', category: '笔记本电脑',
@@ -382,22 +382,13 @@ test.describe('登录后门户质量回归', () => {
     await expect(dialog).toBeVisible()
     await dialog.getByLabel('选择010100001').check()
     await dialog.getByLabel('选择080000001').check()
-    const warning = dialog.locator('.asset-operator-assignment-warning.is-blocking')
-    await expect(warning).toContainText('周洲')
-    await expect(warning).toContainText('马宇丹')
-    await expect(warning).toContainText('请按经办人拆分提交')
-    await expect(dialog.getByRole('button', { name: '保存并提交', exact: true })).toBeDisabled()
+    await expect(dialog.locator('.asset-operator-assignment-warning')).toHaveCount(0)
     const operatorInput = dialog.locator('.field').filter({ hasText: '经办人' }).first().locator('input')
     await expect(operatorInput).toBeDisabled()
-    await expect(operatorInput).toHaveValue('')
-
-    await dialog.getByLabel('选择080000001').uncheck()
-    await expect(dialog.locator('.asset-operator-assignment-warning')).toHaveCount(0)
-    await expect(operatorInput).toHaveValue('周洲')
-    await expect(dialog.getByRole('button', { name: '保存并提交', exact: true })).toBeEnabled()
+    await expect(operatorInput).toHaveValue('测试管理员')
   })
 
-  test('资产借用按分类自动带出默认经办人且不可手动修改', async ({ page, isMobile }) => {
+  test('资产借用默认使用当前操作人且不可手动修改', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '资产操作弹窗在桌面项目执行')
     await openApp(page, '/assets/borrow-return')
     await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
@@ -406,20 +397,19 @@ test.describe('登录后门户质量回归', () => {
     const operatorField = dialog.locator('.field').filter({ hasText: '经办人' }).first()
     const operatorInput = operatorField.locator('input')
     await expect(operatorInput).toBeDisabled()
-    await expect(operatorInput).toHaveValue('')
-    await expect(operatorInput).toHaveAttribute('placeholder', '选择资产后自动带出')
+    await expect(operatorInput).toHaveValue('测试管理员')
     await dialog.getByRole('button', { name: '选择资产', exact: true }).click()
     const picker = page.getByRole('dialog', { name: '选择借用资产' })
     await picker.locator('tbody tr').filter({ hasText: 'AST-0002' }).locator('.el-checkbox').click()
     await picker.getByRole('button', { name: '下一步', exact: true }).click()
 
-    await expect(operatorInput).toHaveValue('周洲')
+    await expect(operatorInput).toHaveValue('测试管理员')
     await expect(operatorField.locator('.el-select')).toHaveCount(0)
     const grayTone = await operatorInput.evaluate((element) => getComputedStyle(element).color)
     expect(grayTone).toBe('rgb(107, 114, 128)')
   })
 
-  test('资产借用混合不同经办人时提示拆分并禁止提交', async ({ page, isMobile }) => {
+  test('资产借用跨分类时仍使用当前操作人', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '资产操作弹窗在桌面项目执行')
     const itAsset = {
       ...assets[0], id: 'BORROW-MIX-IT', assetCode: '010100002', name: 'IT待借用资产', status: '空闲', category: 'IT设备',
@@ -438,25 +428,13 @@ test.describe('登录后门户质量回归', () => {
     await picker.locator('tbody tr').filter({ hasText: '080000002' }).locator('.el-checkbox').click()
     await picker.getByRole('button', { name: '下一步', exact: true }).click()
 
-    const warning = dialog.locator('.asset-operator-assignment-warning.is-blocking')
-    await expect(warning).toContainText('周洲')
-    await expect(warning).toContainText('马宇丹')
-    await expect(warning).toContainText('请按经办人拆分提交')
-    await expect(dialog.getByRole('button', { name: '保存并提交', exact: true })).toBeDisabled()
+    await expect(dialog.locator('.asset-operator-assignment-warning')).toHaveCount(0)
     const operatorInput = dialog.locator('.field').filter({ hasText: '经办人' }).first().locator('input')
     await expect(operatorInput).toBeDisabled()
-    await expect(operatorInput).toHaveValue('')
-
-    await dialog.getByRole('button', { name: '选择资产', exact: true }).click()
-    await picker.locator('tbody tr').filter({ hasText: '080000002' }).locator('.el-checkbox').click()
-    await picker.getByRole('button', { name: '下一步', exact: true }).click()
-    await expect(dialog.locator('.asset-operator-assignment-warning')).toHaveCount(0)
-    await expect(operatorInput).toHaveValue('周洲')
-    await dialog.getByLabel('选择010100002').check()
-    await expect(dialog.getByRole('button', { name: '保存并提交', exact: true })).toBeEnabled()
+    await expect(operatorInput).toHaveValue('测试管理员')
   })
 
-  test('资产借用归还按分类自动带出默认经办人且不可手动修改', async ({ page, isMobile }) => {
+  test('资产借用归还默认使用当前操作人且不可手动修改', async ({ page, isMobile }) => {
     test.skip(Boolean(isMobile), '资产操作弹窗在桌面项目执行')
     const borrowed = {
       ...assets[0], id: 'BORROW-RETURN-001', assetCode: '010100003', name: '待归还借用笔记本', status: '借用', category: '笔记本电脑',
@@ -471,7 +449,7 @@ test.describe('登录后门户质量回归', () => {
     const operatorField = dialog.locator('.field').filter({ hasText: '经办人' }).first()
     const operatorInput = operatorField.locator('input')
     await expect(operatorInput).toBeDisabled()
-    await expect(operatorInput).toHaveValue('周洲')
+    await expect(operatorInput).toHaveValue('测试管理员')
     await expect(operatorField.locator('.el-select')).toHaveCount(0)
   })
 

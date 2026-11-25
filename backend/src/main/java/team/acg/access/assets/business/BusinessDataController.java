@@ -15,6 +15,7 @@ import team.acg.access.assets.approval.ApprovalRequestRepository;
 import team.acg.access.assets.approval.ApprovalRequestStateService;
 import team.acg.access.assets.approval.ApprovedAssetRequestExecutor;
 import team.acg.access.assets.auth.RequestIdentityService;
+import team.acg.access.assets.asset.AssetChangeStream;
 import team.acg.access.assets.asset.AssetService;
 import team.acg.access.assets.ecp.EcpRequestOperatorService;
 import team.acg.access.assets.ecp.EcpDirectoryUserService;
@@ -23,6 +24,7 @@ import team.acg.access.assets.store.PortalReferenceCatalog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -46,6 +48,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequestMapping("/api/business-data")
 public class BusinessDataController {
     private static final Logger log = LoggerFactory.getLogger(BusinessDataController.class);
+
+    @Autowired(required = false)
+    private AssetChangeStream assetChangeStream;
     /**
      * Backfilling a legacy applicant email is a write. It must never run inside the
      * list request: the poll and the decision transaction used to deadlock on the
@@ -337,7 +342,16 @@ public class BusinessDataController {
         if (actionNotifications != null) {
             actionNotifications.notifyRequestCreated(item, identity.orElse(null));
         }
+        publishDataChanged();
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("item", item, "version", created.version()));
+    }
+
+    /**
+     * Request and operation rows are not part of the asset delta, so the same
+     * signal also tells open clients to refresh those lists.
+     */
+    private void publishDataChanged() {
+        if (assetChangeStream != null) assetChangeStream.publishAfterCommit();
     }
 
     private void putApplicantEmail(ObjectNode item, String email) {
@@ -402,10 +416,12 @@ public class BusinessDataController {
             approvalIntegration.decide(target.path("approvalNo").asText(), command.decision(),
                 currentIdentity.directorySubject(), command.reason());
             JsonNode items = approvalState.markExternalDecisionSubmitted(id, command.decision(), actor, command.reason());
+            publishDataChanged();
             return ResponseEntity.ok(Map.of("items", items));
         }
-        return ResponseEntity.ok(Map.of("items",
-            approvalState.decideLocally(id, command.decision(), actor, command.reason())));
+        JsonNode items = approvalState.decideLocally(id, command.decision(), actor, command.reason());
+        publishDataChanged();
+        return ResponseEntity.ok(Map.of("items", items));
     }
 
     @PostMapping("/stocktakes")

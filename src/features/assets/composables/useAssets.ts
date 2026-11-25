@@ -126,6 +126,7 @@ let catalogRevision = ''
 // row count to compare against and no way to learn about rows leaving its scope.
 let scopedCatalog = false
 let lastScopedRefreshAt = 0
+let lastSupportRefreshAt = 0
 let deltaSyncInFlight = false
 let assetChangeStream: AssetChangeStreamHandle | null = null
 let assetDeltaTimer: number | null = null
@@ -218,6 +219,7 @@ export const resetAssetLocalOverrides = (): void => {
   catalogRevision = ''
   scopedCatalog = false
   lastScopedRefreshAt = 0
+  lastSupportRefreshAt = 0
   deltaSyncInFlight = false
 }
 
@@ -1163,8 +1165,13 @@ const syncAssetCatalogChanges = async (push = false): Promise<void> => {
   }
 }
 
-const refreshSupportingData = async (): Promise<void> => {
-  if (autoRefreshInFlight || deltaSyncInFlight || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+const refreshSupportingData = async (force = false): Promise<void> => {
+  if (autoRefreshInFlight || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+  if (!force && deltaSyncInFlight) return
+  // A push usually accompanies an asset delta, but it also refreshes request
+  // and operation rows, which the delta cannot describe. Coalesce bursts only.
+  if (force && Date.now() - lastSupportRefreshAt < 1_000) return
+  lastSupportRefreshAt = Date.now()
   autoRefreshInFlight = true
   try {
     await Promise.all([loadOperations(true, true), loadBusiness(true, true)])
@@ -1228,8 +1235,12 @@ const startAutoRefresh = (): void => {
 
 const startAssetChangeStream = (): void => {
   if (assetChangeStream || typeof window === 'undefined') return
-  // Any operator or Feishu write triggers this; the callback pulls just the delta.
-  assetChangeStream = connectAssetChangeStream(() => { void syncAssetCatalogChanges(true) })
+  // Any operator or Feishu write triggers this; the callback pulls the asset
+  // delta plus the request/operation rows that the delta cannot describe.
+  assetChangeStream = connectAssetChangeStream(() => {
+    void syncAssetCatalogChanges(true)
+    void refreshSupportingData(true)
+  })
 }
 
 const stopAssetChangeStream = (): void => {
