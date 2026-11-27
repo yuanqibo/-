@@ -4,7 +4,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Component;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 
+import javax.xml.parsers.DocumentBuilderFactory;
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -83,6 +89,121 @@ public class OaApprovalClient {
         return new OaStatus(returnedId, oaStatus, data.path("createId").asLong(0),
             text(data.path("workFlowId").asText("")), text(data.path("messageJson").asText("")),
             data.path("id").asLong(0), data.path("createTime").asLong(0), data.path("updateTime").asLong(0));
+    }
+
+    /**
+     * Reads the authoritative workflow state from OA itself. The gateway's
+     * message-approval record is only updated when someone acts on the DingTalk
+     * card; an approver working inside OA leaves that record at oaStatus=0.
+     * The OA WebService is read-only and does not require an OA session for this
+     * request, so it is safe to use as the reconciliation source.
+     */
+    public OaWorkflowStatus workflowStatus(String requestId, long oaUserId) {
+        String id = required(requestId, "OA approval requestId is required");
+        if (oaUserId <= 0) throw new IllegalArgumentException("OA user id is required to read the workflow");
+        String endpoint = text(properties.getWorkflowServiceUrl());
+        if (endpoint.isEmpty()) throw new IllegalStateException("OA workflow service URL is not configured");
+
+        String soap = "<soapenv:Envelope xmlns:soapenv=\"http://schemas.xmlsoap.org/soap/envelope/\""
+            + " xmlns:web=\"webservices.services.weaver.com.cn\"><soapenv:Body>"
+            + "<web:getWorkflowRequest><web:in0>" + id + "</web:in0><web:in1>" + oaUserId
+            + "</web:in1><web:in2>0</web:in2></web:getWorkflowRequest>"
+            + "</soapenv:Body></soapenv:Envelope>";
+        String xml = postXml(endpoint, soap);
+        try {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            Document document = factory.newDocumentBuilder()
+                .parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            NodeList outNodes = document.getElementsByTagNameNS("*", "out");
+            if (outNodes.getLength() == 0) {
+                throw new OaApprovalException("OA workflow returned no request node");
+            }
+            Element out = (Element) outNodes.item(0);
+            String returnedId = childText(out, "requestId");
+            if (!id.equals(returnedId)) {
+                throw new OaApprovalException("OA workflow requestId mismatch: " + returnedId);
+            }
+            String currentNodeName = childText(out, "currentNodeName");
+            String currentNodeId = childText(out, "currentNodeId");
+            String statusText = childText(out, "status");
+            String lastOperateTime = childText(out, "lastOperateTime");
+            String lastOperatorName = childText(out, "lastOperatorName");
+            WorkflowLog latest = latestLog(out);
+            String operateType = latest == null ? "" : latest.operateType();
+            if (!latest.operatorName().isBlank()) lastOperatorName = latest.operatorName();
+            String normalizedNode = currentNodeName == null ? "" : currentNodeName.trim();
+            String normalizedStatus = statusText == null ? "" : statusText.trim();
+            boolean archived = normalizedNode.contains("结束") || normalizedNode.contains("归档")
+                || normalizedStatus.endsWith("结束");
+            boolean approved = containsAny(operateType, "批准", "同意", "通过");
+            boolean rejected = containsAny(operateType, "退回", "不同意", "拒绝", "驳回", "撤销", "作废");
+            return new OaWorkflowStatus(returnedId, currentNodeName, currentNodeId, statusText,
+                lastOperateTime, operateType, lastOperatorName, archived, approved, rejected);
+        } catch (OaApprovalException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new OaApprovalException("OA workflow returned invalid XML: " + abbreviate(xml), error);
+        }
+    }
+
+    private String postXml(String url, String body) {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+            .timeout(properties.getRequestTimeout() == null ? Duration.ofSeconds(10) : properties.getRequestTimeout())
+            .header("Accept", "*/*")
+            .header("Content-Type", "text/xml; charset=UTF-8")
+            .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+            .build();
+        try {
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new OaApprovalException("OA workflow HTTP " + response.statusCode()
+                    + ": " + abbreviate(response.body()));
+            }
+            return response.body();
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new OaApprovalException("OA workflow request was interrupted", error);
+        } catch (OaApprovalException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new OaApprovalException("OA workflow request failed: " + error.getMessage(), error);
+        }
+    }
+
+    private static String childText(Element parent, String localName) {
+        NodeList children = parent.getChildNodes();
+        for (int index = 0; index < children.getLength(); index++) {
+            Node child = children.item(index);
+            if (child.getNodeType() != Node.ELEMENT_NODE) continue;
+            String name = child.getLocalName() == null ? child.getNodeName() : child.getLocalName();
+            if (localName.equals(name)) return text(child.getTextContent());
+        }
+        return "";
+    }
+
+    private static WorkflowLog latestLog(Element out) {
+        NodeList logs = out.getElementsByTagNameNS("*", "WorkflowRequestLog");
+        WorkflowLog latest = null;
+        for (int index = 0; index < logs.getLength(); index++) {
+            Element log = (Element) logs.item(index);
+            String date = childText(log, "operateDate");
+            String time = childText(log, "operateTime");
+            String stamp = (date + " " + time).trim();
+            WorkflowLog candidate = new WorkflowLog(stamp, childText(log, "operateType"),
+                childText(log, "operatorName"), childText(log, "nodeName"));
+            if (latest == null || candidate.stamp().compareTo(latest.stamp()) > 0) latest = candidate;
+        }
+        return latest;
+    }
+
+    private static boolean containsAny(String value, String... needles) {
+        if (value == null) return false;
+        for (String needle : needles) if (value.contains(needle)) return true;
+        return false;
     }
 
     /**
@@ -278,6 +399,13 @@ public class OaApprovalClient {
             this(requestId, oaStatus, createId, workflowId, messageJson, 0L, 0L, 0L);
         }
     }
+
+    public record OaWorkflowStatus(String requestId, String currentNodeName, String currentNodeId,
+                                   String statusText, String lastOperateTime, String lastOperateType,
+                                   String lastOperatorName, boolean archived, boolean approved,
+                                   boolean rejected) {}
+
+    private record WorkflowLog(String stamp, String operateType, String operatorName, String nodeName) {}
 
     public static class OaApprovalException extends RuntimeException {
         public OaApprovalException(String message) {

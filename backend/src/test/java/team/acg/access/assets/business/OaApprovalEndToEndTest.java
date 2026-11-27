@@ -92,6 +92,8 @@ class OaApprovalEndToEndTest {
     static void oaProperties(DynamicPropertyRegistry registry) {
         registry.add("asset-portal.oa-approval.base-url",
             () -> "http://127.0.0.1:" + OA_PORT);
+        registry.add("asset-portal.oa-approval.workflow-service-url",
+            () -> "http://127.0.0.1:" + OA_PORT + "/services/WorkflowService");
     }
 
     @AfterAll
@@ -275,11 +277,38 @@ class OaApprovalEndToEndTest {
         } else if (OaApprovalClient.PROCESS_NUMBERS_PATH.equals(path)) {
             response = "{\"code\":0,\"data\":[{\"requestId\":5235999,"
                 + "\"requestMark\":\"Access-gz-001\"}],\"success\":true}";
+        } else if ("/services/WorkflowService".equals(path)) {
+            response = workflowResponse();
         } else {
             respond(exchange, 404, "{\"code\":404,\"msg\":\"not found\",\"success\":false}");
             return;
         }
         respond(exchange, 200, response);
+    }
+
+    private static String workflowResponse() {
+        int status = OA_STATUS.get();
+        String node = status == 0 ? "03.固定资产管理员" : "04.结束";
+        String statusText = status == 0 ? "02.直接上级 至 03.固定资产管理员" : "03.固定资产管理员 至 04.结束";
+        String operateType = status == 1 ? "批准" : status == 2 ? "退回" : "转办";
+        String operateTime = status == 0 ? "2026-10-30 10:00:00" : "2026-10-30 11:00:00";
+        return "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\""
+            + " xmlns:ns1=\"webservices.services.weaver.com.cn\"><soap:Body>"
+            + "<ns1:getWorkflowRequestResponse><ns1:out>"
+            + "<requestId xmlns=\"http://webservices.workflow.weaver\">5235999</requestId>"
+            + "<currentNodeId xmlns=\"http://webservices.workflow.weaver\">5354</currentNodeId>"
+            + "<currentNodeName xmlns=\"http://webservices.workflow.weaver\">" + node + "</currentNodeName>"
+            + "<status xmlns=\"http://webservices.workflow.weaver\">" + statusText + "</status>"
+            + "<lastOperateTime xmlns=\"http://webservices.workflow.weaver\">" + operateTime + "</lastOperateTime>"
+            + "<lastOperatorName xmlns=\"http://webservices.workflow.weaver\">袁其博</lastOperatorName>"
+            + "<workflowRequestLogs><WorkflowRequestLog>"
+            + "<operateDate xmlns=\"http://webservices.workflow.weaver\">2026-10-30</operateDate>"
+            + "<operateTime xmlns=\"http://webservices.workflow.weaver\">11:00:00</operateTime>"
+            + "<operateType xmlns=\"http://webservices.workflow.weaver\">" + operateType + "</operateType>"
+            + "<operatorName xmlns=\"http://webservices.workflow.weaver\">袁其博</operatorName>"
+            + "<nodeName xmlns=\"http://webservices.workflow.weaver\">" + node + "</nodeName>"
+            + "</WorkflowRequestLog></workflowRequestLogs>"
+            + "</ns1:out></ns1:getWorkflowRequestResponse></soap:Body></soap:Envelope>";
     }
 
     private static void respond(HttpExchange exchange, int status, String json) throws IOException {

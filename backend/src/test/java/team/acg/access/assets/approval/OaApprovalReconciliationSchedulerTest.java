@@ -118,6 +118,27 @@ class OaApprovalReconciliationSchedulerTest {
         assertThat(item.path("executionStatus").asText()).isEqualTo("SUCCEEDED");
     }
 
+    @Test
+    void usesTheDirectOaWorkflowWhenTheGatewayStatusIsStale() {
+        createOaRequest();
+        when(client.currentOperators(List.of("5235954"))).thenReturn(Map.of());
+        when(client.processNumbers(List.of("5235954"))).thenReturn(Map.of());
+        when(client.getStatus("5235954"))
+            .thenReturn(new OaApprovalClient.OaStatus("5235954", 0, 1437, "602", "{}"));
+        when(client.workflowStatus("5235954", 1437L)).thenReturn(new OaApprovalClient.OaWorkflowStatus(
+            "5235954", "04.结束", "5354", "03.固定资产管理员 至 04.结束",
+            "2026-11-27 16:15:24", "批准", "袁其博", true, true, false));
+        when(executor.supports("资产领用")).thenReturn(true);
+
+        scheduler.reconcilePendingRequests();
+
+        ObjectNode item = repository.find("REQ-OA").orElseThrow();
+        assertThat(item.path("oaStatus").asInt()).isEqualTo(1);
+        assertThat(item.path("approvalStatus").asText()).isEqualTo("APPROVED");
+        assertThat(item.path("executionStatus").asText()).isEqualTo("SUCCEEDED");
+        assertThat(item.path("status").asText()).isEqualTo("已同意");
+    }
+
     private void createOaRequest() {
         ObjectNode item = mapper.createObjectNode();
         item.put("id", "REQ-OA");

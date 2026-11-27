@@ -70,6 +70,7 @@ asset-portal:
     token: ${OA_APPROVAL_TOKEN:}
     # approve-dingding 的流程编号接口未在网关白名单时，直连 OA 兜底读取流程编号
     process-number-url: ${OA_APPROVAL_PROCESS_NUMBER_URL:https://oa.accesscorporate.com.cn/api/access/workflow4/getProcessNumber}
+    workflow-service-url: ${OA_APPROVAL_WORKFLOW_SERVICE_URL:https://oa.accesscorporate.com.cn/services/WorkflowService}
     workflow-id: ${OA_APPROVAL_WORKFLOW_ID:602}
     detail-table: ${OA_APPROVAL_DETAIL_TABLE:formtable_main_38_dt1}
     workflows:

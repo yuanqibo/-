@@ -43,6 +43,8 @@ class OaApprovalClientTest {
         OaApprovalProperties properties = new OaApprovalProperties();
         properties.setEnabled(true);
         properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        properties.setWorkflowServiceUrl("http://127.0.0.1:" + server.getAddress().getPort()
+            + "/services/WorkflowService");
         properties.setRequestTimeout(Duration.ofSeconds(5));
         client = new OaApprovalClient(properties, mapper);
     }
@@ -155,6 +157,23 @@ class OaApprovalClientTest {
     }
 
     @Test
+    void readsTheAuthoritativeArchivedStateFromTheOaWorkflowService() {
+        OaApprovalClient.OaWorkflowStatus status = client.workflowStatus("5244674", 1163L);
+
+        assertThat(status.requestId()).isEqualTo("5244674");
+        assertThat(status.currentNodeName()).isEqualTo("04.结束");
+        assertThat(status.currentNodeId()).isEqualTo("5354");
+        assertThat(status.statusText()).isEqualTo("03.固定资产管理员 至 04.结束");
+        assertThat(status.lastOperateTime()).isEqualTo("2026-11-27 16:15:24");
+        assertThat(status.lastOperateType()).isEqualTo("批准");
+        assertThat(status.lastOperatorName()).isEqualTo("袁其博");
+        assertThat(status.archived()).isTrue();
+        assertThat(status.approved()).isTrue();
+        assertThat(status.rejected()).isFalse();
+        assertThat(body.get()).contains("<web:in0>5244674</web:in0><web:in1>1163</web:in1>");
+    }
+
+    @Test
     void surfacesAnUnauthorizedProcessNumberLookupAsAFailure() {
         failProcessNumbers.set(true);
 
@@ -218,6 +237,24 @@ class OaApprovalClientTest {
         } else if ("/getProcessNumberListByOaIds".equals(currentPath)) {
             respond(exchange, 200, "{\"code\":0,\"data\":[{\"requestId\":5235954,"
                 + "\"requestMark\":\"Access-gz-001\"}],\"success\":true}");
+        } else if ("/services/WorkflowService".equals(currentPath)) {
+            respond(exchange, 200, "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\""
+                + " xmlns:ns1=\"webservices.services.weaver.com.cn\">"
+                + "<soap:Body><ns1:getWorkflowRequestResponse><ns1:out>"
+                + "<requestId xmlns=\"http://webservices.workflow.weaver\">5244674</requestId>"
+                + "<currentNodeId xmlns=\"http://webservices.workflow.weaver\">5354</currentNodeId>"
+                + "<currentNodeName xmlns=\"http://webservices.workflow.weaver\">04.结束</currentNodeName>"
+                + "<status xmlns=\"http://webservices.workflow.weaver\">03.固定资产管理员 至 04.结束</status>"
+                + "<lastOperateTime xmlns=\"http://webservices.workflow.weaver\">2026-11-27 16:15:24</lastOperateTime>"
+                + "<lastOperatorName xmlns=\"http://webservices.workflow.weaver\"></lastOperatorName>"
+                + "<workflowRequestLogs><WorkflowRequestLog>"
+                + "<operateDate xmlns=\"http://webservices.workflow.weaver\">2026-11-27</operateDate>"
+                + "<operateTime xmlns=\"http://webservices.workflow.weaver\">16:15:24</operateTime>"
+                + "<operateType xmlns=\"http://webservices.workflow.weaver\">批准</operateType>"
+                + "<operatorName xmlns=\"http://webservices.workflow.weaver\">袁其博</operatorName>"
+                + "<nodeName xmlns=\"http://webservices.workflow.weaver\">03.固定资产管理员</nodeName>"
+                + "</WorkflowRequestLog></workflowRequestLogs>"
+                + "</ns1:out></ns1:getWorkflowRequestResponse></soap:Body></soap:Envelope>");
         } else if ("/api/access/workflow4/getProcessNumber".equals(currentPath)
             && String.valueOf(exchange.getRequestHeaders().getFirst("Accept")).contains("application/json")) {
             respond(exchange, 406, "");

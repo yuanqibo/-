@@ -18,6 +18,11 @@ public class OaApprovalProperties {
      * 兜底通道，留空表示只走网关。
      */
     private String processNumberUrl = "";
+    /**
+     * OA 自己的流程查询 WebService。网关的“消息审批记录”不会随 OA 客户端审批
+     * 更新，因此归档状态以这里返回的 currentNodeName / 审批日志为准。
+     */
+    private String workflowServiceUrl = "https://oa.accesscorporate.com.cn/services/WorkflowService";
     private long workflowId = 602;
     private String detailTable = "formtable_main_38_dt1";
     private List<Workflow> workflows = new ArrayList<>();
@@ -57,6 +62,14 @@ public class OaApprovalProperties {
 
     public void setProcessNumberUrl(String processNumberUrl) {
         this.processNumberUrl = processNumberUrl;
+    }
+
+    public String getWorkflowServiceUrl() {
+        return workflowServiceUrl;
+    }
+
+    public void setWorkflowServiceUrl(String workflowServiceUrl) {
+        this.workflowServiceUrl = workflowServiceUrl;
     }
 
     public long getWorkflowId() {

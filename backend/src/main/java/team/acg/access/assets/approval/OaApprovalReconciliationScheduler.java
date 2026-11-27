@@ -95,6 +95,7 @@ public class OaApprovalReconciliationScheduler {
         if (localRequestId.isEmpty() || requestId.isEmpty()) return false;
         try {
             OaApprovalClient.OaStatus status = client.getStatus(requestId);
+            status = applyOaWorkflowStatus(document, requestId, status);
             boolean execute = state.applyStatus(localRequestId, status,
                 operators.getOrDefault(requestId, List.of()),
                 processNumbers.getOrDefault(requestId, ""));
@@ -117,6 +118,36 @@ public class OaApprovalReconciliationScheduler {
             if (!throwOnError) return false;
             throw error instanceof RuntimeException runtime ? runtime
                 : new IllegalStateException(error.getMessage(), error);
+        }
+    }
+
+    private OaApprovalClient.OaStatus applyOaWorkflowStatus(ObjectNode document, String requestId,
+                                                            OaApprovalClient.OaStatus gatewayStatus) {
+        long oaUserId = document.path("oaCreateId").asLong(gatewayStatus.createId());
+        if (oaUserId <= 0) return gatewayStatus;
+        try {
+            OaApprovalClient.OaWorkflowStatus workflow = client.workflowStatus(requestId, oaUserId);
+            if (workflow == null) return gatewayStatus;
+            if (!workflow.archived() || (!workflow.approved() && !workflow.rejected())) return gatewayStatus;
+            long updatedAt = workflowUpdatedAt(workflow.lastOperateTime(), gatewayStatus.updateTime());
+            return new OaApprovalClient.OaStatus(requestId, workflow.approved() ? 1 : 2,
+                gatewayStatus.createId(), gatewayStatus.workflowId(), gatewayStatus.messageJson(),
+                gatewayStatus.recordId(), gatewayStatus.createTime(), updatedAt);
+        } catch (Exception error) {
+            log.warn("OA workflow status lookup failed for {}: {}", requestId, error.getMessage());
+            return gatewayStatus;
+        }
+    }
+
+    private static long workflowUpdatedAt(String value, long fallback) {
+        String text = value == null ? "" : value.trim();
+        if (text.isEmpty()) return fallback;
+        try {
+            return java.time.LocalDateTime.parse(text,
+                    java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+                .atZone(java.time.ZoneId.of("Asia/Shanghai")).toEpochSecond();
+        } catch (Exception ignored) {
+            return fallback;
         }
     }
 }
