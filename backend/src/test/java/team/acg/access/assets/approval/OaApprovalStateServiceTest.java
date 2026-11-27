@@ -59,6 +59,27 @@ class OaApprovalStateServiceTest {
     }
 
     @Test
+    void manualArchiveConfirmationSurvivesAStaleGatewayPoll() {
+        createOaRequest("REQ-1", "5235954");
+
+        boolean first = state.applyStatus("REQ-1", status("5235954", 0), List.of(), "",
+            "袁其博", "OA 流程已归档");
+        assertThat(first).isTrue();
+        assertThat(request("REQ-1").path("oaStatus").asInt()).isEqualTo(1);
+        assertThat(request("REQ-1").path("approvalStatus").asText()).isEqualTo("APPROVED");
+        assertThat(request("REQ-1").path("status").asText()).isEqualTo("待执行");
+        assertThat(request("REQ-1").path("oaManualConfirmedBy").asText()).isEqualTo("袁其博");
+
+        state.applyStatus("REQ-1", status("5235954", 0), List.of());
+
+        ObjectNode item = request("REQ-1");
+        assertThat(item.path("oaStatus").asInt()).isEqualTo(1);
+        assertThat(item.path("approvalStatus").asText()).isEqualTo("APPROVED");
+        assertThat(item.path("status").asText()).isEqualTo("待执行");
+        assertThat(item.path("oaManualConfirmReason").asText()).isEqualTo("OA 流程已归档");
+    }
+
+    @Test
     void executesAnApprovedOaRequestOnlyOnce() {
         createOaRequest("REQ-1", "5235954");
         when(executor.supports("资产领用")).thenReturn(true);

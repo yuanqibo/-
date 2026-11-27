@@ -101,6 +101,23 @@ class OaApprovalReconciliationSchedulerTest {
         verify(executor, never()).execute(any(), any());
     }
 
+    @Test
+    void reconcileOneRefreshesTheRequestImmediately() {
+        createOaRequest();
+        when(client.currentOperators(List.of("5235954"))).thenReturn(Map.of());
+        when(client.processNumbers(List.of("5235954"))).thenReturn(Map.of());
+        when(client.getStatus("5235954"))
+            .thenReturn(new OaApprovalClient.OaStatus("5235954", 1, 1437, "602", "{}"));
+        when(executor.supports("资产领用")).thenReturn(true);
+
+        boolean executed = scheduler.reconcileOne("REQ-OA");
+
+        ObjectNode item = repository.find("REQ-OA").orElseThrow();
+        assertThat(executed).isTrue();
+        assertThat(item.path("approvalStatus").asText()).isEqualTo("APPROVED");
+        assertThat(item.path("executionStatus").asText()).isEqualTo("SUCCEEDED");
+    }
+
     private void createOaRequest() {
         ObjectNode item = mapper.createObjectNode();
         item.put("id", "REQ-OA");

@@ -45,20 +45,50 @@ public class OaApprovalStateService {
                                String processNumber) {
         ApprovalRequestRepository.RequestRecord record = lockedRequest(requestId);
         ObjectNode target = record.document().deepCopy();
+        return applyStatus(record, target, status, operators, processNumber);
+    }
+
+    /**
+     * Applies an operator-confirmed archived status. The confirmation fields are
+     * written in the same transaction so a later stale gateway poll can keep the
+     * approved state instead of flipping the request back to 待审批.
+     */
+    @Transactional
+    public boolean applyStatus(String requestId, OaApprovalClient.OaStatus status, List<String> operators,
+                               String processNumber, String manualConfirmedBy, String manualConfirmReason) {
+        ApprovalRequestRepository.RequestRecord record = lockedRequest(requestId);
+        ObjectNode target = record.document().deepCopy();
+        if (manualConfirmedBy != null && !manualConfirmedBy.isBlank()) {
+            target.put("oaManualConfirmedAt", Instant.now().toString());
+            target.put("oaManualConfirmedBy", manualConfirmedBy.trim());
+            target.put("oaManualConfirmReason", manualConfirmReason == null ? "" : manualConfirmReason.trim());
+        }
+        return applyStatus(record, target, status, operators, processNumber);
+    }
+
+    private boolean applyStatus(ApprovalRequestRepository.RequestRecord record, ObjectNode target,
+                                OaApprovalClient.OaStatus status, List<String> operators, String processNumber) {
         requireOa(target);
         String externalApprovalId = text(target.path("externalApprovalId").asText(
             target.path("approvalNo").asText("")));
         if (!externalApprovalId.isEmpty() && !externalApprovalId.equals(status.requestId())) {
-            throw new IllegalStateException("OA approval requestId mismatch for " + requestId);
+            throw new IllegalStateException("OA approval requestId mismatch for "
+                + target.path("id").asText(""));
         }
         String executionStatus = text(target.path("executionStatus").asText(""));
         String localStatus = text(target.path("status").asText());
+        // The OA message record used by the gateway is not updated when an
+        // approver works from the OA client. Once an operator has explicitly
+        // confirmed the archived process, a later poll that still reports the
+        // stale status 0 must not put the request back into "待审批".
+        boolean manuallyApproved = !text(target.path("oaManualConfirmedAt").asText("")).isEmpty();
+        int appliedOaStatus = manuallyApproved && status.oaStatus() == 0 ? 1 : status.oaStatus();
         Instant now = Instant.now();
         boolean executeEligible = false;
 
         target.put("approvalNo", status.requestId());
         target.put("externalApprovalId", status.requestId());
-        target.put("oaStatus", status.oaStatus());
+        target.put("oaStatus", appliedOaStatus);
         target.put("oaSyncedAt", now.toString());
         if (!status.workflowId().isBlank()) target.put("oaWorkflowId", status.workflowId());
         if (status.recordId() > 0) target.put("oaRecordId", status.recordId());
@@ -77,7 +107,7 @@ public class OaApprovalStateService {
             return false;
         }
 
-        switch (status.oaStatus()) {
+        switch (appliedOaStatus) {
             case 0 -> {
                 target.put("approvalStatus", "PENDING");
                 target.put("submitStatus", "SUBMITTED");

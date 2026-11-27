@@ -1,5 +1,5 @@
 import { computed, reactive, readonly } from 'vue'
-import { createApproval, decideApproval, fetchApprovals } from '../api/approvals.api'
+import { confirmOaArchived, createApproval, decideApproval, fetchApprovals, syncOaApproval } from '../api/approvals.api'
 import type { ApprovalDecision, ApprovalRecord } from '../types/approval'
 
 const state = reactive({ rows: [] as ApprovalRecord[], loading: false, errorMessage: '' })
@@ -18,10 +18,22 @@ const decide = async (id: string, decision: ApprovalDecision, reason: string, op
   state.rows = await decideApproval(id, decision, reason, operator)
 }
 
+const syncOa = async (id: string): Promise<boolean> => {
+  const result = await syncOaApproval(id)
+  state.rows = result.items
+  return result.executed
+}
+
+const confirmOa = async (id: string, reason: string, operator: string): Promise<boolean> => {
+  const result = await confirmOaArchived(id, reason, operator)
+  state.rows = result.items
+  return result.executed
+}
+
 const create = async (draft: Pick<ApprovalRecord, 'type' | 'applicant' | 'asset' | 'reason'> & { details?: Record<string, unknown> }): Promise<ApprovalRecord> => {
   const item = await createApproval(draft)
   state.rows = [item, ...state.rows]
   return item
 }
 
-export const useApprovals = () => ({ state: readonly(state), rows: computed(() => state.rows), load, decide, create })
+export const useApprovals = () => ({ state: readonly(state), rows: computed(() => state.rows), load, decide, create, syncOa, confirmOa })

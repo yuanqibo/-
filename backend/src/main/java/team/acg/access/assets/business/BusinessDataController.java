@@ -11,6 +11,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import team.acg.access.assets.approval.ApprovalIntegrationService;
 import team.acg.access.assets.approval.OaApprovalService;
 import team.acg.access.assets.approval.OaApprovalSubmissionService;
+import team.acg.access.assets.approval.OaApprovalClient;
+import team.acg.access.assets.approval.OaApprovalReconciliationScheduler;
+import team.acg.access.assets.approval.OaApprovalStateService;
 import team.acg.access.assets.approval.ApprovalRequestRepository;
 import team.acg.access.assets.approval.ApprovalRequestStateService;
 import team.acg.access.assets.approval.ApprovedAssetRequestExecutor;
@@ -89,6 +92,8 @@ public class BusinessDataController {
     private final ApprovalIntegrationService approvalIntegration;
     private final OaApprovalService oaApproval;
     private final OaApprovalSubmissionService oaSubmissions;
+    private final OaApprovalReconciliationScheduler oaReconciliation;
+    private final OaApprovalStateService oaState;
     private final ApprovalRequestStateService approvalState;
     private final ApprovedAssetRequestExecutor requestExecutor;
     private final PortalReferenceCatalog referenceCatalog;
@@ -105,6 +110,8 @@ public class BusinessDataController {
                                   ApprovalIntegrationService approvalIntegration,
                                   OaApprovalService oaApproval,
                                   OaApprovalSubmissionService oaSubmissions,
+                                  OaApprovalReconciliationScheduler oaReconciliation,
+                                  OaApprovalStateService oaState,
                                   ApprovalRequestStateService approvalState,
                                   ApprovedAssetRequestExecutor requestExecutor,
                                   PortalReferenceCatalog referenceCatalog,
@@ -121,6 +128,8 @@ public class BusinessDataController {
         this.approvalIntegration = approvalIntegration;
         this.oaApproval = oaApproval;
         this.oaSubmissions = oaSubmissions;
+        this.oaReconciliation = oaReconciliation;
+        this.oaState = oaState;
         this.approvalState = approvalState;
         this.requestExecutor = requestExecutor;
         this.referenceCatalog = referenceCatalog;
@@ -431,6 +440,90 @@ public class BusinessDataController {
         JsonNode items = approvalState.decideLocally(id, command.decision(), actor, command.reason());
         publishDataChanged();
         return ResponseEntity.ok(Map.of("items", items));
+    }
+
+    /**
+     * Immediate refresh for one OA-backed request. This still uses the gateway
+     * status, so it is useful when the gateway has caught up but the scheduled
+     * poll has not run yet.
+     */
+    @PostMapping("/requests/{id}/oa-sync")
+    @RequirePermission(permissions = "asset:request:review")
+    public ResponseEntity<?> syncOaRequest(@PathVariable String id, HttpServletRequest request) {
+        var identity = identityService.current(request);
+        ObjectNode target = approvalRequests.find(id)
+            .orElseThrow(() -> new IllegalArgumentException("Business item not found: " + id));
+        requireOaRequest(target);
+        boolean executed;
+        try {
+            executed = oaReconciliation.reconcileOne(id);
+        } catch (RuntimeException error) {
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
+                "error", "同步 OA 状态失败：" + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage())));
+        }
+        publishDataChanged();
+        return ResponseEntity.ok(Map.of(
+            "items", visibleRequests(identity),
+            "executed", executed));
+    }
+
+    /**
+     * Explicit operator confirmation that the OA process is archived. The
+     * gateway's message-approval record can stay at oaStatus=0 forever when an
+     * approver works from the OA client, so this is the auditable fallback that
+     * actually executes the asset command. Once confirmed, later stale polls do
+     * not put the request back into "待审批".
+     */
+    @PostMapping("/requests/{id}/oa-confirm")
+    @RequirePermission(permissions = "asset:request:review")
+    public ResponseEntity<?> confirmOaArchived(@PathVariable String id, @RequestBody RequestDecision command,
+                                               HttpServletRequest request) {
+        var identity = identityService.current(request);
+        ObjectNode target = approvalRequests.find(id)
+            .orElseThrow(() -> new IllegalArgumentException("Business item not found: " + id));
+        requireOaRequest(target);
+        String decision = command == null || command.decision() == null ? "" : command.decision().trim();
+        if (!"approve".equals(decision)) {
+            throw new IllegalArgumentException("Only approve is supported when confirming an archived OA process");
+        }
+        String localStatus = target.path("status").asText("").trim();
+        if (!Set.of("待审批", "审批中", "待执行").contains(localStatus)) {
+            throw new IllegalArgumentException("Request is already finalized: " + localStatus);
+        }
+        String executionStatus = target.path("executionStatus").asText("").trim();
+        if (Set.of("SUCCEEDED", "REVERTED", "NOT_REQUIRED").contains(executionStatus)) {
+            throw new IllegalArgumentException("Asset command has already been executed");
+        }
+        String reason = command.reason() == null ? "" : command.reason().trim();
+        if (reason.isEmpty()) throw new IllegalArgumentException("请填写确认归档的依据或备注");
+
+        String operator = identityService.trustedName(request, command.operator());
+        String approvalNo = target.path("approvalNo").asText("").trim();
+        OaApprovalClient.OaStatus approved = new OaApprovalClient.OaStatus(
+            approvalNo, 1, 0L, "", "");
+        boolean execute = oaState.applyStatus(id, approved, List.<String>of(), "", operator, reason);
+        if (execute) {
+            try {
+                oaState.executeApproved(id);
+            } catch (RuntimeException error) {
+                oaState.recordExecutionFailure(id, error);
+                publishDataChanged();
+                return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of(
+                    "error", "OA 已确认归档，但资产执行失败：" + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()),
+                    "items", visibleRequests(identity)));
+            }
+        }
+        publishDataChanged();
+        return ResponseEntity.ok(Map.of("items", visibleRequests(identity), "executed", execute));
+    }
+
+    private void requireOaRequest(ObjectNode target) {
+        if (!"OA".equals(target.path("approvalProvider").asText(""))) {
+            throw new IllegalArgumentException("Only OA approval requests can use this operation");
+        }
+        if (target.path("approvalNo").asText("").isBlank()) {
+            throw new IllegalStateException("OA approval number is missing");
+        }
     }
 
     @PostMapping("/stocktakes")

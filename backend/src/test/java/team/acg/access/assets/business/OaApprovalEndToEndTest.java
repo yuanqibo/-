@@ -171,6 +171,29 @@ class OaApprovalEndToEndTest {
         assertThat(asset.path("ownerSubject").asText()).isEqualTo("directory-1");
     }
 
+    @Test
+    void confirmsAnArchivedOaProcessEvenWhenTheGatewayStillReportsPending() throws Exception {
+        String requestId = createRequest();
+        OA_STATUS.set(0);
+
+        mvc.perform(post("/api/business-data/requests/{id}/oa-confirm", requestId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"approve\",\"reason\":\"OA 流程已归档\"}"))
+            .andExpect(status().isOk());
+
+        JsonNode item = findRequest(requestId);
+        assertThat(item.path("oaStatus").asInt()).isEqualTo(1);
+        assertThat(item.path("approvalStatus").asText()).isEqualTo("APPROVED");
+        assertThat(item.path("executionStatus").asText()).isEqualTo("SUCCEEDED");
+        assertThat(item.path("status").asText()).isEqualTo("已完成");
+        assertThat(item.path("oaManualConfirmedBy").asText()).isEqualTo("王振普");
+        assertThat(asset("A-OA-1").path("status").asText()).isEqualTo("领用");
+        assertThat(asset("A-OA-1").path("owner").asText()).isEqualTo("王振普");
+
+        scheduler.reconcilePendingRequests();
+        assertThat(findRequest(requestId).path("status").asText()).isEqualTo("已完成");
+    }
+
     private String createRequest() throws Exception {
         ObjectNode request = mapper.createObjectNode();
         request.put("type", "资产领用");

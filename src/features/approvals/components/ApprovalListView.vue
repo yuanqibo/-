@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { Download, Monitor, Refresh, RefreshLeft, Switch as SwitchIcon, TakeawayBox, User } from '@element-plus/icons-vue'
 import { useRoute } from 'vue-router'
@@ -13,7 +13,7 @@ import type { ApprovalDecision, ApprovalRecord } from '../types/approval'
 import AssetRequestDialog from './AssetRequestDialog.vue'
 import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 
-const { state, rows, load, decide } = useApprovals()
+const { state, rows, load, decide, syncOa, confirmOa } = useApprovals()
 const { assets, store, loadAssets, loadStore } = useAssets()
 const { user } = usePortalSession()
 const { isEmployeeTerminal } = useTerminalMode()
@@ -109,6 +109,42 @@ const pagedEmployeeRequests = computed(() => {
 const statusType = (status: string): 'success' | 'warning' | 'danger' | 'info' => approvedStatuses.has(status) ? 'success' : pendingStatuses.has(status) ? 'warning' : rejectedStatuses.has(status) ? 'danger' : 'info'
 const isDecisionSyncing = (item: ApprovalRecord): boolean => Boolean(item.decisionSubmitted) && pendingStatuses.has(item.status)
 const isOaApproval = (item: ApprovalRecord): boolean => item.approvalProvider === 'OA'
+const canConfirmOaArchived = (item: ApprovalRecord): boolean => canReview.value
+  && isOaApproval(item)
+  && pendingStatuses.has(item.status)
+  && (item.oaStatus === 0 || item.oaStatus === undefined)
+  && !isDecisionSyncing(item)
+const syncOaFor = async (item: ApprovalRecord): Promise<void> => {
+  if (submitting.value) return
+  submitting.value = true
+  try {
+    const executed = await syncOa(item.id)
+    ElMessage.success(executed ? 'OA 已通过，资产已执行' : 'OA 平台仍返回审批中；若页面已归档，请点“确认归档”')
+    if (detail.value?.id === item.id) detail.value = rows.value.find((row) => row.id === item.id) || detail.value
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '同步 OA 状态失败')
+  } finally { submitting.value = false }
+}
+const confirmOaFor = async (item: ApprovalRecord): Promise<void> => {
+  if (submitting.value) return
+  let reason = ''
+  try {
+    const result = await ElMessageBox.prompt(
+      `请先确认 OA 流程已归档。可填写流程编号或归档时间作为依据。当前 OA 单号：${item.approvalNo || '-'}`,
+      '确认 OA 已归档',
+      { inputPlaceholder: '例如：Access-gz-00120261127001 已于 16:15 归档', inputValidator: (value) => Boolean(String(value || '').trim()) || '请填写确认依据' }
+    )
+    reason = String(result.value || '').trim()
+  } catch { return }
+  submitting.value = true
+  try {
+    const executed = await confirmOa(item.id, reason, user.value?.name || '')
+    ElMessage.success(executed ? '已确认归档，资产状态已更新' : '已确认归档，资产无需执行或已执行')
+    detail.value = rows.value.find((row) => row.id === item.id) || null
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '确认归档失败')
+  } finally { submitting.value = false }
+}
 const formatOaTime = (value: unknown): string => {
   const raw = String(value || '').trim()
   if (!raw) return '-'
@@ -359,7 +395,7 @@ watch(canReview, () => {
           <table v-resizable-columns="'approvals:manager'" class="approval-manager-table">
             <thead><tr><th data-column-key="requestId">申请单号</th><th data-column-key="type">申请类型</th><th data-column-key="applicant">申请人</th><th data-column-key="company">所属公司</th><th data-column-key="department">所在部门</th><th data-column-key="date">申请时间</th><th data-column-key="reason">说明</th><th data-column-key="status">状态</th><th data-column-key="currentNode">当前节点</th><th data-column-key="oaProcessNumber">OA 流程编号</th><th data-column-key="actions">操作</th></tr></thead>
             <tbody>
-              <tr v-for="item in filtered" :key="item.id"><td class="approval-request-number-cell"><button class="approval-request-number-link" type="button" :title="item.id" @click="detail = item">{{ item.id }}</button></td><td>{{ displayRequestType(item) }}</td><td>{{ item.applicant }}</td><td :title="approvalCompany(item)">{{ approvalCompany(item) }}</td><td>{{ item.department || '-' }}</td><td>{{ item.date || '-' }}</td><td :title="item.reason || '-'">{{ item.reason || '-' }}</td><td><span class="tag" :class="statusType(item.status) === 'success' ? 'green' : statusType(item.status) === 'danger' ? 'red' : 'amber'">{{ item.status }}</span></td><td>{{ item.currentNode || '-' }}</td><td class="approval-oa-number-cell">{{ oaProcessNumber(item) }}</td><td class="approval-actions-cell"><div class="approval-row-actions"><span v-if="isOaApproval(item) && pendingStatuses.has(item.status)" class="tag">{{ oaRowStatus(item) }}</span><span v-else-if="isDecisionSyncing(item)" class="tag">同步中</span><template v-else-if="pendingStatuses.has(item.status)"><button class="link" type="button" @click="openDecision(item, 'approve')">同意</button><span class="action-separator">|</span><button class="link" type="button" @click="openDecision(item, 'reject')">驳回</button></template><span v-else>-</span></div></td></tr>
+              <tr v-for="item in filtered" :key="item.id"><td class="approval-request-number-cell"><button class="approval-request-number-link" type="button" :title="item.id" @click="detail = item">{{ item.id }}</button></td><td>{{ displayRequestType(item) }}</td><td>{{ item.applicant }}</td><td :title="approvalCompany(item)">{{ approvalCompany(item) }}</td><td>{{ item.department || '-' }}</td><td>{{ item.date || '-' }}</td><td :title="item.reason || '-'">{{ item.reason || '-' }}</td><td><span class="tag" :class="statusType(item.status) === 'success' ? 'green' : statusType(item.status) === 'danger' ? 'red' : 'amber'">{{ item.status }}</span></td><td>{{ item.currentNode || '-' }}</td><td class="approval-oa-number-cell">{{ oaProcessNumber(item) }}</td><td class="approval-actions-cell"><div class="approval-row-actions"><template v-if="isOaApproval(item) && pendingStatuses.has(item.status)"><span class="tag">{{ oaRowStatus(item) }}</span><button v-if="canConfirmOaArchived(item)" class="link" type="button" @click="confirmOaFor(item)">确认归档</button></template><span v-else-if="isDecisionSyncing(item)" class="tag">同步中</span><template v-else-if="pendingStatuses.has(item.status)"><button class="link" type="button" @click="openDecision(item, 'approve')">同意</button><span class="action-separator">|</span><button class="link" type="button" @click="openDecision(item, 'reject')">驳回</button></template><span v-else>-</span></div></td></tr>
               <tr v-if="!filtered.length" class="empty-row"><td colspan="11">暂无审批单据。</td></tr>
             </tbody>
           </table>
@@ -462,7 +498,7 @@ watch(canReview, () => {
           <div class="approval-detail-fields approval-process-fields"><div v-for="field in approvalProcessFields(detail)" :key="String(field[0])" class="approval-detail-field"><span>{{ field[0] }}</span><strong>{{ textValue(field[1]) }}</strong></div></div>
         </section>
       </template>
-      <template #footer><div class="approval-detail-footer"><span v-if="detail && isOaApproval(detail)">该申请在 OA 审批，资产系统每 60 秒主动同步状态</span><el-button @click="detail = null">关闭</el-button><template v-if="detail && !isOaApproval(detail) && pendingStatuses.has(detail.status) && !isDecisionSyncing(detail)"><el-button type="primary" @click="openDecision(detail, 'approve')">同意</el-button><el-button type="danger" plain @click="openDecision(detail, 'reject')">驳回</el-button></template></div></template>
+      <template #footer><div class="approval-detail-footer"><span v-if="detail && isOaApproval(detail)">OA 平台状态存在滞后；若流程已归档但这里仍显示待审批，请点“确认归档”</span><el-button v-if="detail && isOaApproval(detail) && pendingStatuses.has(detail.status)" :loading="submitting" @click="syncOaFor(detail)">立即同步</el-button><el-button v-if="detail && canConfirmOaArchived(detail)" type="primary" :loading="submitting" @click="confirmOaFor(detail)">确认 OA 已归档</el-button><el-button @click="detail = null">关闭</el-button><template v-if="detail && !isOaApproval(detail) && pendingStatuses.has(detail.status) && !isDecisionSyncing(detail)"><el-button type="primary" @click="openDecision(detail, 'approve')">同意</el-button><el-button type="danger" plain @click="openDecision(detail, 'reject')">驳回</el-button></template></div></template>
     </el-drawer>
     <el-dialog v-model="decisionOpen" :title="decisionForm.decision === 'approve' ? '通过审批' : '拒绝审批'" width="min(520px, 94vw)" append-to-body><el-form label-position="top"><el-form-item label="处理意见"><el-input v-model="decisionForm.reason" type="textarea" :rows="4" maxlength="500" show-word-limit /></el-form-item></el-form><template #footer><el-button @click="closeDecision">取消</el-button><el-button :type="decisionForm.decision === 'approve' ? 'primary' : 'danger'" :loading="submitting" @click="submitDecision">确认</el-button></template></el-dialog>
     <AssetRequestDialog v-model="requestOpen" :type="requestType" :preselected-asset-id="requestAssetId" @submitted="onRequestSubmitted" />
