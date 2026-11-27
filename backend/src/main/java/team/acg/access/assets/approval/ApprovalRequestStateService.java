@@ -6,9 +6,11 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import team.acg.access.assets.asset.AssetService;
 import team.acg.access.assets.auth.RequestIdentityService;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -18,10 +20,13 @@ public class ApprovalRequestStateService {
     private static final Set<String> TERMINAL_STATUSES = Set.of("已完成", "已同意", "已拒绝", "已驳回", "已取消");
     private final ApprovalRequestRepository repository;
     private final ApprovedAssetRequestExecutor executor;
+    private final AssetService assetService;
 
-    public ApprovalRequestStateService(ApprovalRequestRepository repository, ApprovedAssetRequestExecutor executor) {
+    public ApprovalRequestStateService(ApprovalRequestRepository repository, ApprovedAssetRequestExecutor executor,
+                                       AssetService assetService) {
         this.repository = repository;
         this.executor = executor;
+        this.assetService = assetService;
     }
 
     @Transactional
@@ -38,8 +43,10 @@ public class ApprovalRequestStateService {
                 target.put("status", "待执行");
             }
         } else if ("reject".equals(decision)) {
+            releaseApprovalReservation(target);
             target.put("status", rejectedStatus(target));
         } else if ("cancel".equals(decision)) {
+            releaseApprovalReservation(target);
             target.put("status", "已取消");
         } else {
             throw new IllegalArgumentException("Unsupported request decision");
@@ -114,10 +121,12 @@ public class ApprovalRequestStateService {
                 }
             }
             case "REJECTED" -> {
+                releaseApprovalReservation(target);
                 target.put("status", rejectedStatus(target));
                 target.put("currentNode", "已归档");
             }
             case "CANCELED", "CANCELLED" -> {
+                releaseApprovalReservation(target);
                 target.put("status", "已取消");
                 target.put("currentNode", "已归档");
             }
@@ -176,6 +185,18 @@ public class ApprovalRequestStateService {
         item.put("decisionOperatorSubject", operator.identitySubject());
         item.put("decisionReason", text(reason));
         item.put("decisionAt", Instant.now().toString());
+    }
+
+    private void releaseApprovalReservation(ObjectNode item) {
+        JsonNode values = item.path("assetIds");
+        if (!values.isArray() || values.isEmpty()) return;
+        List<String> assetIds = new ArrayList<>();
+        values.forEach(value -> {
+            String id = text(value.asText(""));
+            if (!id.isEmpty()) assetIds.add(id);
+        });
+        if (assetIds.isEmpty()) return;
+        assetService.releaseApprovalReservation(assetIds, item.path("id").asText());
     }
 
     private ApprovedAssetRequestExecutor.Operator decisionOperator(ObjectNode item) {

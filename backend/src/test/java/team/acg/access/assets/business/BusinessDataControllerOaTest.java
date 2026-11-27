@@ -53,9 +53,11 @@ class BusinessDataControllerOaTest {
         Set.of("dept-1"), "admin", Set.of("asset:request:create", "asset:request:review"), "admin@example.com");
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         reset(oaApproval, approvalIntegration, identityService, selfServiceRequestPolicy);
         jdbc.update("DELETE FROM approval_request_record");
+        jdbc.update("DELETE FROM asset_record");
+        insertIdleAsset("asset-1");
         when(identityService.current(any(HttpServletRequest.class))).thenReturn(Optional.of(identity));
         when(identityService.trustedName(any(HttpServletRequest.class), any())).thenReturn(identity.name());
         when(oaApproval.enabled()).thenReturn(true);
@@ -163,5 +165,20 @@ class BusinessDataControllerOaTest {
         org.assertj.core.api.Assertions.assertThat(item.path("approvalSyncError").asText())
             .contains("OA gateway timeout");
         org.assertj.core.api.Assertions.assertThat(item.path("approvalNo").asText()).isEmpty();
+    }
+
+    private void insertIdleAsset(String id) throws Exception {
+        com.fasterxml.jackson.databind.node.ObjectNode asset = mapper.createObjectNode();
+        asset.put("id", id);
+        asset.put("name", "测试资产");
+        asset.put("category", "笔记本电脑");
+        asset.put("type", "笔记本电脑");
+        asset.put("location", "杭州公司 / 19幢1楼");
+        asset.put("owner", "未分配");
+        asset.put("ownerSubject", "");
+        asset.put("status", "空闲");
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            id, "空闲", mapper.writeValueAsString(asset), 1L,
+            java.sql.Timestamp.from(java.time.Instant.now()));
     }
 }

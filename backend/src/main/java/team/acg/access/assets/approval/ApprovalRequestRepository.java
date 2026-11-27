@@ -162,6 +162,18 @@ public class ApprovalRequestRepository {
             .toList();
     }
 
+    /** Open receive/borrow requests whose assets should stay reserved for approval. */
+    public List<RequestRecord> findOpenAssetReservations() {
+        List<String> statuses = OPEN_STATUSES.stream().sorted().toList();
+        String placeholders = String.join(",", java.util.Collections.nCopies(statuses.size(), "?"));
+        return jdbc.query("SELECT document, version, created_at, updated_at FROM approval_request_record "
+                + "WHERE request_status IN (" + placeholders + ") "
+                + "AND request_type IN ('资产领用','资产借用') "
+                + "ORDER BY created_at DESC, request_id DESC",
+            (rs, row) -> new RequestRecord(read(rs.getString(1)), rs.getLong(2),
+                rs.getTimestamp(3).toInstant(), rs.getTimestamp(4).toInstant()), statuses.toArray());
+    }
+
     private static boolean containsAny(JsonNode values, Set<String> assetIds) {
         if (values == null || !values.isArray()) return false;
         for (JsonNode value : values) {

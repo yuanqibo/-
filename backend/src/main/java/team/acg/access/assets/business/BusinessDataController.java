@@ -274,6 +274,15 @@ public class BusinessDataController {
             String applicantEmployeeCode = identity.map(this::resolveEmployeeCode).orElse("");
             if (!applicantEmployeeCode.isBlank()) item.put("applicantEmployeeCode", applicantEmployeeCode);
         }
+        boolean reserveAssetApproval = !immediateSelfService
+            && Set.of("资产领用", "资产借用").contains(item.path("type").asText());
+        if (reserveAssetApproval) {
+            List<String> requestAssetIds = requestAssetIds(command.details());
+            if (!requestAssetIds.isEmpty()) {
+                assetService.reserveForApproval(requestAssetIds, item.path("id").asText(),
+                    item.path("type").asText(), applicant);
+            }
+        }
         if (immediateSelfService) {
             RequestIdentityService.Identity initiator = identity.orElseThrow();
             putApplicantEmail(item, initiator.email());
@@ -734,6 +743,22 @@ public class BusinessDataController {
         if (details.toString().getBytes(StandardCharsets.UTF_8).length > MAX_REQUEST_DETAILS_BYTES) {
             throw new IllegalArgumentException("Request details are too large");
         }
+    }
+
+    private List<String> requestAssetIds(JsonNode details) {
+        JsonNode values = details == null ? null : details.get("assetIds");
+        if (values == null || !values.isArray() || values.isEmpty()) return List.of();
+        List<String> ids = new java.util.ArrayList<>();
+        values.forEach(value -> {
+            if (!value.isTextual() || value.asText().isBlank()) {
+                throw new IllegalArgumentException("Asset ids must be non-empty strings");
+            }
+            String id = value.asText().trim();
+            if (ids.contains(id)) throw new IllegalArgumentException("Duplicate asset id: " + id);
+            if (ids.size() >= 100) throw new IllegalArgumentException("A request cannot contain more than 100 assets");
+            ids.add(id);
+        });
+        return List.copyOf(ids);
     }
 
     private void validateRequestLocation(String requestType, JsonNode details) {

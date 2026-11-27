@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import team.acg.access.assets.asset.AssetService;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -20,12 +21,14 @@ public class OaApprovalStateService {
     private final ApprovalRequestRepository repository;
     private final ApprovedAssetRequestExecutor executor;
     private final OaApprovalProperties properties;
+    private final AssetService assetService;
 
     public OaApprovalStateService(ApprovalRequestRepository repository, ApprovedAssetRequestExecutor executor,
-                                  OaApprovalProperties properties) {
+                                  OaApprovalProperties properties, AssetService assetService) {
         this.repository = repository;
         this.executor = executor;
         this.properties = properties;
+        this.assetService = assetService;
     }
 
     /**
@@ -119,6 +122,7 @@ public class OaApprovalStateService {
                         target.put("revertError", errorMessage(error));
                     }
                 } else if (!EXECUTION_FINAL_STATUSES.contains(executionStatus)) {
+                    releaseApprovalReservation(target);
                     target.put("executionStatus", "SKIPPED");
                     target.remove("executionNextRetryAt");
                 }
@@ -220,6 +224,18 @@ public class OaApprovalStateService {
         if (!"OA".equals(text(target.path("approvalProvider").asText("")))) {
             throw new IllegalArgumentException("Business request is not an OA approval request");
         }
+    }
+
+    private void releaseApprovalReservation(ObjectNode item) {
+        com.fasterxml.jackson.databind.JsonNode values = item.path("assetIds");
+        if (!values.isArray() || values.isEmpty()) return;
+        java.util.List<String> assetIds = new java.util.ArrayList<>();
+        values.forEach(value -> {
+            String id = text(value.asText(""));
+            if (!id.isEmpty()) assetIds.add(id);
+        });
+        if (assetIds.isEmpty()) return;
+        assetService.releaseApprovalReservation(assetIds, item.path("id").asText());
     }
 
     private String pendingStatus(ObjectNode item) {

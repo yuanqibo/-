@@ -272,6 +272,175 @@ public class AssetService {
         }
     }
 
+    /**
+     * Reserves idle assets for a receive/borrow request that still needs approval.
+     * The catalog must show the pending state immediately, and a second request must
+     * not be able to select the same asset while the first one waits for a decision.
+     */
+    @Transactional
+    public void reserveForApproval(Collection<String> assetIds, String requestId, String requestType,
+                                   String operator) {
+        if (assetIds == null || assetIds.isEmpty()) return;
+        String type = requestType == null ? "" : requestType.trim();
+        String pendingStatus = switch (type) {
+            case "资产领用" -> "领用审批中";
+            case "资产借用" -> "借用审批中";
+            default -> throw new IllegalArgumentException(
+                "Unsupported request type for asset reservation: " + type);
+        };
+        String reservationId = requestId == null ? "" : requestId.trim();
+        if (reservationId.isEmpty()) throw new IllegalArgumentException("Request id is required to reserve assets");
+        Set<String> requested = collectAssetIds(assetIds);
+        assertWritable();
+        repository.lockForWrite();
+        List<JsonNode> assets = repository.findByIds(requested);
+        if (assets.size() != requested.size()) throw new IllegalArgumentException("One or more assets were not found");
+        ObjectNode fields = mapper.createObjectNode();
+        fields.put("operator", operator == null ? "" : operator.trim());
+        List<ObjectNode> updates = new ArrayList<>();
+        for (JsonNode value : assets) {
+            ObjectNode asset = (ObjectNode) value.deepCopy();
+            String assetId = asset.path("id").asText();
+            String reservedFor = asset.path("approvalRequestId").asText("").trim();
+            if (!reservedFor.isEmpty() && !reservedFor.equals(reservationId)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Asset is already reserved by another request: " + assetId);
+            }
+            if (!ASSIGNABLE.contains(asset.path("status").asText())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Asset is not available for a new request: " + assetId);
+            }
+            asset.put("status", pendingStatus);
+            asset.put("approvalRequestId", reservationId);
+            asset.put("approvalRequestType", type);
+            lifecycle(asset, fields, "资产领用".equals(type) ? "提交资产领用申请" : "提交资产借用申请",
+                asset.path("name").asText() + " 等待审批");
+            updates.add(asset);
+        }
+        persistApprovalReservation(updates);
+    }
+
+    /** Releases the reservation held by one request and restores idle assets. */
+    @Transactional
+    public void releaseApprovalReservation(Collection<String> assetIds, String requestId) {
+        releaseApprovalReservation(assetIds, requestId, true);
+    }
+
+    /**
+     * Startup repair for requests created before reservations were introduced.
+     * Only untouched idle rows are adopted; anything assigned or already reserved
+     * is left exactly as it is.
+     */
+    @Transactional
+    public int backfillApprovalReservation(Collection<String> assetIds, String requestId, String requestType) {
+        if (assetIds == null || assetIds.isEmpty()) return 0;
+        String type = requestType == null ? "" : requestType.trim();
+        String pendingStatus = switch (type) {
+            case "资产领用" -> "领用审批中";
+            case "资产借用" -> "借用审批中";
+            default -> null;
+        };
+        String reservationId = requestId == null ? "" : requestId.trim();
+        if (pendingStatus == null || reservationId.isEmpty()) return 0;
+        Set<String> requested = collectAssetIds(assetIds);
+        assertWritable();
+        repository.lockForWrite();
+        List<JsonNode> assets = repository.findByIds(requested);
+        List<ObjectNode> updates = new ArrayList<>();
+        for (JsonNode value : assets) {
+            ObjectNode asset = (ObjectNode) value.deepCopy();
+            if (!"空闲".equals(asset.path("status").asText())) continue;
+            if (!asset.path("approvalRequestId").asText("").isBlank()) continue;
+            asset.put("status", pendingStatus);
+            asset.put("approvalRequestId", reservationId);
+            asset.put("approvalRequestType", type);
+            updates.add(asset);
+        }
+        persistApprovalReservation(updates);
+        return updates.size();
+    }
+
+    @Transactional
+    public void releaseApprovalReservation(Collection<String> assetIds, String requestId, boolean restoreIdle) {
+        if (assetIds == null || assetIds.isEmpty()) return;
+        String reservationId = requestId == null ? "" : requestId.trim();
+        if (reservationId.isEmpty()) return;
+        Set<String> requested = collectAssetIds(assetIds);
+        assertWritable();
+        repository.lockForWrite();
+        List<JsonNode> assets = repository.findByIds(requested);
+        List<ObjectNode> updates = new ArrayList<>();
+        for (JsonNode value : assets) {
+            ObjectNode asset = (ObjectNode) value.deepCopy();
+            if (!reservationId.equals(asset.path("approvalRequestId").asText("").trim())) continue;
+            if (restoreIdle && Set.of("领用审批中", "借用审批中").contains(asset.path("status").asText())) {
+                asset.put("status", "空闲");
+            }
+            asset.remove(List.of("approvalRequestId", "approvalRequestType"));
+            updates.add(asset);
+        }
+        persistApprovalReservation(updates);
+    }
+
+    /**
+     * Approval may execute only the assets that this request reserved. Rows that
+     * still sit in the legacy idle state are accepted so requests created before
+     * reservations were introduced remain decidable.
+     */
+    public void requireApprovalReservationForApprovedRequest(Collection<String> assetIds, String requestId,
+                                                             Set<String> allowedStatuses) {
+        String reservationId = requestId == null ? "" : requestId.trim();
+        repository.lockForWrite();
+        Map<String, JsonNode> assets = repository.findByIds(assetIds).stream()
+            .collect(Collectors.toMap(asset -> asset.path("id").asText(), asset -> asset));
+        for (String assetId : assetIds) {
+            JsonNode asset = assets.get(assetId);
+            if (asset == null) throw new IllegalArgumentException("Requested asset was not found: " + assetId);
+            String status = asset.path("status").asText();
+            if (!allowedStatuses.contains(status)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Requested asset status changed before approval: " + assetId);
+            }
+            if (Set.of("领用审批中", "借用审批中").contains(status)
+                && !reservationId.equals(asset.path("approvalRequestId").asText("").trim())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Requested asset is reserved by another request: " + assetId);
+            }
+        }
+    }
+
+    private Set<String> collectAssetIds(Collection<String> assetIds) {
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        for (String value : assetIds) {
+            String id = value == null ? "" : value.trim();
+            if (id.isEmpty()) throw new IllegalArgumentException("Asset id must not be blank");
+            if (!ids.add(id)) throw new IllegalArgumentException("Duplicate asset id: " + id);
+        }
+        return ids;
+    }
+
+    /**
+     * Reservation writes touch only workflow fields. Avoid the full create/edit
+     * validation here so a legacy row with optional fields missing cannot block an
+     * approval from starting or being released.
+     */
+    private void persistApprovalReservation(List<ObjectNode> updates) {
+        if (updates == null || updates.isEmpty()) return;
+        Set<String> ids = updates.stream().map(asset -> asset.path("id").asText())
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<String, AssetRepository.AssetRecord> existingRecords = repository.findRecordsByIds(ids);
+        if (existingRecords == null || !existingRecords.keySet().containsAll(ids)) {
+            throw new IllegalArgumentException("One or more assets were not found");
+        }
+        Map<String, JsonNode> existing = new LinkedHashMap<>();
+        existingRecords.forEach((id, record) -> existing.put(id, record.document()));
+        Instant now = Instant.now();
+        List<JsonNode> documents = new ArrayList<JsonNode>(updates);
+        repository.replaceAll(documents, existingRecords, now);
+        auditChanges(existing, documents, now);
+        publishCatalogChanged();
+    }
+
     @Transactional
     public void requireSelfServiceScopeForApprovedRequest(Collection<String> assetIds, JsonNode request) {
         if (selfServiceAssetScope == null || request == null || !request.path("selfServiceRequest").asBoolean(false)) return;
@@ -1643,6 +1812,10 @@ public class AssetService {
         }
         if (!Set.of("领用待签字", "借用待签字", "交接待签字").contains(status)) {
             clearReceiptSnapshot(asset);
+        }
+        if (!Set.of("审批中", "领用审批中", "借用审批中", "交接审批中", "退库审批中", "归还审批中", "维修审批中")
+            .contains(status)) {
+            asset.remove(List.of("approvalRequestId", "approvalRequestType"));
         }
     }
 

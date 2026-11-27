@@ -101,6 +101,70 @@ class BusinessDataControllerTest {
     }
 
     @Test
+    void reservesAnIdleAssetWhileItsReceiveRequestWaitsForApproval() throws Exception {
+        insertRepairAsset("RESERVE-1");
+        String id = createReceiveRequest("RESERVE-1", "李雷");
+
+        assertThat(assetStatus("RESERVE-1")).isEqualTo("领用审批中");
+        assertThat(assetField("RESERVE-1", "approvalRequestId")).isEqualTo(id);
+        assertThat(assetField("RESERVE-1", "owner")).isEqualTo("未分配");
+    }
+
+    @Test
+    void rejectsASecondReceiveRequestForAnAssetReservedByAnotherRequest() throws Exception {
+        insertRepairAsset("RESERVE-DUP-1");
+        createReceiveRequest("RESERVE-DUP-1", "李雷");
+
+        mvc.perform(post("/api/business-data/requests").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"type":"资产领用","applicant":"韩梅梅","asset":"RESERVE-DUP-1","reason":"入职",
+                     "details":{"assetIds":["RESERVE-DUP-1"],"assetCount":1,
+                       "receiveLocation":"杭州公司 / 19幢1楼","receiveDate":"2026-11-27"}}
+                    """))
+            .andExpect(status().isConflict());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM approval_request_record", Integer.class)).isEqualTo(1);
+        assertThat(assetStatus("RESERVE-DUP-1")).isEqualTo("领用审批中");
+    }
+
+    @Test
+    void restoresAnIdleAssetWhenItsReceiveRequestIsRejected() throws Exception {
+        insertRepairAsset("RESERVE-REJECT-1");
+        String id = createReceiveRequest("RESERVE-REJECT-1", "李雷");
+
+        mvc.perform(post("/api/business-data/requests/" + id + "/decision")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"reject\",\"operator\":\"管理员\",\"reason\":\"资料不全\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].status").value("已拒绝"));
+
+        assertThat(assetStatus("RESERVE-REJECT-1")).isEqualTo("空闲");
+        assertThat(assetField("RESERVE-REJECT-1", "approvalRequestId")).isEmpty();
+    }
+
+    @Test
+    void executesAnApprovedReceiveRequestAfterReleasingItsReservation() throws Exception {
+        insertRepairAsset("RESERVE-APPROVE-1");
+        String id = createReceiveRequest("RESERVE-APPROVE-1", "李雷");
+        ObjectMapper mapper = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode document = (com.fasterxml.jackson.databind.node.ObjectNode)
+            mapper.readTree(jdbc.queryForObject(
+                "SELECT document FROM approval_request_record WHERE request_id = ?", String.class, id));
+        document.put("applicantSubject", "li-lei");
+        document.put("applicantDirectorySubject", "dir-li-lei");
+        jdbc.update("UPDATE approval_request_record SET document = ?, applicant_subject = ?, "
+                + "applicant_directory_subject = ? WHERE request_id = ?",
+            document.toString(), "li-lei", "dir-li-lei", id);
+
+        mvc.perform(post("/api/business-data/requests/" + id + "/decision")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"approve\",\"operator\":\"管理员\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].status").value("已完成"));
+
+        assertThat(assetStatus("RESERVE-APPROVE-1")).isIn("领用", "领用待签字");
+        assertThat(assetField("RESERVE-APPROVE-1", "approvalRequestId")).isEmpty();
+    }
+
+    @Test
     void keepsLegacyRequestsDecidableAfterExternalApprovalIsEnabled() throws Exception {
         String response = mvc.perform(post("/api/business-data/requests").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"type\":\"管理员补录\",\"applicant\":\"管理员\",\"asset\":\"历史资产\"}"))
@@ -377,5 +441,22 @@ class BusinessDataControllerTest {
     private String assetStatus(String id) throws Exception {
         String document = jdbc.queryForObject("SELECT document FROM asset_record WHERE asset_id = ?", String.class, id);
         return new ObjectMapper().readTree(document).path("status").asText();
+    }
+
+    private String assetField(String id, String field) throws Exception {
+        String document = jdbc.queryForObject("SELECT document FROM asset_record WHERE asset_id = ?", String.class, id);
+        return new ObjectMapper().readTree(document).path(field).asText();
+    }
+
+    private String createReceiveRequest(String assetId, String applicant) throws Exception {
+        String response = mvc.perform(post("/api/business-data/requests").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"type":"资产领用","applicant":"%s","asset":"%s","reason":"入职",
+                     "details":{"assetIds":["%s"],"assetCount":1,
+                       "receiveLocation":"杭州公司 / 19幢1楼","receiveDate":"2026-11-27"}}
+                    """.formatted(applicant, assetId, assetId)))
+            .andExpect(status().isCreated())
+            .andReturn().getResponse().getContentAsString();
+        return new ObjectMapper().readTree(response).path("item").path("id").asText();
     }
 }

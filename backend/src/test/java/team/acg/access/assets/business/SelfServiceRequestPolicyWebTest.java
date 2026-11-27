@@ -233,7 +233,7 @@ class SelfServiceRequestPolicyWebTest {
             .andReturn().getResponse().getContentAsString();
 
         org.assertj.core.api.Assertions.assertThat(asset("A-BORROW-PENDING").path("status").asText())
-            .isEqualTo("空闲");
+            .isEqualTo("借用审批中");
         String requestId = mapper.readTree(response).path("item").path("id").asText();
         useIdentity(manager());
         mvc.perform(post("/api/business-data/requests/" + requestId + "/decision")
@@ -291,7 +291,7 @@ class SelfServiceRequestPolicyWebTest {
             .andReturn().getResponse().getContentAsString();
 
         org.assertj.core.api.Assertions.assertThat(asset("A-RECEIVE-PENDING").path("status").asText())
-            .isEqualTo("空闲");
+            .isEqualTo("领用审批中");
         mvc.perform(get("/api/business-data"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.values.requests[0].status").value("待审批"));

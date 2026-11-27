@@ -37,7 +37,9 @@ class ApprovedAssetRequestExecutorTest {
         executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
-        verify(assets).requireStatusForApprovedRequest(List.of("A-1"), Set.of("空闲"));
+        verify(assets).requireApprovalReservationForApprovedRequest(
+            List.of("A-1"), "", Set.of("空闲", "领用审批中"));
+        verify(assets).releaseApprovalReservation(List.of("A-1"), "");
         verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture());
         verifyNoInteractions(parties);
         assertThat(fields.getValue().path("receiver").asText()).isEqualTo("李雷");
@@ -144,7 +146,9 @@ class ApprovedAssetRequestExecutorTest {
         executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
-        verify(assets).requireStatusForApprovedRequest(List.of("A-1"), Set.of("空闲"));
+        verify(assets).requireApprovalReservationForApprovedRequest(
+            List.of("A-1"), "", Set.of("空闲", "借用审批中"));
+        verify(assets).releaseApprovalReservation(List.of("A-1"), "");
         verify(assets).execute(eq("borrow"), eq(List.of("A-1")), fields.capture());
         verifyNoInteractions(parties);
         assertThat(fields.getValue().path("borrower").asText()).isEqualTo("李雷");

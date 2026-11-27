@@ -60,8 +60,15 @@ public class ApprovedAssetRequestExecutor {
         ObjectNode fields = mapper.createObjectNode();
         List<String> assetIds = requestAssetIds(item);
         if (Set.of("receive", "borrow").contains(action)) {
+            String requestId = text(item.path("id").asText());
+            Set<String> allowedStatuses = "receive".equals(action)
+                ? Set.of("空闲", "领用审批中") : Set.of("空闲", "借用审批中");
+            assetService.requireApprovalReservationForApprovedRequest(assetIds, requestId, allowedStatuses);
+            // Execution itself moves the asset into its final state, so drop the
+            // reservation before the scope check: self-service scope is defined for
+            // idle assets, and the reservation is part of this same transaction.
+            assetService.releaseApprovalReservation(assetIds, requestId);
             assetService.requireSelfServiceScopeForApprovedRequest(assetIds, item);
-            assetService.requireStatusForApprovedRequest(assetIds, Set.of("空闲"));
         }
         String requestOperator = requestOperatorName(item, operator);
         String requestOperatorSubject = text(item.path("operatorSubject").asText());
