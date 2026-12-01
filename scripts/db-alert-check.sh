@@ -1,0 +1,323 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_DIR="${APP_DIR:-/opt/asset-portal}"
+ENV_FILE="${ENV_FILE:-$APP_DIR/.env}"
+ALERT_ENV_FILE="${ALERT_ENV_FILE:-$APP_DIR/db-alert.env}"
+STATE_DIR="${STATE_DIR:-$APP_DIR/db-alerts}"
+BACKUP_DIR="${BACKUP_DIR:-$APP_DIR/db-backups/mysql}"
+LOG_FILE="${LOG_FILE:-$STATE_DIR/alert.log}"
+
+BACKUP_MAX_AGE_HOURS="${BACKUP_MAX_AGE_HOURS:-110}"
+MIN_BACKUP_BYTES="${MIN_BACKUP_BYTES:-100000}"
+DISK_MAX_PERCENT="${DISK_MAX_PERCENT:-80}"
+CONN_MAX_PERCENT="${CONN_MAX_PERCENT:-80}"
+SLOW_QUERY_DELTA_WARN="${SLOW_QUERY_DELTA_WARN:-10}"
+ALERT_COOLDOWN_MINUTES="${ALERT_COOLDOWN_MINUTES:-30}"
+FEISHU_WEBHOOK_URL="${FEISHU_WEBHOOK_URL:-}"
+FEISHU_WEBHOOK_SECRET="${FEISHU_WEBHOOK_SECRET:-}"
+
+if [[ -f "$ALERT_ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ALERT_ENV_FILE"
+  set +a
+fi
+
+mkdir -p "$STATE_DIR/state"
+chmod 750 "$STATE_DIR" 2>/dev/null || true
+
+MODE=check
+DRY_RUN=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --test) MODE=test ;;
+    --install-cron)
+      script_path="$(readlink -f "$0")"
+      cron_line="*/5 * * * * $script_path >> $STATE_DIR/cron.log 2>&1"
+      tmp_cron="$(mktemp)"
+      (crontab -l 2>/dev/null || true) | grep -v 'db-alert-check.sh' > "$tmp_cron" || true
+      printf '%s\n' "$cron_line" >> "$tmp_cron"
+      crontab "$tmp_cron"
+      rm -f "$tmp_cron"
+      echo "Installed cron: $cron_line"
+      exit 0
+      ;;
+    --help|-h)
+      cat <<'USAGE'
+Usage: db-alert-check.sh [--dry-run|--test|--install-cron]
+  --dry-run       Print checks without sending alerts or changing state.
+  --test          Send one Feishu test message using FEISHU_WEBHOOK_URL.
+  --install-cron  Install or replace the 5-minute cron entry.
+USAGE
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $arg" >&2
+      exit 1
+      ;;
+  esac
+done
+
+log() {
+  local line
+  line="$(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z') $*"
+  printf '%s\n' "$line" >> "$LOG_FILE"
+  printf '%s\n' "$line"
+}
+
+env_value() {
+  grep -m1 "^$1=" "$ENV_FILE" | cut -d= -f2- || true
+}
+
+state_file() {
+  printf '%s/state/%s.state' "$STATE_DIR" "$1"
+}
+
+read_state() {
+  local file
+  file="$(state_file "$1")"
+  STATUS=OK
+  LAST_SENT=0
+  if [[ -f "$file" ]]; then
+    read -r STATUS LAST_SENT < "$file" || true
+  fi
+}
+
+write_state() {
+  printf '%s %s\n' "$2" "$3" > "$(state_file "$1")"
+}
+
+send_alert() {
+  local text="$1"
+  log "$text"
+  if (( DRY_RUN )); then
+    return 0
+  fi
+  if [[ -z "$FEISHU_WEBHOOK_URL" ]]; then
+    log "WARN FEISHU_WEBHOOK_URL 未配置，告警仅写入本地日志"
+    return 0
+  fi
+  local payload response
+  payload="$(printf '%s' "$text" | FEISHU_SECRET="$FEISHU_WEBHOOK_SECRET" python3 -c '
+import base64, hashlib, hmac, json, os, sys, time
+text = sys.stdin.read()
+payload = {"msg_type": "text", "content": {"text": text}}
+secret = os.environ.get("FEISHU_SECRET", "")
+if secret:
+    timestamp = str(int(time.time()))
+    sign = base64.b64encode(hmac.new(f"{timestamp}\n{secret}".encode(), digestmod=hashlib.sha256).digest()).decode()
+    payload["timestamp"] = timestamp
+    payload["sign"] = sign
+print(json.dumps(payload))
+')"
+  response="$(curl -sS --max-time 10 -H 'Content-Type: application/json' -d "$payload" "$FEISHU_WEBHOOK_URL" 2>&1 || true)"
+  if [[ "$response" == *'"code":0'* || "$response" == *'"StatusCode":0'* ]]; then
+    log "飞书告警已发送"
+  else
+    log "ERROR 飞书告警发送失败: $response"
+  fi
+}
+
+emit_alert() {
+  local key="$1" level="$2" title="$3" detail="$4"
+  read_state "$key"
+  local now
+  now="$(date +%s)"
+  if (( DRY_RUN )); then
+    log "[DRY-RUN][$level] $title | $detail"
+    return 0
+  fi
+  if [[ "$STATUS" != FIRING ]]; then
+    send_alert "[资产数据库告警][$level] $(hostname) | $title
+时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')
+详情: $detail"
+    write_state "$key" FIRING "$now"
+  elif (( now - LAST_SENT >= ALERT_COOLDOWN_MINUTES * 60 )); then
+    send_alert "[资产数据库告警][$level][持续] $(hostname) | $title
+时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')
+详情: $detail"
+    write_state "$key" FIRING "$now"
+  fi
+}
+
+clear_alert() {
+  local key="$1" message="$2"
+  read_state "$key"
+  if (( DRY_RUN )); then
+    return 0
+  fi
+  if [[ "$STATUS" == FIRING ]]; then
+    send_alert "[资产数据库告警][恢复] $(hostname) | $message
+时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')"
+  fi
+  write_state "$key" OK "$(date +%s)"
+}
+
+if [[ "$MODE" == test ]]; then
+  if [[ -z "$FEISHU_WEBHOOK_URL" ]]; then
+    echo "FEISHU_WEBHOOK_URL 未配置，请先填写 $ALERT_ENV_FILE" >&2
+    exit 2
+  fi
+  send_alert "[资产数据库告警][测试] $(hostname) | 告警通道测试
+时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')
+说明: 这是一条测试消息，收到即表示数据库告警通道可用。"
+  exit 0
+fi
+
+exec 9>"$STATE_DIR/.lock"
+if ! flock -n 9; then
+  exit 0
+fi
+
+DB_URL="$(env_value DATABASE_URL)"
+DB_USER="$(env_value DATABASE_USER)"
+DB_PASS="$(env_value DATABASE_PASSWORD)"
+
+if [[ -z "$DB_URL" || -z "$DB_USER" || -z "$DB_PASS" ]]; then
+  emit_alert "config" CRITICAL "数据库告警配置不完整" "无法从 $ENV_FILE 读取 DATABASE_URL/DATABASE_USER/DATABASE_PASSWORD"
+  exit 1
+fi
+
+rest="${DB_URL#jdbc:mysql://}"
+hostport="${rest%%/*}"
+dbpart="${rest#*/}"
+DB_NAME="${dbpart%%\?*}"
+DB_HOST="${hostport%%:*}"
+DB_PORT="${hostport##*:}"
+if [[ ! "$DB_PORT" =~ ^[0-9]+$ ]]; then
+  DB_PORT=3306
+fi
+
+db_query() {
+  MYSQL_PWD="$DB_PASS" mysql --protocol=TCP -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" \
+    --batch --skip-column-names --connect-timeout=3 --default-character-set=utf8mb4 -e "$1"
+}
+
+if ! db_error="$(db_query "SELECT 1" 2>&1)"; then
+  first_error="$(printf '%s' "$db_error" | head -n 1)"
+  emit_alert "mysql_down" CRITICAL "MySQL 无法连接" "连接 ${DB_HOST}:${DB_PORT}/${DB_NAME} 失败: ${first_error}"
+else
+  clear_alert "mysql_down" "MySQL 连接已恢复"
+
+  if status="$(db_query "SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected','Slow_queries','Innodb_row_lock_waits')" 2>/dev/null)" \
+    && max_conn="$(db_query "SELECT @@max_connections" 2>/dev/null)"; then
+    threads="$(awk '$1 == "Threads_connected" { print $2 }' <<< "$status")"
+    slow_total="$(awk '$1 == "Slow_queries" { print $2 }' <<< "$status")"
+    lock_waits="$(awk '$1 == "Innodb_row_lock_waits" { print $2 }' <<< "$status")"
+
+    if [[ "$threads" =~ ^[0-9]+$ && "$max_conn" =~ ^[0-9]+$ ]] && (( max_conn > 0 )); then
+      conn_pct=$(( threads * 100 / max_conn ))
+      if (( conn_pct >= CONN_MAX_PERCENT )); then
+        emit_alert "connections" WARNING "MySQL 连接数过高" "当前 ${threads}/${max_conn}（${conn_pct}%），阈值 ${CONN_MAX_PERCENT}%"
+      else
+        clear_alert "connections" "MySQL 连接数已恢复"
+      fi
+    fi
+
+    if [[ "$slow_total" =~ ^[0-9]+$ ]]; then
+      previous_slow=0
+      has_previous_slow=0
+      if [[ -f "$STATE_DIR/slow_queries.prev" ]]; then
+        previous_slow="$(cat "$STATE_DIR/slow_queries.prev" 2>/dev/null || echo 0)"
+        has_previous_slow=1
+      fi
+      if (( has_previous_slow )) && [[ "$previous_slow" =~ ^[0-9]+$ ]] && (( slow_total >= previous_slow )); then
+        slow_delta=$(( slow_total - previous_slow ))
+        if (( slow_delta >= SLOW_QUERY_DELTA_WARN )); then
+          emit_alert "slow_queries" WARNING "MySQL 慢查询突增" "最近一个检查周期新增 ${slow_delta} 条慢查询，累计 ${slow_total} 条"
+        else
+          clear_alert "slow_queries" "MySQL 慢查询增量已恢复"
+        fi
+      fi
+      if (( ! DRY_RUN )); then
+        printf '%s\n' "$slow_total" > "$STATE_DIR/slow_queries.prev"
+      fi
+    fi
+
+    if [[ "$lock_waits" =~ ^[0-9]+$ ]]; then
+      previous_lock=0
+      has_previous_lock=0
+      if [[ -f "$STATE_DIR/lock_waits.prev" ]]; then
+        previous_lock="$(cat "$STATE_DIR/lock_waits.prev" 2>/dev/null || echo 0)"
+        has_previous_lock=1
+      fi
+      if (( has_previous_lock )) && [[ "$previous_lock" =~ ^[0-9]+$ ]] && (( lock_waits >= previous_lock )); then
+        lock_delta=$(( lock_waits - previous_lock ))
+        if (( lock_delta > 0 )); then
+          emit_alert "lock_waits" WARNING "MySQL 出现行锁等待" "最近一个检查周期新增 ${lock_delta} 次行锁等待，累计 ${lock_waits} 次"
+        else
+          clear_alert "lock_waits" "MySQL 行锁等待已恢复"
+        fi
+      fi
+      if (( ! DRY_RUN )); then
+        printf '%s\n' "$lock_waits" > "$STATE_DIR/lock_waits.prev"
+      fi
+    fi
+  fi
+fi
+
+disk_pct="$(df -P "$APP_DIR" | awk 'NR == 2 { gsub(/%/, "", $5); print $5 }')"
+if [[ "$disk_pct" =~ ^[0-9]+$ ]]; then
+  if (( disk_pct >= DISK_MAX_PERCENT )); then
+    disk_level=WARNING
+    if (( disk_pct >= 90 )); then disk_level=CRITICAL; fi
+    emit_alert "disk" "$disk_level" "磁盘使用率过高" "数据盘使用率 ${disk_pct}%，阈值 ${DISK_MAX_PERCENT}%"
+  else
+    clear_alert "disk" "磁盘使用率已恢复"
+  fi
+fi
+
+inode_pct="$(df -Pi "$APP_DIR" | awk 'NR == 2 { gsub(/%/, "", $5); print $5 }')"
+if [[ "$inode_pct" =~ ^[0-9]+$ ]]; then
+  if (( inode_pct >= DISK_MAX_PERCENT )); then
+    emit_alert "inode" WARNING "磁盘 inode 使用率过高" "inode 使用率 ${inode_pct}%，阈值 ${DISK_MAX_PERCENT}%"
+  else
+    clear_alert "inode" "磁盘 inode 使用率已恢复"
+  fi
+fi
+
+latest_backup="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'access_asset-*.sql.gz' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2- || true)"
+if [[ -z "$latest_backup" ]]; then
+  emit_alert "backup_missing" CRITICAL "没有可用的数据库备份" "在 ${BACKUP_DIR} 未找到 access_asset-*.sql.gz"
+else
+  clear_alert "backup_missing" "数据库备份已恢复"
+  backup_mtime="$(stat -c %Y "$latest_backup")"
+  backup_size="$(stat -c %s "$latest_backup")"
+  backup_age_hours=$(( ( $(date +%s) - backup_mtime ) / 3600 ))
+  if (( backup_age_hours > BACKUP_MAX_AGE_HOURS )); then
+    emit_alert "backup_stale" CRITICAL "数据库备份过期" "最新备份 $(basename "$latest_backup") 已 ${backup_age_hours} 小时，阈值 ${BACKUP_MAX_AGE_HOURS} 小时"
+  else
+    clear_alert "backup_stale" "数据库备份时间已恢复"
+  fi
+  if (( backup_size < MIN_BACKUP_BYTES )); then
+    emit_alert "backup_size" CRITICAL "数据库备份文件异常偏小" "最新备份 $(basename "$latest_backup") 仅 ${backup_size} 字节"
+  else
+    clear_alert "backup_size" "数据库备份大小已恢复"
+  fi
+  if ! gzip -t "$latest_backup" 2>/dev/null; then
+    emit_alert "backup_integrity" CRITICAL "数据库备份完整性校验失败" "gzip -t 无法通过: $latest_backup"
+  else
+    clear_alert "backup_integrity" "数据库备份完整性已恢复"
+  fi
+fi
+
+if [[ -f "$BACKUP_DIR/backup.log" ]]; then
+  cutoff="$(date -u -d '48 hours ago' '+%Y-%m-%dT%H:%M:%SZ')"
+  recent_error="$(awk -v cutoff="$cutoff" '$1 >= cutoff && tolower($0) ~ /error/ { line=$0 } END { print line }' "$BACKUP_DIR/backup.log")"
+  if [[ -n "$recent_error" ]]; then
+    emit_alert "backup_log" CRITICAL "最近 48 小时有备份失败记录" "$recent_error"
+  else
+    clear_alert "backup_log" "备份日志未发现最近 48 小时的错误"
+  fi
+fi
+
+health="$(curl -fsS --max-time 5 http://127.0.0.1:5387/actuator/health 2>/dev/null || true)"
+if [[ "$health" == *'"status":"UP"'* ]]; then
+  clear_alert "app_health" "应用健康检查已恢复"
+else
+  emit_alert "app_health" WARNING "应用健康检查异常" "http://127.0.0.1:5387/actuator/health 未返回 UP"
+fi
+
+log "检查完成"
