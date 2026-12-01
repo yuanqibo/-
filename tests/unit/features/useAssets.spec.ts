@@ -355,7 +355,7 @@ describe('useAssets', () => {
     expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-1'])
   })
 
-  it('does not let a stale catalog refresh overwrite a just-committed command', async () => {
+  it('applies the authoritative catalog after a command completes', async () => {
     api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
     const assets = useAssets()
     await assets.load(true)
@@ -365,9 +365,9 @@ describe('useAssets', () => {
     await flushPromises()
     expect(assets.assets.value[0]).toMatchObject({ status: '领用', owner: '张三' })
 
-    // Simulate the full catalog read that used to arrive a few seconds later
-    // from the page activation/focus refresh.
-    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [asset('AST-1', '笔记本', '空闲')], disposedCount: 0 })
+    // Once the command has committed, a later full read is authoritative and
+    // must be applied instead of being blocked by the optimistic grace guard.
+    api.fetchAssetCatalog.mockResolvedValueOnce({ items: [{ ...asset('AST-1', '笔记本', '领用'), owner: '张三', location: '五楼' }], disposedCount: 0 })
     await assets.loadAssets(true)
 
     expect(assets.assets.value[0]).toMatchObject({ status: '领用', owner: '张三', location: '五楼' })
@@ -404,7 +404,7 @@ describe('useAssets', () => {
     expect(assets.assets.value[0]).toMatchObject({ status: '领用', owner: '张三' })
     // The delta re-reads a short overlap so a write committing right after the
     // last revision is not skipped until the next full reconcile.
-    expect(api.fetchAssetChanges).toHaveBeenCalledWith('2026-11-24T23:59:58.000Z')
+    expect(api.fetchAssetChanges).toHaveBeenCalledWith('2026-11-24T23:59:50.000Z')
     expect(api.fetchAssetCatalog).toHaveBeenCalledTimes(1)
   })
 

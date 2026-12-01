@@ -109,8 +109,10 @@ const FOCUS_REFRESH_MIN_INTERVAL_MS = 2_000
 const LOCAL_MUTATION_GRACE_MS = 15_000
 // A write commit can land just after the revision we polled. Re-reading a small
 // overlap makes that row visible immediately instead of at the next reconcile;
-// duplicate rows are merged by id, so the overlap is harmless.
-const DELTA_OVERLAP_MS = 2_000
+// duplicate rows are merged by id, so the overlap is harmless. Keep the window
+// wider than a slow command transaction: updated_at is taken before commit, so
+// a 2s window can step past a row that commits a few seconds later.
+const DELTA_OVERLAP_MS = 10_000
 // Non-managers get a scoped catalog whose membership can shrink after a return.
 // Re-read it on push, throttled only against bursts.
 const SCOPED_REFRESH_MIN_INTERVAL_MS = 5_000
@@ -192,6 +194,10 @@ const markLocalDeletion = (assetIds: string[]): void => {
 
 const clearLocalDeletion = (assetIds: string[]): void => {
   assetIds.forEach((id) => localDeletionUntil.delete(id))
+}
+
+const clearLocalMutation = (assetIds: string[]): void => {
+  assetIds.forEach((id) => localMutationUntil.delete(id))
 }
 
 const isLocallyMutated = (assetId: string): boolean => {
@@ -380,8 +386,8 @@ const updateAssetState = (items: AssetRecord[]): void => {
   state.assets = items.map((item) => {
     const current = currentById.get(item.id)
     if (!current) return item
-    // A local command (including its optimistic rollback) is newer than a
-    // catalog read that raced with it. Do not let the old snapshot win.
+    // A catalog read that started before the command must not paint the
+    // pre-command row back over the optimistic patch.
     if (isLocallyMutated(item.id)) return current
     Object.assign(current, item)
     return current
@@ -984,9 +990,11 @@ const command = async (
         replaceAssets(items)
       }
       // A slow write can outlive the grace period that started with the
-      // optimistic patch. Restart it from completion so the next catalog read
-      // cannot paint a pre-command snapshot over the authoritative response.
-      markLocalMutation(assetIds)
+      // optimistic patch. The response itself is authoritative, so release the
+      // row instead of extending the guard: otherwise a catalog read that
+      // arrives after the commit is ignored and the list keeps the old status
+      // until the next full reconcile or a manual refresh.
+      clearLocalMutation(assetIds)
       publishAssetMutation(assetIds)
 
       // The command response contains every affected asset. Do not block the
