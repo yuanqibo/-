@@ -621,8 +621,9 @@ public class AssetService {
         Instant now = Instant.now();
         repository.replaceAll(replacement, existingRecords, now);
         auditChanges(existing, replacement, now);
-        replacement.stream().filter(asset -> !existing.containsKey(asset.path("id").asText()))
-            .forEach(asset -> recordInitialOperations(asset, trustedActor));
+        recordInitialOperations(replacement.stream()
+            .filter(asset -> !existing.containsKey(asset.path("id").asText()))
+            .toList(), trustedActor);
         return replacement;
     }
 
@@ -871,7 +872,7 @@ public class AssetService {
             .toList();
         assets.addAll(0, created);
         replaceAll(assets);
-        created.forEach(asset -> recordInitialOperations(asset, trustedActor));
+        recordInitialOperations(created, trustedActor);
         return created;
     }
 
@@ -1230,13 +1231,24 @@ public class AssetService {
     }
 
     private void recordInitialOperations(JsonNode created, Actor actor) {
+        operationRepository.createMany(initialOperations(created, actor));
+    }
+
+    private void recordInitialOperations(List<JsonNode> created, Actor actor) {
+        if (created == null || created.isEmpty()) return;
+        List<ObjectNode> operations = new ArrayList<>();
+        for (JsonNode asset : created) operations.addAll(initialOperations(asset, actor));
+        operationRepository.createMany(operations);
+    }
+
+    private List<ObjectNode> initialOperations(JsonNode created, Actor actor) {
         ObjectNode asset = (ObjectNode) created;
         ObjectNode inboundFields = mapper.createObjectNode();
         inboundFields.put("date", date(asset.path("purchaseDate").asText()));
         putActor(inboundFields, actor);
         inboundFields.put("note", asset.path("note").asText(""));
-        operationRepository.create(buildOperation(asset, null, inboundFields,
-            "INBOUND", "ZCRK", "已完成"));
+        List<ObjectNode> operations = new ArrayList<>();
+        operations.add(buildOperation(asset, null, inboundFields, "INBOUND", "ZCRK", "已完成"));
         if (!asset.path("ownerSubject").asText("").isBlank()) {
             ObjectNode assignmentFields = inboundFields.deepCopy();
             assignmentFields.put("receiver", asset.path("owner").asText());
@@ -1247,17 +1259,16 @@ public class AssetService {
                 ObjectNode operation = buildOperation(asset, null, assignmentFields,
                     "BORROW", "JY", "待归还");
                 operation.put("returnOrderId", operationId("GH", operation.path("date").asText()));
-                operationRepository.create(operation);
+                operations.add(operation);
             } else if ("交接待签字".equals(status)) {
                 assignmentFields.put("date", date(asset.path("handoverDate").asText()));
-                operationRepository.create(buildOperation(asset, null, assignmentFields,
-                    "HANDOVER", "JJ", "待签字"));
+                operations.add(buildOperation(asset, null, assignmentFields, "HANDOVER", "JJ", "待签字"));
             } else {
                 assignmentFields.put("date", date(asset.path("receiveDate").asText()));
-                operationRepository.create(buildOperation(asset, null, assignmentFields,
-                    "RECEIVE", "LY", "已完成"));
+                operations.add(buildOperation(asset, null, assignmentFields, "RECEIVE", "LY", "已完成"));
             }
         }
+        return operations;
     }
 
     @Transactional
@@ -2057,17 +2068,22 @@ public class AssetService {
     private void auditChanges(Map<String, JsonNode> existing, List<JsonNode> assets, Instant now) {
         Map<String, JsonNode> current = new HashMap<>();
         assets.forEach(asset -> current.put(asset.path("id").asText(), asset));
+        List<AssetRepository.AuditEntry> entries = new ArrayList<>();
         current.forEach((id, asset) -> {
             JsonNode before = existing.get(id);
             String afterStatus = asset.path("status").asText();
-            if (before == null) repository.appendAudit(id, "CREATE", null, afterStatus, now);
+            if (before == null) entries.add(new AssetRepository.AuditEntry(id, "CREATE", null, afterStatus));
             else if (!before.path("status").asText().equals(afterStatus)) {
-                repository.appendAudit(id, "STATUS_CHANGE", before.path("status").asText(), afterStatus, now);
+                entries.add(new AssetRepository.AuditEntry(id, "STATUS_CHANGE",
+                    before.path("status").asText(), afterStatus));
             }
         });
         existing.forEach((id, asset) -> {
-            if (!current.containsKey(id)) repository.appendAudit(id, "DELETE", asset.path("status").asText(), null, now);
+            if (!current.containsKey(id)) {
+                entries.add(new AssetRepository.AuditEntry(id, "DELETE", asset.path("status").asText(), null));
+            }
         });
+        repository.appendAudits(entries, now);
     }
 
     private String requiredText(JsonNode asset, String field, int maxLength) {

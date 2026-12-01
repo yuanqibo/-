@@ -1,5 +1,6 @@
 package team.acg.access.assets.asset;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,6 +58,25 @@ class AssetRepositoryVersionTest {
         repository.replaceAll(List.of(asset.deepCopy()), current, Instant.now());
 
         assertThat(repository.findAllRecords().get("A-1").version()).isEqualTo(1);
+    }
+
+    @Test
+    void batchesLargeInsertsAndAuditRows() throws Exception {
+        List<JsonNode> assets = new ArrayList<>();
+        for (int index = 0; index < 1200; index++) {
+            assets.add(mapper.readTree("{\"id\":\"B-" + index + "\",\"status\":\"空闲\"}"));
+        }
+        repository.replaceAll(assets, Map.of(), Instant.now());
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM asset_record", Integer.class)).isEqualTo(1200);
+        Map<String, AssetRepository.AssetRecord> current = repository.findAllRecords();
+        assertThat(current).hasSize(1200);
+
+        List<AssetRepository.AuditEntry> entries = current.keySet().stream()
+            .map(id -> new AssetRepository.AuditEntry(id, "CREATE", null, "空闲"))
+            .toList();
+        repository.appendAudits(entries, Instant.now());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM asset_audit_log", Integer.class)).isEqualTo(1200);
     }
 
     @Test

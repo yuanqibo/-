@@ -22,6 +22,13 @@ import java.util.stream.Collectors;
 
 @Repository
 public class AssetRepository {
+    private static final int BATCH_SIZE = 500;
+    private static final String INSERT_ASSET_SQL =
+        "INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)";
+    private static final String INSERT_AUDIT_SQL =
+        "INSERT INTO asset_audit_log (audit_id, asset_id, action, before_status, after_status, changed_at) "
+            + "VALUES (?, ?, ?, ?, ?, ?)";
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
@@ -230,28 +237,50 @@ public class AssetRepository {
             int deleted = jdbc.update("DELETE FROM asset_record WHERE asset_id = ? AND version = ?", id, record.version());
             if (deleted != 1) throw conflict(id);
         }
-        next.forEach((id, asset) -> {
+        List<Object[]> inserts = new ArrayList<>();
+        for (Map.Entry<String, JsonNode> entry : next.entrySet()) {
+            String id = entry.getKey();
+            JsonNode asset = entry.getValue();
             AssetRecord record = existing.get(id);
             if (record == null) {
-                try {
-                    jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
-                        id, asset.path("status").asText(), asset.toString(), 1L, Timestamp.from(now));
-                } catch (DuplicateKeyException error) {
-                    throw conflict(id);
-                }
-                return;
+                inserts.add(new Object[] {
+                    id, asset.path("status").asText(), asset.toString(), 1L, Timestamp.from(now)
+                });
+                continue;
             }
-            if (record.document().equals(asset)) return;
+            if (record.document().equals(asset)) continue;
             int updated = jdbc.update("UPDATE asset_record SET status = ?, document = ?, version = ?, updated_at = ? "
                     + "WHERE asset_id = ? AND version = ?",
                 asset.path("status").asText(), asset.toString(), record.version() + 1, Timestamp.from(now), id, record.version());
             if (updated != 1) throw conflict(id);
-        });
+        }
+        for (int from = 0; from < inserts.size(); from += BATCH_SIZE) {
+            int to = Math.min(from + BATCH_SIZE, inserts.size());
+            try {
+                jdbc.batchUpdate(INSERT_ASSET_SQL, inserts.subList(from, to));
+            } catch (DuplicateKeyException error) {
+                throw conflict(inserts.subList(from, to).stream()
+                    .map(row -> String.valueOf(row[0]))
+                    .collect(Collectors.joining(",")));
+            }
+        }
     }
 
     public void appendAudit(String assetId, String action, String beforeStatus, String afterStatus, Instant now) {
-        jdbc.update("INSERT INTO asset_audit_log (audit_id, asset_id, action, before_status, after_status, changed_at) VALUES (?, ?, ?, ?, ?, ?)",
-            java.util.UUID.randomUUID().toString(), assetId, action, beforeStatus, afterStatus, Timestamp.from(now));
+        appendAudits(List.of(new AuditEntry(assetId, action, beforeStatus, afterStatus)), now);
+    }
+
+    public void appendAudits(List<AuditEntry> entries, Instant now) {
+        if (entries == null || entries.isEmpty()) return;
+        List<Object[]> rows = entries.stream()
+            .map(entry -> new Object[] {
+                java.util.UUID.randomUUID().toString(), entry.assetId(), entry.action(),
+                entry.beforeStatus(), entry.afterStatus(), Timestamp.from(now)
+            })
+            .toList();
+        for (int from = 0; from < rows.size(); from += BATCH_SIZE) {
+            jdbc.batchUpdate(INSERT_AUDIT_SQL, rows.subList(from, Math.min(from + BATCH_SIZE, rows.size())));
+        }
     }
 
     public int deleteAuditHistory() {
@@ -271,4 +300,6 @@ public class AssetRepository {
     }
 
     public record AssetRecord(JsonNode document, long version) {}
+
+    public record AuditEntry(String assetId, String action, String beforeStatus, String afterStatus) {}
 }

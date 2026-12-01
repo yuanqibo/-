@@ -14,6 +14,11 @@ import java.util.function.Consumer;
 
 @Repository
 public class AssetOperationRepository {
+    private static final int BATCH_SIZE = 500;
+    private static final String INSERT_SQL = "INSERT INTO asset_operation_record "
+        + "(operation_id, asset_id, operation_type, operation_status, party_subject, previous_party_subject, "
+        + "document, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
@@ -45,14 +50,23 @@ public class AssetOperationRepository {
     }
 
     public void create(ObjectNode operation) {
+        createMany(List.of(operation));
+    }
+
+    public void createMany(List<ObjectNode> operations) {
+        if (operations == null || operations.isEmpty()) return;
         Instant now = Instant.now();
-        jdbc.update("INSERT INTO asset_operation_record "
-                + "(operation_id, asset_id, operation_type, operation_status, party_subject, previous_party_subject, "
-                + "document, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            operation.path("id").asText(), operation.path("assetId").asText(), operation.path("type").asText(),
-            operation.path("status").asText(), operation.path("partySubject").asText(""),
-            operation.path("previousPartySubject").asText(""), operation.toString(), 1L,
-            Timestamp.from(now), Timestamp.from(now));
+        List<Object[]> rows = operations.stream()
+            .map(operation -> new Object[] {
+                operation.path("id").asText(), operation.path("assetId").asText(), operation.path("type").asText(),
+                operation.path("status").asText(), operation.path("partySubject").asText(""),
+                operation.path("previousPartySubject").asText(""), operation.toString(), 1L,
+                Timestamp.from(now), Timestamp.from(now)
+            })
+            .toList();
+        for (int from = 0; from < rows.size(); from += BATCH_SIZE) {
+            jdbc.batchUpdate(INSERT_SQL, rows.subList(from, Math.min(from + BATCH_SIZE, rows.size())));
+        }
     }
 
     public List<ObjectNode> findAll() {

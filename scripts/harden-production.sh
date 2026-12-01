@@ -127,6 +127,10 @@ install -d -m 0755 "$(dirname "$mysql_dropin")"
 cat > "$mysql_dropin" <<EOF
 [mysqld]
 bind-address = 127.0.0.1,$SERVER_IP
+slow_query_log = 1
+long_query_time = 2
+log_output = FILE
+slow_query_log_file = /var/log/mysql/asset-portal-slow.log
 EOF
 
 mysql --protocol=socket -e "ALTER USER '${DB_USER}'@'%' REQUIRE SSL ACCOUNT LOCK; FLUSH PRIVILEGES;"
