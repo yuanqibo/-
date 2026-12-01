@@ -14,8 +14,16 @@ DISK_MAX_PERCENT="${DISK_MAX_PERCENT:-80}"
 CONN_MAX_PERCENT="${CONN_MAX_PERCENT:-80}"
 SLOW_QUERY_DELTA_WARN="${SLOW_QUERY_DELTA_WARN:-10}"
 ALERT_COOLDOWN_MINUTES="${ALERT_COOLDOWN_MINUTES:-30}"
+CHECK_INTERVAL_MINUTES="${CHECK_INTERVAL_MINUTES:-5}"
+BUFFER_POOL_WARN_PERCENT="${BUFFER_POOL_WARN_PERCENT:-85}"
+BUFFER_POOL_CONSECUTIVE="${BUFFER_POOL_CONSECUTIVE:-2}"
 FEISHU_WEBHOOK_URL="${FEISHU_WEBHOOK_URL:-}"
 FEISHU_WEBHOOK_SECRET="${FEISHU_WEBHOOK_SECRET:-}"
+DISPLAY_DB_HOST="${DISPLAY_DB_HOST:-}"
+
+DB_HOST=""
+DB_PORT="3306"
+DB_NAME=""
 
 if [[ -f "$ALERT_ENV_FILE" ]]; then
   set -a
@@ -30,6 +38,7 @@ chmod 750 "$STATE_DIR" 2>/dev/null || true
 declare -a ALERT_ITEMS=()
 declare -a RECOVERY_ITEMS=()
 declare -a PENDING_STATES=()
+TODAY_SLOW_QUERY=""
 
 MODE=check
 DRY_RUN=0
@@ -93,6 +102,60 @@ write_state() {
   printf '%s %s\n' "$2" "$3" > "$(state_file "$1")"
 }
 
+bump_hits() {
+  local key="$1" file count=0
+  file="$STATE_DIR/hits-$key"
+  if [[ -f "$file" ]]; then
+    count="$(cat "$file" 2>/dev/null || echo 0)"
+  fi
+  [[ "$count" =~ ^[0-9]+$ ]] || count=0
+  count=$((count + 1))
+  if (( ! DRY_RUN )); then
+    printf '%s\n' "$count" > "$file"
+  fi
+  printf '%s' "$count"
+}
+
+reset_hits() {
+  if (( ! DRY_RUN )); then
+    rm -f "$STATE_DIR/hits-$1" 2>/dev/null || true
+  fi
+}
+
+format_number() {
+  local value="$1"
+  if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+    printf '%s' "$value"
+    return 0
+  fi
+  printf '%s' "$value" | rev | sed 's/\([0-9]\{3\}\)/\1,/g' | sed 's/,$//' | rev
+}
+
+count_today_slow_queries() {
+  local file="$1"
+  local local_start local_now utc_start utc_now
+  local_start="$(TZ=Asia/Shanghai date '+%Y-%m-%dT00:00:00')"
+  local_now="$(TZ=Asia/Shanghai date '+%Y-%m-%dT%H:%M:%S')"
+  utc_start="$(TZ=Asia/Shanghai date -u -d 'today 00:00' '+%Y-%m-%dT%H:%M:%S' 2>/dev/null || true)"
+  utc_now="$(date -u '+%Y-%m-%dT%H:%M:%S')"
+  [[ -n "$utc_start" ]] || return 0
+
+  awk -v local_start="$local_start" -v local_now="$local_now" \
+    -v utc_start="$utc_start" -v utc_now="$utc_now" '
+    /^# Time: / {
+      ts = $3
+      utc = (ts ~ /Z$/)
+      ts = substr(ts, 1, 19)
+      if (utc) {
+        if (ts >= utc_start && ts <= utc_now) count++
+      } else if (ts >= local_start && ts <= local_now) {
+        count++
+      }
+    }
+    END { print count + 0 }
+  ' "$file" 2>/dev/null || true
+}
+
 send_message() {
   local text="$1"
   log "$text"
@@ -140,18 +203,29 @@ apply_pending_states() {
 
 emit_alert() {
   local key="$1" level="$2" title="$3" detail="$4"
+  local hit_override="${5:-}"
   read_state "$key"
   local now
   now="$(date +%s)"
+  local hits
+  if [[ -n "$hit_override" ]]; then
+    hits="$hit_override"
+    if (( ! DRY_RUN )); then
+      printf '%s\n' "$hits" > "$STATE_DIR/hits-$key"
+    fi
+  else
+    hits="$(bump_hits "$key")"
+  fi
+  local full_detail="${detail}"$'\n'"连续命中: ${hits} 次（约 $((hits * CHECK_INTERVAL_MINUTES)) 分钟）"
   if (( DRY_RUN )); then
-    ALERT_ITEMS+=("[$level] $title"$'\n'"   $detail")
+    ALERT_ITEMS+=("${title}"$'\n'"${full_detail}")
     return 0
   fi
   if [[ "$STATUS" != FIRING ]]; then
-    ALERT_ITEMS+=("[$level] $title"$'\n'"   $detail")
+    ALERT_ITEMS+=("${title}"$'\n'"${full_detail}")
     queue_state "$key" FIRING "$now"
   elif (( now - LAST_SENT >= ALERT_COOLDOWN_MINUTES * 60 )); then
-    ALERT_ITEMS+=("[$level][持续] $title"$'\n'"   $detail")
+    ALERT_ITEMS+=("${title}（持续）"$'\n'"${full_detail}")
     queue_state "$key" FIRING "$now"
   fi
 }
@@ -159,6 +233,7 @@ emit_alert() {
 clear_alert() {
   local key="$1" message="$2"
   read_state "$key"
+  reset_hits "$key"
   if (( DRY_RUN )); then
     if [[ "$STATUS" == FIRING ]]; then
       RECOVERY_ITEMS+=("$message")
@@ -172,34 +247,37 @@ clear_alert() {
 }
 
 flush_notifications() {
-  local message item index
+  local message item index display_host display_db
   if (( ${#ALERT_ITEMS[@]} == 0 && ${#RECOVERY_ITEMS[@]} == 0 )); then
     log "检查完成"
     return 0
   fi
-  if (( ${#ALERT_ITEMS[@]} > 0 && ${#RECOVERY_ITEMS[@]} > 0 )); then
-    message="[资产数据库告警] $(hostname) | ${#ALERT_ITEMS[@]} 项异常，${#RECOVERY_ITEMS[@]} 项恢复"
-  elif (( ${#ALERT_ITEMS[@]} > 0 )); then
-    message="[资产数据库告警] $(hostname) | ${#ALERT_ITEMS[@]} 项异常"
-  else
-    message="[资产数据库告警][恢复] $(hostname) | ${#RECOVERY_ITEMS[@]} 项恢复"
-  fi
-  message+=$'\n'"时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')"
+  display_host="${DISPLAY_DB_HOST:-$DB_HOST}"
+  [[ -n "$display_host" ]] || display_host="$(hostname)"
+  display_db="${DB_NAME:-unknown}"
+
+  message="MySQL 告警"
+  message+=$'\n'"时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
+  message+=$'\n'"主机: ${display_host}:${DB_PORT:-3306}"
+  message+=$'\n'"数据库: ${display_db}"
   if (( ${#ALERT_ITEMS[@]} > 0 )); then
-    message+=$'\n\n异常:'
+    message+=$'\n'"异常: ${#ALERT_ITEMS[@]} 项"
     index=0
     for item in "${ALERT_ITEMS[@]}"; do
       index=$((index + 1))
-      message+=$'\n'"${index}. ${item}"
+      message+=$'\n\n'"${index}. MySQL 信息: ${item}"
     done
   fi
   if (( ${#RECOVERY_ITEMS[@]} > 0 )); then
-    message+=$'\n\n恢复:'
+    message+=$'\n'"恢复: ${#RECOVERY_ITEMS[@]} 项"
     index=0
     for item in "${RECOVERY_ITEMS[@]}"; do
       index=$((index + 1))
-      message+=$'\n'"${index}. ${item}"
+      message+=$'\n\n'"${index}. ${item}"
     done
+  fi
+  if [[ -n "$TODAY_SLOW_QUERY" && "$TODAY_SLOW_QUERY" =~ ^[0-9]+$ ]]; then
+    message+=$'\n\n'"今日慢查询: ${TODAY_SLOW_QUERY} 条"
   fi
   if send_message "$message"; then
     apply_pending_states
@@ -214,8 +292,8 @@ if [[ "$MODE" == test ]]; then
     echo "FEISHU_WEBHOOK_URL 未配置，请先填写 $ALERT_ENV_FILE" >&2
     exit 2
   fi
-  send_message "[资产数据库告警][测试] $(hostname) | 告警通道测试
-时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')
+  send_message "MySQL 告警
+时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
 说明: 这是一条测试消息，收到即表示数据库告警通道可用。"
   exit 0
 fi
@@ -231,6 +309,7 @@ DB_PASS="$(env_value DATABASE_PASSWORD)"
 
 if [[ -z "$DB_URL" || -z "$DB_USER" || -z "$DB_PASS" ]]; then
   emit_alert "config" CRITICAL "数据库告警配置不完整" "无法从 $ENV_FILE 读取 DATABASE_URL/DATABASE_USER/DATABASE_PASSWORD"
+  flush_notifications
   exit 1
 fi
 
@@ -243,6 +322,11 @@ DB_PORT="${hostport##*:}"
 if [[ ! "$DB_PORT" =~ ^[0-9]+$ ]]; then
   DB_PORT=3306
 fi
+
+if [[ -z "$DISPLAY_DB_HOST" ]]; then
+  DISPLAY_DB_HOST="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
+fi
+[[ -n "$DISPLAY_DB_HOST" ]] || DISPLAY_DB_HOST="$DB_HOST"
 
 db_query() {
   MYSQL_PWD="$DB_PASS" mysql --protocol=TCP -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" \
@@ -307,6 +391,44 @@ else
       fi
       if (( ! DRY_RUN )); then
         printf '%s\n' "$lock_waits" > "$STATE_DIR/lock_waits.prev"
+      fi
+    fi
+
+    slow_log_file="$(db_query "SELECT @@slow_query_log_file" 2>/dev/null || true)"
+    if [[ -n "$slow_log_file" ]]; then
+      if [[ "$slow_log_file" != /* ]]; then
+        datadir="$(db_query "SELECT @@datadir" 2>/dev/null || true)"
+        slow_log_file="${datadir%/}/${slow_log_file}"
+      fi
+      if [[ -r "$slow_log_file" ]]; then
+        TODAY_SLOW_QUERY="$(count_today_slow_queries "$slow_log_file")"
+      else
+        log "WARN 无法读取慢查询日志: $slow_log_file"
+      fi
+    fi
+  fi
+
+  buffer_status="$(db_query "SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_buffer_pool_pages_total','Innodb_buffer_pool_pages_free','Innodb_buffer_pool_pages_data')" 2>/dev/null || true)"
+  if [[ -n "$buffer_status" ]]; then
+    pages_total="$(awk '$1 == "Innodb_buffer_pool_pages_total" { print $2 }' <<< "$buffer_status")"
+    pages_free="$(awk '$1 == "Innodb_buffer_pool_pages_free" { print $2 }' <<< "$buffer_status")"
+    pages_data="$(awk '$1 == "Innodb_buffer_pool_pages_data" { print $2 }' <<< "$buffer_status")"
+    if [[ "$pages_total" =~ ^[0-9]+$ && "$pages_free" =~ ^[0-9]+$ && "$pages_data" =~ ^[0-9]+$ ]] && (( pages_total > 0 )); then
+      buffer_pct="$(awk -v data="$pages_data" -v total="$pages_total" 'BEGIN { printf "%.2f", data * 100 / total }')"
+      if awk -v pct="$buffer_pct" -v limit="$BUFFER_POOL_WARN_PERCENT" 'BEGIN { exit !(pct >= limit) }'; then
+        buffer_hits="$(bump_hits buffer_pool)"
+        if (( buffer_hits >= BUFFER_POOL_CONSECUTIVE )); then
+          emit_alert "buffer_pool" WARNING \
+            "Buffer pool 使用率连续 ${BUFFER_POOL_CONSECUTIVE} 次超过 ${BUFFER_POOL_WARN_PERCENT}%" \
+            "当前使用率: ${buffer_pct}%
+告警阈值: ${BUFFER_POOL_WARN_PERCENT}%
+缓存页: 总计 $(format_number "$pages_total") / 空闲 $(format_number "$pages_free") / 数据页 $(format_number "$pages_data")" \
+            "$buffer_hits"
+        else
+          log "Buffer pool 使用率 ${buffer_pct}%，连续命中 ${buffer_hits}/${BUFFER_POOL_CONSECUTIVE}，未达告警条件"
+        fi
+      else
+        clear_alert "buffer_pool" "Buffer pool 使用率已恢复（当前 ${buffer_pct}%）"
       fi
     fi
   fi
