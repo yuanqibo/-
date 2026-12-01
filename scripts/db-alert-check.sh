@@ -27,6 +27,10 @@ fi
 mkdir -p "$STATE_DIR/state"
 chmod 750 "$STATE_DIR" 2>/dev/null || true
 
+declare -a ALERT_ITEMS=()
+declare -a RECOVERY_ITEMS=()
+declare -a PENDING_STATES=()
+
 MODE=check
 DRY_RUN=0
 for arg in "$@"; do
@@ -89,7 +93,7 @@ write_state() {
   printf '%s %s\n' "$2" "$3" > "$(state_file "$1")"
 }
 
-send_alert() {
+send_message() {
   local text="$1"
   log "$text"
   if (( DRY_RUN )); then
@@ -117,7 +121,21 @@ print(json.dumps(payload))
     log "飞书告警已发送"
   else
     log "ERROR 飞书告警发送失败: $response"
+    return 1
   fi
+}
+
+queue_state() {
+  PENDING_STATES+=("$1|$2|$3")
+}
+
+apply_pending_states() {
+  local entry key status epoch
+  for entry in "${PENDING_STATES[@]}"; do
+    IFS='|' read -r key status epoch <<< "$entry"
+    write_state "$key" "$status" "$epoch"
+  done
+  PENDING_STATES=()
 }
 
 emit_alert() {
@@ -126,19 +144,15 @@ emit_alert() {
   local now
   now="$(date +%s)"
   if (( DRY_RUN )); then
-    log "[DRY-RUN][$level] $title | $detail"
+    ALERT_ITEMS+=("[$level] $title"$'\n'"   $detail")
     return 0
   fi
   if [[ "$STATUS" != FIRING ]]; then
-    send_alert "[资产数据库告警][$level] $(hostname) | $title
-时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')
-详情: $detail"
-    write_state "$key" FIRING "$now"
+    ALERT_ITEMS+=("[$level] $title"$'\n'"   $detail")
+    queue_state "$key" FIRING "$now"
   elif (( now - LAST_SENT >= ALERT_COOLDOWN_MINUTES * 60 )); then
-    send_alert "[资产数据库告警][$level][持续] $(hostname) | $title
-时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')
-详情: $detail"
-    write_state "$key" FIRING "$now"
+    ALERT_ITEMS+=("[$level][持续] $title"$'\n'"   $detail")
+    queue_state "$key" FIRING "$now"
   fi
 }
 
@@ -146,13 +160,53 @@ clear_alert() {
   local key="$1" message="$2"
   read_state "$key"
   if (( DRY_RUN )); then
+    if [[ "$STATUS" == FIRING ]]; then
+      RECOVERY_ITEMS+=("$message")
+    fi
     return 0
   fi
   if [[ "$STATUS" == FIRING ]]; then
-    send_alert "[资产数据库告警][恢复] $(hostname) | $message
-时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')"
+    RECOVERY_ITEMS+=("$message")
+    queue_state "$key" OK "$(date +%s)"
   fi
-  write_state "$key" OK "$(date +%s)"
+}
+
+flush_notifications() {
+  local message item index
+  if (( ${#ALERT_ITEMS[@]} == 0 && ${#RECOVERY_ITEMS[@]} == 0 )); then
+    log "检查完成"
+    return 0
+  fi
+  if (( ${#ALERT_ITEMS[@]} > 0 && ${#RECOVERY_ITEMS[@]} > 0 )); then
+    message="[资产数据库告警] $(hostname) | ${#ALERT_ITEMS[@]} 项异常，${#RECOVERY_ITEMS[@]} 项恢复"
+  elif (( ${#ALERT_ITEMS[@]} > 0 )); then
+    message="[资产数据库告警] $(hostname) | ${#ALERT_ITEMS[@]} 项异常"
+  else
+    message="[资产数据库告警][恢复] $(hostname) | ${#RECOVERY_ITEMS[@]} 项恢复"
+  fi
+  message+=$'\n'"时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')"
+  if (( ${#ALERT_ITEMS[@]} > 0 )); then
+    message+=$'\n\n异常:'
+    index=0
+    for item in "${ALERT_ITEMS[@]}"; do
+      index=$((index + 1))
+      message+=$'\n'"${index}. ${item}"
+    done
+  fi
+  if (( ${#RECOVERY_ITEMS[@]} > 0 )); then
+    message+=$'\n\n恢复:'
+    index=0
+    for item in "${RECOVERY_ITEMS[@]}"; do
+      index=$((index + 1))
+      message+=$'\n'"${index}. ${item}"
+    done
+  fi
+  if send_message "$message"; then
+    apply_pending_states
+  else
+    log "WARN 状态未更新，下个检查周期会重试"
+  fi
+  log "检查完成"
 }
 
 if [[ "$MODE" == test ]]; then
@@ -160,7 +214,7 @@ if [[ "$MODE" == test ]]; then
     echo "FEISHU_WEBHOOK_URL 未配置，请先填写 $ALERT_ENV_FILE" >&2
     exit 2
   fi
-  send_alert "[资产数据库告警][测试] $(hostname) | 告警通道测试
+  send_message "[资产数据库告警][测试] $(hostname) | 告警通道测试
 时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S %Z')
 说明: 这是一条测试消息，收到即表示数据库告警通道可用。"
   exit 0
@@ -320,4 +374,4 @@ else
   emit_alert "app_health" WARNING "应用健康检查异常" "http://127.0.0.1:5387/actuator/health 未返回 UP"
 fi
 
-log "检查完成"
+flush_notifications
