@@ -15,7 +15,8 @@ CONN_MAX_PERCENT="${CONN_MAX_PERCENT:-80}"
 SLOW_QUERY_DELTA_WARN="${SLOW_QUERY_DELTA_WARN:-10}"
 ALERT_COOLDOWN_MINUTES="${ALERT_COOLDOWN_MINUTES:-30}"
 CHECK_INTERVAL_MINUTES="${CHECK_INTERVAL_MINUTES:-5}"
-BUFFER_POOL_WARN_PERCENT="${BUFFER_POOL_WARN_PERCENT:-85}"
+BUFFER_POOL_WAIT_FREE_DELTA_WARN="${BUFFER_POOL_WAIT_FREE_DELTA_WARN:-20}"
+BUFFER_POOL_HIT_WARN_PERCENT="${BUFFER_POOL_HIT_WARN_PERCENT:-99}"
 BUFFER_POOL_CONSECUTIVE="${BUFFER_POOL_CONSECUTIVE:-2}"
 FEISHU_WEBHOOK_URL="${FEISHU_WEBHOOK_URL:-}"
 FEISHU_WEBHOOK_SECRET="${FEISHU_WEBHOOK_SECRET:-}"
@@ -408,27 +409,62 @@ else
     fi
   fi
 
-  buffer_status="$(db_query "SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_buffer_pool_pages_total','Innodb_buffer_pool_pages_free','Innodb_buffer_pool_pages_data')" 2>/dev/null || true)"
+  # A high buffer-pool occupancy is the expected steady state: InnoDB fills
+  # free pages with hot data. Alert on real pressure instead: pages evicted
+  # while waiting for a free slot, or a drop in the logical-read hit rate.
+  buffer_status="$(db_query "SHOW GLOBAL STATUS WHERE Variable_name IN ('Innodb_buffer_pool_pages_total','Innodb_buffer_pool_pages_free','Innodb_buffer_pool_pages_data','Innodb_buffer_pool_wait_free','Innodb_buffer_pool_reads','Innodb_buffer_pool_read_requests')" 2>/dev/null || true)"
   if [[ -n "$buffer_status" ]]; then
     pages_total="$(awk '$1 == "Innodb_buffer_pool_pages_total" { print $2 }' <<< "$buffer_status")"
     pages_free="$(awk '$1 == "Innodb_buffer_pool_pages_free" { print $2 }' <<< "$buffer_status")"
     pages_data="$(awk '$1 == "Innodb_buffer_pool_pages_data" { print $2 }' <<< "$buffer_status")"
-    if [[ "$pages_total" =~ ^[0-9]+$ && "$pages_free" =~ ^[0-9]+$ && "$pages_data" =~ ^[0-9]+$ ]] && (( pages_total > 0 )); then
+    wait_free="$(awk '$1 == "Innodb_buffer_pool_wait_free" { print $2 }' <<< "$buffer_status")"
+    pool_reads="$(awk '$1 == "Innodb_buffer_pool_reads" { print $2 }' <<< "$buffer_status")"
+    pool_read_requests="$(awk '$1 == "Innodb_buffer_pool_read_requests" { print $2 }' <<< "$buffer_status")"
+    if [[ "$pages_total" =~ ^[0-9]+$ && "$pages_free" =~ ^[0-9]+$ && "$pages_data" =~ ^[0-9]+$ \
+      && "$wait_free" =~ ^[0-9]+$ && "$pool_reads" =~ ^[0-9]+$ && "$pool_read_requests" =~ ^[0-9]+$ ]] \
+      && (( pages_total > 0 && pool_read_requests > 0 )); then
       buffer_pct="$(awk -v data="$pages_data" -v total="$pages_total" 'BEGIN { printf "%.2f", data * 100 / total }')"
-      if awk -v pct="$buffer_pct" -v limit="$BUFFER_POOL_WARN_PERCENT" 'BEGIN { exit !(pct >= limit) }'; then
+      hit_pct="$(awk -v reads="$pool_reads" -v requests="$pool_read_requests" 'BEGIN { printf "%.4f", (1 - reads / requests) * 100 }')"
+
+      wait_delta=0
+      if [[ -f "$STATE_DIR/buffer_pool_wait_free.prev" ]]; then
+        previous_wait="$(cat "$STATE_DIR/buffer_pool_wait_free.prev" 2>/dev/null || echo 0)"
+        if [[ "$previous_wait" =~ ^[0-9]+$ ]] && (( wait_free >= previous_wait )); then
+          wait_delta=$(( wait_free - previous_wait ))
+        fi
+      fi
+      if (( ! DRY_RUN )); then
+        printf '%s\n' "$wait_free" > "$STATE_DIR/buffer_pool_wait_free.prev"
+      fi
+
+      buffer_pressure=""
+      if (( wait_delta >= BUFFER_POOL_WAIT_FREE_DELTA_WARN )); then
+        buffer_pressure="最近一个检查周期新增等待空闲页 ${wait_delta} 次（阈值 ${BUFFER_POOL_WAIT_FREE_DELTA_WARN}）"
+      fi
+      if (( pool_read_requests >= 10000 )) \
+        && awk -v hit="$hit_pct" -v limit="$BUFFER_POOL_HIT_WARN_PERCENT" 'BEGIN { exit !(hit < limit) }'; then
+        if [[ -n "$buffer_pressure" ]]; then
+          buffer_pressure+="；"
+        fi
+        buffer_pressure+="命中率 ${hit_pct}% 低于 ${BUFFER_POOL_HIT_WARN_PERCENT}%"
+      fi
+
+      if [[ -n "$buffer_pressure" ]]; then
         buffer_hits="$(bump_hits buffer_pool)"
         if (( buffer_hits >= BUFFER_POOL_CONSECUTIVE )); then
           emit_alert "buffer_pool" WARNING \
-            "Buffer pool 使用率连续 ${BUFFER_POOL_CONSECUTIVE} 次超过 ${BUFFER_POOL_WARN_PERCENT}%" \
-            "当前使用率: ${buffer_pct}%
-告警阈值: ${BUFFER_POOL_WARN_PERCENT}%
-缓存页: 总计 $(format_number "$pages_total") / 空闲 $(format_number "$pages_free") / 数据页 $(format_number "$pages_data")" \
+            "Buffer pool 出现真实压力" \
+            "使用率: ${buffer_pct}%（仅作参考，不作为告警条件）
+命中率: ${hit_pct}%
+${buffer_pressure}
+缓存页: 总计 $(format_number "$pages_total") / 空闲 $(format_number "$pages_free") / 数据页 $(format_number "$pages_data")
+等待空闲页累计: $(format_number "$wait_free")" \
             "$buffer_hits"
         else
-          log "Buffer pool 使用率 ${buffer_pct}%，连续命中 ${buffer_hits}/${BUFFER_POOL_CONSECUTIVE}，未达告警条件"
+          log "Buffer pool 压力命中 ${buffer_hits}/${BUFFER_POOL_CONSECUTIVE}：${buffer_pressure}"
         fi
       else
-        clear_alert "buffer_pool" "Buffer pool 使用率已恢复（当前 ${buffer_pct}%）"
+        clear_alert "buffer_pool" "Buffer pool 压力已恢复（使用率 ${buffer_pct}%，命中率 ${hit_pct}%，等待空闲页增量 ${wait_delta}）"
       fi
     fi
   fi
