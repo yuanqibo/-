@@ -40,6 +40,13 @@ declare -a ALERT_ITEMS=()
 declare -a RECOVERY_ITEMS=()
 declare -a PENDING_STATES=()
 TODAY_SLOW_QUERY=""
+HOST_CPU_PERCENT=""
+HOST_MEM_PERCENT=""
+HOST_MEM_USED=""
+HOST_MEM_TOTAL=""
+MYSQL_CPU_PERCENT=""
+MYSQL_MEM_PERCENT=""
+MYSQL_MEM_USED=""
 
 MODE=check
 DRY_RUN=0
@@ -157,6 +164,96 @@ count_today_slow_queries() {
   ' "$file" 2>/dev/null || true
 }
 
+human_kb() {
+  awk -v kb="$1" 'BEGIN {
+    if (kb >= 1048576) printf "%.1f GB", kb / 1048576;
+    else if (kb >= 1024) printf "%.1f MB", kb / 1024;
+    else printf "%d KB", kb;
+  }'
+}
+
+cpu_sample() {
+  awk '/^cpu / {
+    total = 0
+    for (i = 2; i <= 9; i++) total += $i
+    idle = $5 + $6
+    print total, idle
+  }' /proc/stat 2>/dev/null || true
+}
+
+proc_cpu_ticks() {
+  local pid="$1" line rest
+  [[ -r "/proc/$pid/stat" ]] || return 1
+  line="$(cat "/proc/$pid/stat" 2>/dev/null)" || return 1
+  rest="${line##*) }"
+  awk '{ print $12 + $13 }' <<< "$rest"
+}
+
+collect_resource_metrics() {
+  local t1="" i1="" t2="" i2="" host_dt host_di
+  local pid="" ticks1="" ticks2="" tick_hz interval=1
+  local mem_total_kb="" mem_avail_kb="" rss_kb=""
+
+  read -r t1 i1 < <(cpu_sample) || true
+  pid="$(pgrep -x mysqld 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$pid" ]]; then
+    ticks1="$(proc_cpu_ticks "$pid" 2>/dev/null || true)"
+  fi
+  sleep "$interval"
+  read -r t2 i2 < <(cpu_sample) || true
+
+  if [[ "$t1" =~ ^[0-9]+$ && "$i1" =~ ^[0-9]+$ && "$t2" =~ ^[0-9]+$ && "$i2" =~ ^[0-9]+$ ]]; then
+    host_dt=$((t2 - t1))
+    host_di=$((i2 - i1))
+    if (( host_dt > 0 )); then
+      HOST_CPU_PERCENT="$(awk -v dt="$host_dt" -v di="$host_di" 'BEGIN { printf "%.1f", (dt - di) * 100 / dt }')"
+    fi
+  fi
+
+  if [[ -n "$pid" && "$ticks1" =~ ^[0-9]+$ && -r "/proc/$pid/stat" ]]; then
+    ticks2="$(proc_cpu_ticks "$pid" 2>/dev/null || true)"
+    tick_hz="$(getconf CLK_TCK 2>/dev/null || echo 100)"
+    if [[ "$ticks2" =~ ^[0-9]+$ && "$tick_hz" =~ ^[0-9]+$ ]] && (( ticks2 >= ticks1 && tick_hz > 0 )); then
+      MYSQL_CPU_PERCENT="$(awk -v d="$((ticks2 - ticks1))" -v hz="$tick_hz" -v sec="$interval" 'BEGIN { printf "%.1f", d * 100 / hz / sec }')"
+    fi
+  fi
+
+  mem_total_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null || true)"
+  mem_avail_kb="$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo 2>/dev/null || true)"
+  if [[ "$mem_total_kb" =~ ^[0-9]+$ && "$mem_avail_kb" =~ ^[0-9]+$ ]] && (( mem_total_kb > 0 )); then
+    HOST_MEM_PERCENT="$(awk -v total="$mem_total_kb" -v avail="$mem_avail_kb" 'BEGIN { printf "%.1f", (total - avail) * 100 / total }')"
+    HOST_MEM_USED="$(human_kb "$((mem_total_kb - mem_avail_kb))")"
+    HOST_MEM_TOTAL="$(human_kb "$mem_total_kb")"
+  fi
+
+  if [[ -n "$pid" && -r "/proc/$pid/status" ]]; then
+    rss_kb="$(awk '/^VmRSS:/ { print $2 }' "/proc/$pid/status" 2>/dev/null || true)"
+    if [[ "$rss_kb" =~ ^[0-9]+$ ]]; then
+      MYSQL_MEM_USED="$(human_kb "$rss_kb")"
+      if [[ "$mem_total_kb" =~ ^[0-9]+$ ]] && (( mem_total_kb > 0 )); then
+        MYSQL_MEM_PERCENT="$(awk -v rss="$rss_kb" -v total="$mem_total_kb" 'BEGIN { printf "%.1f", rss * 100 / total }')"
+      fi
+    fi
+  fi
+}
+
+resource_summary() {
+  local out=""
+  if [[ -n "$HOST_CPU_PERCENT" ]]; then
+    out+=$'\n'"主机 CPU: ${HOST_CPU_PERCENT}%"
+  fi
+  if [[ -n "$HOST_MEM_PERCENT" ]]; then
+    out+=$'\n'"主机内存: ${HOST_MEM_PERCENT}%（${HOST_MEM_USED} / ${HOST_MEM_TOTAL}）"
+  fi
+  if [[ -n "$MYSQL_CPU_PERCENT" ]]; then
+    out+=$'\n'"MySQL CPU: ${MYSQL_CPU_PERCENT}%（单核）"
+  fi
+  if [[ -n "$MYSQL_MEM_PERCENT" ]]; then
+    out+=$'\n'"MySQL 内存: ${MYSQL_MEM_USED}（${MYSQL_MEM_PERCENT}%）"
+  fi
+  printf '%s' "$out"
+}
+
 send_message() {
   local text="$1"
   log "$text"
@@ -253,6 +350,7 @@ flush_notifications() {
     log "检查完成"
     return 0
   fi
+  collect_resource_metrics
   display_host="${DISPLAY_DB_HOST:-$DB_HOST}"
   [[ -n "$display_host" ]] || display_host="$(hostname)"
   display_db="${DB_NAME:-unknown}"
@@ -261,6 +359,7 @@ flush_notifications() {
   message+=$'\n'"时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
   message+=$'\n'"主机: ${display_host}:${DB_PORT:-3306}"
   message+=$'\n'"数据库: ${display_db}"
+  message+="$(resource_summary)"
   if (( ${#ALERT_ITEMS[@]} > 0 )); then
     message+=$'\n'"异常: ${#ALERT_ITEMS[@]} 项"
     index=0
@@ -293,9 +392,11 @@ if [[ "$MODE" == test ]]; then
     echo "FEISHU_WEBHOOK_URL 未配置，请先填写 $ALERT_ENV_FILE" >&2
     exit 2
   fi
-  send_message "MySQL 告警
-时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')
-说明: 这是一条测试消息，收到即表示数据库告警通道可用。"
+  collect_resource_metrics
+  test_message="MySQL 告警"$'\n'"时间: $(TZ=Asia/Shanghai date '+%Y-%m-%d %H:%M:%S')"
+  test_message+="$(resource_summary)"
+  test_message+=$'\n'"说明: 这是一条测试消息，收到即表示数据库告警通道可用。"
+  send_message "$test_message"
   exit 0
 fi
 
