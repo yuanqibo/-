@@ -121,6 +121,37 @@ const bootstrap = (): void => {
   app.use(router)
   app.mount('#app')
 
+  // An embedded WebView keeps the JavaScript it loaded until the page is
+  // recreated. After a deployment that means the operator can still see an old
+  // build for days and report the same bug as "fixed then broken again". Check
+  // the served entry chunk when the page becomes visible and reload once when a
+  // new build is available. Never interrupt an open form or signature.
+  const currentEntry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src') || ''
+  const reloadMarker = 'asset-portal:reloaded-build'
+  const hasOpenWork = (): boolean => Boolean(document.querySelector(
+    '.el-overlay, .mobile-self-service-page, .manager-mobile-backdrop, .employee-signature-page'))
+  const checkForNewBuild = async (): Promise<void> => {
+    if (!currentEntry || document.visibilityState === 'hidden' || hasOpenWork()) return
+    try {
+      const response = await fetch('/', { cache: 'no-store' })
+      if (!response.ok) return
+      const html = await response.text()
+      const entry = html.match(/<script[^>]+type="module"[^>]+src="([^"]+)"/i)?.[1] || ''
+      if (!entry || entry === currentEntry) return
+      if (window.sessionStorage.getItem(reloadMarker) === entry) return
+      window.sessionStorage.setItem(reloadMarker, entry)
+      window.location.reload()
+    } catch {
+      // Version probing is best-effort; the active page keeps working offline.
+    }
+  }
+  window.addEventListener('focus', () => { void checkForNewBuild() })
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void checkForNewBuild()
+  })
+  window.setTimeout(() => { void checkForNewBuild() }, 15_000)
+  window.setInterval(() => { void checkForNewBuild() }, 5 * 60_000)
+
   // Keep the ECP SDK out of the initial module graph. Its optional workspace
   // dependency is large and can take far longer than an embedded WebView's
   // startup watchdog allows. The mounted shell remains responsive meanwhile.
