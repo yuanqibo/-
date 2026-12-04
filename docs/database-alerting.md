@@ -1,70 +1,66 @@
 # 资产数据库告警
 
-`scripts/db-alert-check.sh` 每 5 分钟执行一次只读巡检，异常通过飞书群自定义机器人发送。每次巡检把所有需要通知的异常和恢复合并成一条消息；同一告警默认 30 分钟内不重复，恢复时在汇总消息中列出。Buffer pool 使用率需要连续 2 次超过阈值才告警，避免瞬时抖动误报。
-
-## 消息格式
-
-```text
-MySQL 告警
-时间: 2026-12-01 15:45:24
-主机: 172.20.230.29:3306
-数据库: access_asset
-主机 CPU: 12.3%
-主机内存: 39.7%（6.2 GB / 15.6 GB）
-MySQL CPU: 1.8%（单核）
-MySQL 内存: 512.0 MB（3.2%）
-异常: 2 项
-
-1. MySQL 信息: Buffer pool 使用率连续 2 次超过 85%
-当前使用率: 86.32%
-告警阈值: 85%
-连续命中: 2 次（约 10 分钟）
-缓存页: 总计 8,192 / 空闲 1,120 / 数据页 7,072
-
-2. MySQL 信息: 磁盘使用率过高
-数据盘使用率 85%，阈值 80%
-连续命中: 1 次（约 5 分钟）
-
-今日慢查询: 42 条
-```
-
-恢复消息：
-
-```text
-MySQL 告警
-时间: 2026-12-01 15:50:02
-主机: 172.20.230.29:3306
-数据库: access_asset
-主机 CPU: 8.1%
-主机内存: 38.9%（6.1 GB / 15.6 GB）
-MySQL CPU: 0.6%（单核）
-MySQL 内存: 510.2 MB（3.2%）
-恢复: 2 项
-
-1. Buffer pool 使用率已恢复（当前 72.96%）
-2. 磁盘使用率已恢复
-
-今日慢查询: 42 条
-```
+`scripts/db-alert-check.sh` 每 5 分钟执行一次只读巡检，只监控主机和 MySQL 的资源使用情况。异常和恢复会合并成一条飞书消息；同一指标连续 2 次超过阈值才告警，避免瞬时抖动。
 
 ## 检查项
 
-- MySQL 无法连接（连续检查失败即告警）
-- 连接数超过 `max_connections` 的 80%
-- InnoDB Buffer pool 使用率连续 2 次达到 85%（按数据页 / 总页数计算）
-- 数据库磁盘使用率超过 80%（90% 升级为紧急）
-- 磁盘 inode 使用率超过 80%
-- 最新 `access_asset-*.sql.gz` 备份超过 110 小时、文件小于 100KB 或 gzip 校验失败
-- 备份日志最近 48 小时出现 ERROR
-- 最近一个检查周期新增慢查询达到 10 条
-- 最近一个检查周期出现新的 InnoDB 行锁等待
-- 应用 `/actuator/health` 未返回 UP
+| 指标 | 默认阈值 | 说明 |
+|------|---------:|------|
+| 主机 CPU | 85% | 1 秒采样 |
+| 主机内存 | 80% | 按 `MemAvailable` 计算 |
+| MySQL CPU | 80% | `mysqld` 进程占单核的百分比 |
+| MySQL 内存 | 60% | `mysqld` 进程 RSS 占总内存 |
+| 磁盘使用率 | 80% | 应用所在分区 |
+| Buffer pool 使用率 | 85% | 数据页 / 总页数 |
+| MySQL 连接 | — | 无法连接时立即告警 |
 
-消息末尾的“今日慢查询”按北京时间当天统计慢查询日志中的 `# Time:` 条目，仅用于展示，不单独触发告警；慢查询突增仍以上一检查周期的 `Slow_queries` 增量为准。
+默认连续 2 次（约 10 分钟）超过阈值才发送告警；指标恢复后发送恢复消息。
 
-主机 CPU 和 MySQL CPU 使用 1 秒采样计算；MySQL CPU 是 `mysqld` 进程占单个核心的百分比，可能超过 100%。MySQL 内存取 `mysqld` 进程的 RSS。资源指标只随告警消息展示，不额外触发告警。
+## 消息格式
 
-当前备份是每周日/周三各一次，正常最长间隔 96 小时，因此 `BACKUP_MAX_AGE_HOURS` 默认 110，留出余量；改成每日备份后应收紧到 30 左右。
+异常示例：
+
+```text
+MySQL 告警
+时间: 2026-12-04 10:30:00
+主机: 172.20.230.29:3306
+数据库: access_asset
+异常: 2 项
+
+1. 主机 CPU 使用率过高
+当前: 86.2%
+阈值: 85%
+连续命中: 2 次（约 10 分钟）
+
+2. Buffer pool 使用率过高
+当前: 91.3%
+阈值: 85%
+连续命中: 2 次（约 10 分钟）
+```
+
+恢复示例：
+
+```text
+MySQL 告警
+时间: 2026-12-04 10:40:00
+主机: 172.20.230.29:3306
+数据库: access_asset
+恢复: 2 项
+
+1. 主机 CPU 使用率已恢复（当前 42.1%）
+2. Buffer pool 使用率已恢复（当前 43.7%）
+```
+
+## 阈值取值
+
+当前服务器为 2 核 CPU、3.9GB 内存、97GB 磁盘；日常负载约为 CPU 1.5%、内存 48%、Buffer pool 使用率 44%。默认阈值在此基线上预留了余量：
+
+- 主机 CPU 85%、MySQL CPU 80%（单核）：批量导入时可能短时升高，连续 2 次可以过滤瞬时峰值。
+- 主机内存 80%、MySQL 内存 60%：单机内存较小，80% 时仍保留约 780MB 可用内存。
+- 磁盘 80%：当前 25%，剩余约 19GB 时预警。
+- Buffer pool 85%：当前 44%，用于提示缓存容量接近上限。
+
+所有阈值都可以在 `db-alert.env` 中调整。
 
 ## 配置飞书
 
@@ -81,19 +77,19 @@ vi /opt/asset-portal/db-alert.env
 ```text
 FEISHU_WEBHOOK_URL='https://open.feishu.cn/open-apis/bot/v2/hook/...'
 FEISHU_WEBHOOK_SECRET=
-BACKUP_MAX_AGE_HOURS=110
-MIN_BACKUP_BYTES=100000
+HOST_CPU_WARN_PERCENT=85
+HOST_MEM_WARN_PERCENT=80
+MYSQL_CPU_WARN_PERCENT=80
+MYSQL_MEM_WARN_PERCENT=60
 DISK_MAX_PERCENT=80
-CONN_MAX_PERCENT=80
-SLOW_QUERY_DELTA_WARN=10
+BUFFER_POOL_WARN_PERCENT=85
+ALERT_CONSECUTIVE=2
 ALERT_COOLDOWN_MINUTES=30
 CHECK_INTERVAL_MINUTES=5
-BUFFER_POOL_WARN_PERCENT=85
-BUFFER_POOL_CONSECUTIVE=2
 DISPLAY_DB_HOST=
 ```
 
-`DISPLAY_DB_HOST` 只影响告警消息里的“主机”展示，实际连接仍使用 `DATABASE_URL`。留空时自动取本机第一个内网 IP；如果 MySQL 只监听 `127.0.0.1`，告警中的地址仅用于定位服务器，不代表数据库端口对外开放。
+`DISPLAY_DB_HOST` 只影响告警消息里的“主机”展示，实际连接仍使用 `DATABASE_URL`。留空时自动取本机第一个内网 IP。
 
 3. 干跑和测试：
 
@@ -102,7 +98,7 @@ DISPLAY_DB_HOST=
 /opt/asset-portal/scripts/db-alert-check.sh --test
 ```
 
-如果机器人启用了“签名校验”，把签名密钥填入 `FEISHU_WEBHOOK_SECRET`；如果未启用则留空。Webhook 地址建议用单引号包住。
+如果机器人启用了“签名校验”，把签名密钥填入 `FEISHU_WEBHOOK_SECRET`；如果未启用则留空。
 
 4. 安装每 5 分钟任务：
 
@@ -117,4 +113,4 @@ crontab -l | grep db-alert-check
 - `db-alerts/cron.log`：cron 输出
 - `db-alerts/state/`：告警去重和恢复状态
 
-告警脚本只执行 `SELECT 1`、`SHOW GLOBAL STATUS`、`df`、读取备份和 `curl` 健康检查，不写数据库、不锁表。
+告警脚本只读取 `/proc`、`df` 和 MySQL 状态变量，不写数据库、不锁表。
