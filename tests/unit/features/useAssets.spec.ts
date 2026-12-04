@@ -16,7 +16,7 @@ const deferred = <T>() => {
 const operation = (id: string): AssetOperationRecord => ({ id, type: 'RECEIVE', assetId: 'AST-1' })
 
 const api = vi.hoisted(() => ({
-  createAsset: vi.fn(), copyAsset: vi.fn(), createStocktake: vi.fn(), fetchAssetCatalog: vi.fn(), fetchAssetChanges: vi.fn(), fetchAssetOperations: vi.fn(), fetchBusinessData: vi.fn(), fetchPortalStore: vi.fn(), importAssets: vi.fn(), runAssetCommand: vi.fn(), saveAssetCodeSettings: vi.fn(), saveCatalog: vi.fn(), saveLabelSettings: vi.fn(), updateStocktake: vi.fn(), reviewStocktakeAssets: vi.fn(), submitEmployeeStocktake: vi.fn()
+  createAsset: vi.fn(), copyAsset: vi.fn(), createStocktake: vi.fn(), fetchAssetCatalog: vi.fn(), fetchAssetChanges: vi.fn(), fetchAssetOperations: vi.fn(), fetchRecentAssetOperations: vi.fn(), fetchBusinessData: vi.fn(), fetchPortalStore: vi.fn(), importAssets: vi.fn(), runAssetCommand: vi.fn(), saveAssetCodeSettings: vi.fn(), saveCatalog: vi.fn(), saveLabelSettings: vi.fn(), updateStocktake: vi.fn(), reviewStocktakeAssets: vi.fn(), submitEmployeeStocktake: vi.fn()
 }))
 vi.mock('../../../src/features/assets/api/assets.api', () => api)
 
@@ -29,6 +29,7 @@ describe('useAssets', () => {
     api.fetchAssetCatalog.mockResolvedValue({ items: [asset('AST-1', '笔记本')], disposedCount: 0, total: 1, version: '2026-11-25T00:00:00Z' })
     api.fetchAssetChanges.mockResolvedValue({ items: [], total: 1, version: '2026-11-25T00:00:01Z' })
     api.fetchAssetOperations.mockResolvedValue([])
+    api.fetchRecentAssetOperations.mockResolvedValue([])
     api.fetchBusinessData.mockResolvedValue({ values: { stocktakes: [] } })
     api.fetchPortalStore.mockResolvedValue({})
   })
@@ -65,11 +66,59 @@ describe('useAssets', () => {
     expect(assets.state.loading).toBe(false)
   })
 
+  it('downloads the full ledger once and refreshes only the latest page afterwards', async () => {
+    const withDate = (id: string, createdAt: string): AssetOperationRecord =>
+      ({ id, type: 'RECEIVE', assetId: 'AST-1', createdAt })
+    api.fetchAssetOperations.mockResolvedValueOnce([
+      withDate('OP-OLD', '2026-11-24T00:00:00Z'),
+      withDate('OP-NEW', '2026-11-25T00:00:00Z')
+    ])
+    const assets = useAssets()
+    await assets.load(true)
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-OLD', 'OP-NEW'])
+
+    api.fetchRecentAssetOperations.mockResolvedValueOnce([withDate('OP-LATEST', '2026-11-26T00:00:00Z')])
+    api.runAssetCommand.mockResolvedValue([asset('AST-1', '笔记本', '领用')])
+    await assets.command('receive', ['AST-1'], { receiver: '张三' }, { optimistic: true, awaitCommit: true })
+
+    expect(api.fetchAssetOperations).toHaveBeenCalledTimes(1)
+    expect(api.fetchRecentAssetOperations).toHaveBeenCalledTimes(1)
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-LATEST', 'OP-NEW', 'OP-OLD'])
+  })
+
+  it('reuses a fresh in-flight ledger refresh instead of replacing it on every poll', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const pending = deferred<AssetOperationRecord[]>()
+    api.fetchRecentAssetOperations.mockReturnValueOnce(pending.promise)
+
+    const first = assets.loadOperations(true)
+    const second = assets.loadOperations(true, true, true)
+    expect(api.fetchRecentAssetOperations).toHaveBeenCalledTimes(1)
+
+    pending.resolve([operation('OP-1')])
+    await Promise.all([first, second])
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-1'])
+  })
+
+  it('replaces the temporary ledger row with the committed server row', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    api.fetchRecentAssetOperations.mockResolvedValueOnce([
+      { id: 'LY202612040000000001', type: 'RECEIVE', assetId: 'AST-1', status: '已完成' }
+    ])
+    api.runAssetCommand.mockResolvedValue([asset('AST-1', '笔记本', '领用')])
+
+    await assets.command('receive', ['AST-1'], { receiver: '张三' }, { optimistic: true, awaitCommit: true })
+
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['LY202612040000000001'])
+  })
+
   it('completes a command while the history refresh is still pending', async () => {
     const assets = useAssets()
     await assets.load(true)
     const history = deferred<AssetOperationRecord[]>()
-    api.fetchAssetOperations.mockReturnValueOnce(history.promise)
+    api.fetchRecentAssetOperations.mockReturnValueOnce(history.promise)
     api.runAssetCommand.mockResolvedValue([asset('AST-1', '笔记本', '领用')])
 
     await assets.command('receive', ['AST-1'], { receiver: '张三' })
@@ -86,7 +135,7 @@ describe('useAssets', () => {
     const assets = useAssets()
     await assets.load(true)
     const history = deferred<AssetOperationRecord[]>()
-    api.fetchAssetOperations.mockReturnValueOnce(history.promise)
+    api.fetchRecentAssetOperations.mockReturnValueOnce(history.promise)
     const request = deferred<AssetRecord[]>()
     api.runAssetCommand.mockReturnValue(request.promise)
 
@@ -115,7 +164,7 @@ describe('useAssets', () => {
     await assets.load(true)
     const older = deferred<AssetOperationRecord[]>()
     const newer = deferred<AssetOperationRecord[]>()
-    api.fetchAssetOperations.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    api.fetchRecentAssetOperations.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
     api.runAssetCommand.mockResolvedValueOnce([asset('AST-1', '笔记本', '领用')])
       .mockResolvedValueOnce([asset('AST-1', '笔记本', '空闲')])
 
@@ -468,5 +517,85 @@ describe('useAssets', () => {
 
     expect(api.fetchAssetCatalog).toHaveBeenCalledTimes(2)
     expect(assets.assets.value[0]).toMatchObject({ status: '已退库' })
+  })
+
+  it('keeps refreshing other rows while an optimistic command is still pending', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [asset('AST-1', '笔记本', '空闲'), asset('AST-2', '显示器', '空闲')],
+      disposedCount: 0,
+      total: 2,
+      version: '2026-11-25T00:00:00Z'
+    })
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('receive', ['AST-1'], {
+      receiver: '张三', receiverSubject: 'sub-1', location: '杭州公司', date: '2026-12-04'
+    }, { optimistic: true })
+
+    api.fetchAssetChanges.mockResolvedValueOnce({
+      items: [asset('AST-1', '笔记本', '空闲'), asset('AST-2', '显示器', '领用')],
+      total: 2,
+      version: '2026-11-25T00:00:01Z'
+    })
+    await assets.refreshAssetDelta()
+
+    expect(assets.assets.value.find((item) => item.id === 'AST-1')).toMatchObject({ status: '领用', owner: '张三' })
+    expect(assets.assets.value.find((item) => item.id === 'AST-2')).toMatchObject({ status: '领用' })
+
+    request.resolve([{ ...asset('AST-1', '笔记本', '领用'), owner: '张三' }])
+    await flushPromises()
+  })
+
+  it('keeps an in-flight optimistic row when a full catalog read omits it', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('receive', ['AST-1'], {
+      receiver: '张三', receiverSubject: 'sub-1', location: '杭州公司', date: '2026-12-04'
+    }, { optimistic: true })
+
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [asset('AST-2', '显示器', '空闲')],
+      disposedCount: 0,
+      total: 1,
+      version: '2026-11-25T00:00:02Z'
+    })
+    await assets.loadAssets(true)
+
+    expect(assets.assets.value.find((item) => item.id === 'AST-1')).toMatchObject({ status: '领用', owner: '张三' })
+    expect(assets.assets.value.find((item) => item.id === 'AST-2')).toMatchObject({ status: '空闲' })
+
+    request.resolve([{ ...asset('AST-1', '笔记本', '领用'), owner: '张三' }])
+    await flushPromises()
+  })
+
+  it('resumes delta refresh after a suspended request leaves the lock stale', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const stuck = deferred<{ items: AssetRecord[]; total: number; version: string }>()
+    api.fetchAssetChanges.mockReturnValueOnce(stuck.promise)
+
+    const firstRefresh = assets.refreshAssetDelta()
+    await Promise.resolve()
+
+    const realNow = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(realNow + 46_000)
+    api.fetchAssetChanges.mockResolvedValueOnce({
+      items: [{ ...asset('AST-1', '笔记本', '领用') }],
+      total: 1,
+      version: '2026-11-25T00:01:00Z'
+    })
+
+    await assets.refreshAssetDelta()
+    expect(assets.assets.value[0]).toMatchObject({ status: '领用' })
+
+    stuck.resolve({ items: [], total: 1, version: '2026-11-25T00:00:59Z' })
+    await firstRefresh
+    clock.mockRestore()
   })
 })

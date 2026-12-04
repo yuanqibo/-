@@ -85,6 +85,7 @@ describe('MobilePage ECP session gate', () => {
     const wrapper = mountPage()
 
     expect(wrapper.find('.mobile-auth-gate').exists()).toBe(true)
+    expect(wrapper.find('.mobile-auth-gate').text()).toBe('')
     expect(wrapper.find('.mobile-app').exists()).toBe(false)
     expect(loadAssets).not.toHaveBeenCalled()
     expect(loadApprovals).not.toHaveBeenCalled()

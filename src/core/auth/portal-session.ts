@@ -115,6 +115,14 @@ const buildPortalUser = (session: AuthzSessionContext, identity?: TrustedPortalI
 
 const normalizedPath = (value: string): string => value.replace(/\/$/, '') || '/'
 
+const portalAuthErrorMessage = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : ''
+  if (/Authz runtime is not configured|configureAuthzBrowserRuntime/i.test(message)) {
+    return 'ECP 统一认证尚未就绪，请重新登录'
+  }
+  return message || 'ECP 会话初始化失败'
+}
+
 const currentMenu = (): PortalMenuItem | null => {
   const path = normalizedPath(window.location.pathname)
   return state.menuItems.find((item) => normalizedPath(item.path) === path) || null
@@ -203,7 +211,7 @@ export const ensurePortalSession = async (router: Router): Promise<void> => {
       }
       state.ready = true
     } catch (error) {
-      state.errorMessage = error instanceof Error ? error.message : 'ECP 会话初始化失败'
+      state.errorMessage = portalAuthErrorMessage(error)
       console.error('[asset-portal] ECP session initialization failed', error)
     } finally {
       state.loading = false

@@ -65,6 +65,20 @@ export const fetchAssetCatalog = (refresh = false): Promise<AssetCatalogResponse
   }
 }, refresh)
 
+const OPERATION_PAGE_SIZE = 500
+
+type AssetOperationPage = { items: AssetOperationRecord[]; total: number }
+
+const fetchAssetOperationPage = async (page: number, size = OPERATION_PAGE_SIZE): Promise<AssetOperationPage> => {
+  const payload = await apiRequest<{ items?: AssetOperationRecord[]; total?: number }>(
+    `/api/asset-operations?page=${page}&size=${size}`)
+  const response = isObjectRecord(payload) ? payload : {}
+  return {
+    items: arrayValue<AssetOperationRecord>(response.items).filter(isObjectRecord) as AssetOperationRecord[],
+    total: Math.max(0, Number(response.total || 0))
+  }
+}
+
 /** Delta poll: only rows changed after the revision returned by the full catalog read. */
 export const fetchAssetChanges = async (since: string, limit = 500): Promise<AssetChangesResponse> => {
   const payload = await apiRequest<Partial<AssetChangesResponse> | null>(
@@ -93,18 +107,25 @@ export const fetchSelfServiceCandidates = async (): Promise<AssetRecord[]> => {
 }
 
 export const fetchAssetOperations = (refresh = false): Promise<AssetOperationRecord[]> => cachedRead('operations', async () => {
-  const records: AssetOperationRecord[] = []
-  const size = 500
-  for (let page = 1; page <= 20; page += 1) {
-    const payload = await apiRequest<{ items?: AssetOperationRecord[]; total?: number }>(`/api/asset-operations?page=${page}&size=${size}`)
-    const response = isObjectRecord(payload) ? payload : {}
-    const items = arrayValue<AssetOperationRecord>(response.items)
-      .filter(isObjectRecord) as AssetOperationRecord[]
-    records.push(...items)
-    if (items.length < size || records.length >= Number(response.total || 0)) break
-  }
+  const first = await fetchAssetOperationPage(1)
+  const records = [...first.items]
+  if (first.items.length < OPERATION_PAGE_SIZE || records.length >= first.total) return records
+  const pageCount = Math.ceil(first.total / OPERATION_PAGE_SIZE)
+  const remaining = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) => fetchAssetOperationPage(index + 2))
+  )
+  remaining.forEach((page) => records.push(...page.items))
   return records
 }, refresh)
+
+/**
+ * Latest ledger page only. Background refreshes and post-command reads must not
+ * re-download the complete history: production history is ~1.1 MB and a slow
+ * mobile read is what made a committed receive/return appear only after a
+ * manual reload.
+ */
+export const fetchRecentAssetOperations = async (size = OPERATION_PAGE_SIZE): Promise<AssetOperationRecord[]> =>
+  (await fetchAssetOperationPage(1, size)).items
 
 export const createAsset = async (item: AssetDraft): Promise<AssetRecord> => {
   const created = (await apiRequest<{ item: AssetRecord }>('/api/assets', { method: 'POST', body: { item } })).item

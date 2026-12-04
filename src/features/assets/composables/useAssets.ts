@@ -21,6 +21,7 @@ import {
   completeStocktake as completeStocktakeRequest,
   settleStocktake as settleStocktakeRequest,
   fetchAssetOperations,
+  fetchRecentAssetOperations,
   fetchAssetCatalog,
   fetchAssetChanges,
   fetchBusinessData,
@@ -83,12 +84,16 @@ const state = reactive<AssetState>({
 
 let pendingRequests = 0
 let assetsPending: Promise<void> | null = null
+let assetsPendingStartedAt = 0
 let assetsRequestVersion = 0
 let operationsPending: Promise<void> | null = null
+let operationsPendingStartedAt = 0
 let operationsRequestVersion = 0
 let businessPending: Promise<void> | null = null
+let businessPendingStartedAt = 0
 let businessRequestVersion = 0
 let storePending: Promise<void> | null = null
+let storePendingStartedAt = 0
 
 // The SSE stream is the fast path; this poll only covers a dropped stream or a
 // browser that cannot read a streaming response. It fetches changed rows only,
@@ -116,9 +121,20 @@ const DELTA_OVERLAP_MS = 10_000
 // Non-managers get a scoped catalog whose membership can shrink after a return.
 // Re-read it on push, throttled only against bursts.
 const SCOPED_REFRESH_MIN_INTERVAL_MS = 5_000
+// An embedded WebView can suspend timers while a fetch is still pending. The
+// HTTP timeout then never fires and the old promise never resolves. Treat a
+// lock that has not moved for this long as abandoned so returning to the page
+// does not require a full reload to resume refreshing.
+const REQUEST_STALE_MS = 45_000
+// Supporting-data polling reuses a request that is still this fresh instead of
+// starting another one. On a slow mobile link, replacing every in-flight ledger
+// read every 10s meant no response ever survived long enough to be applied.
+const SUPPORT_PENDING_REUSE_MS = 12_000
 let autoRefreshTimer: number | null = null
 let autoRefreshConsumers = 0
 let autoRefreshInFlight = false
+let autoRefreshStartedAt = 0
+let autoRefreshGeneration = 0
 let autoRefreshListenersAttached = false
 let assetMutationUnsubscribe: (() => void) | null = null
 let lastCatalogLoadedAt = 0
@@ -130,6 +146,8 @@ let scopedCatalog = false
 let lastScopedRefreshAt = 0
 let lastSupportRefreshAt = 0
 let deltaSyncInFlight = false
+let deltaSyncStartedAt = 0
+let deltaSyncGeneration = 0
 let assetChangeStream: AssetChangeStreamHandle | null = null
 let assetDeltaTimer: number | null = null
 let supportRefreshTimer: number | null = null
@@ -208,6 +226,9 @@ const isLocallyMutated = (assetId: string): boolean => {
   return false
 }
 
+const isLocallyProtected = (assetId: string): boolean =>
+  pendingOptimisticAssetIds.has(assetId) || isLocallyMutated(assetId)
+
 const isLocallyDeleted = (assetId: string): boolean => {
   const until = localDeletionUntil.get(assetId)
   if (!until) return false
@@ -218,9 +239,26 @@ const isLocallyDeleted = (assetId: string): boolean => {
 
 /** Clears process-local overrides; useful for isolated tests. */
 export const resetAssetLocalOverrides = (): void => {
+  state.assets = []
+  state.disposedCount = 0
+  state.operations = []
+  state.business = {}
+  state.store = {}
+  state.loading = false
+  state.initialized = false
+  state.errorMessage = ''
+  state.assetsLoaded = false
+  state.operationsLoaded = false
+  state.businessLoaded = false
+  state.storeLoaded = false
+  pendingRequests = 0
+  assetsPending = null
+  operationsPending = null
+  businessPending = null
+  storePending = null
   localMutationUntil.clear()
   localDeletionUntil.clear()
-  pendingOptimisticCommands = 0
+  pendingOptimisticAssetIds.clear()
   lastLocalMutationAt = 0
   lastCatalogLoadedAt = 0
   catalogRevision = ''
@@ -228,6 +266,16 @@ export const resetAssetLocalOverrides = (): void => {
   lastScopedRefreshAt = 0
   lastSupportRefreshAt = 0
   deltaSyncInFlight = false
+  deltaSyncStartedAt = 0
+  deltaSyncGeneration += 1
+  autoRefreshInFlight = false
+  autoRefreshStartedAt = 0
+  autoRefreshGeneration += 1
+  assetsPendingStartedAt = 0
+  operationsPendingStartedAt = 0
+  businessPendingStartedAt = 0
+  storePendingStartedAt = 0
+  operationsFreshAfter = 0
 }
 
 const subscribeAssetMutation = (listener: () => void): (() => void) => {
@@ -261,10 +309,14 @@ type AssetCommandOptions = {
 
 const commandVersions = new Map<string, number>()
 let nextCommandVersion = 0
-// A poll that lands while a write is still pending would paint the previous
-// server state back over the optimistic row, so hold auto-refresh until the
-// authoritative response has been merged.
-let pendingOptimisticCommands = 0
+// Protect only the rows owned by an in-flight optimistic command. Blocking the
+// whole catalog while one write is pending made every other asset freeze for
+// as long as the slowest command (up to the HTTP timeout).
+const pendingOptimisticAssetIds = new Set<string>()
+// A ledger read that started before a command committed can return the old
+// operation list after the post-command refresh has already applied the new
+// row. Track the commit barrier so such stale responses are discarded.
+let operationsFreshAfter = 0
 
 const syncInitialized = (): void => {
   state.initialized = state.assetsLoaded && state.operationsLoaded && state.businessLoaded && state.storeLoaded
@@ -281,15 +333,13 @@ const endRequest = (): void => {
 }
 
 const loadAssets = async (force = false, silent = false): Promise<void> => {
-  // A catalog read that overlaps an optimistic command would paint the old
-  // status back over the row. The command response updates the affected rows;
-  // the next refresh can load the authoritative catalog once it settles. An
-  // explicit force read is different: callers use it after approval/request
-  // writes and must observe the server state instead of silently doing nothing.
-  if (!force && pendingOptimisticCommands > 0 && state.assetsLoaded) return
+  // Catalog reads never wait for an unrelated in-flight command. Rows owned by
+  // a pending optimistic command are protected one by one inside
+  // updateAssetState, so the rest of the list keeps refreshing.
   if (state.assetsLoaded && !force) return
-  if (assetsPending && !force) return assetsPending
+  if (assetsPending && !force && Date.now() - assetsPendingStartedAt < REQUEST_STALE_MS) return assetsPending
   const requestVersion = ++assetsRequestVersion
+  assetsPendingStartedAt = Date.now()
   let request: Promise<void> = Promise.resolve()
   request = (async () => {
     if (!silent) {
@@ -317,18 +367,41 @@ const loadAssets = async (force = false, silent = false): Promise<void> => {
   return request
 }
 
-const loadOperations = async (force = false, silent = false): Promise<void> => {
+const mergeOperationRecords = (
+  current: AssetOperationRecord[],
+  incoming: AssetOperationRecord[]
+): AssetOperationRecord[] => {
+  const byId = new Map<string, AssetOperationRecord>()
+  incoming.forEach((record) => byId.set(record.id, record))
+  current.forEach((record) => {
+    if (!byId.has(record.id)) byId.set(record.id, record)
+  })
+  return Array.from(byId.values()).sort((left, right) =>
+    String(right.createdAt || right.date || '').localeCompare(String(left.createdAt || left.date || ''))
+    || String(right.id).localeCompare(String(left.id)))
+}
+
+const loadOperations = async (force = false, silent = false, reusePending = false, full = false): Promise<void> => {
   if (state.operationsLoaded && !force) return
-  if (operationsPending && !force) return operationsPending
+  const pendingMaxAge = reusePending ? SUPPORT_PENDING_REUSE_MS : REQUEST_STALE_MS
+  if (operationsPending && (reusePending || !force) && Date.now() - operationsPendingStartedAt < pendingMaxAge) {
+    return operationsPending
+  }
+  const mergeIntoExisting = state.operationsLoaded && !full
   const requestVersion = ++operationsRequestVersion
+  const startedAt = Date.now()
+  operationsPendingStartedAt = startedAt
   let request: Promise<void> = Promise.resolve()
   request = (async () => {
     if (!silent) beginRequest()
     try {
-      const records = asOperationRecords(await fetchAssetOperations(force))
-      if (requestVersion === operationsRequestVersion) {
-        state.operations = records
+      const records = asOperationRecords(mergeIntoExisting
+        ? await fetchRecentAssetOperations()
+        : await fetchAssetOperations(force))
+      if (requestVersion === operationsRequestVersion && startedAt >= operationsFreshAfter) {
+        state.operations = mergeIntoExisting ? mergeOperationRecords(state.operations, records) : records
         state.operationsLoaded = true
+        operationsFreshAfter = Math.max(operationsFreshAfter, startedAt)
         syncInitialized()
       }
     } catch {
@@ -344,8 +417,9 @@ const loadOperations = async (force = false, silent = false): Promise<void> => {
 
 const loadBusiness = async (force = false, silent = false): Promise<void> => {
   if (state.businessLoaded && !force) return
-  if (businessPending && !force) return businessPending
+  if (businessPending && !force && Date.now() - businessPendingStartedAt < REQUEST_STALE_MS) return businessPending
   const requestVersion = ++businessRequestVersion
+  businessPendingStartedAt = Date.now()
   let request: Promise<void> = Promise.resolve()
   request = (async () => {
     if (!silent) beginRequest()
@@ -369,8 +443,10 @@ const loadBusiness = async (force = false, silent = false): Promise<void> => {
 
 const loadStore = async (force = false): Promise<void> => {
   if (state.storeLoaded && !force) return
-  if (storePending && !force) return storePending
-  storePending = (async () => {
+  if (storePending && !force && Date.now() - storePendingStartedAt < REQUEST_STALE_MS) return storePending
+  storePendingStartedAt = Date.now()
+  let request: Promise<void> = Promise.resolve()
+  request = (async () => {
     beginRequest()
     try {
       const store = await fetchPortalStore()
@@ -380,11 +456,12 @@ const loadStore = async (force = false): Promise<void> => {
     } catch {
       state.store = state.store || {}
     } finally {
-      storePending = null
+      if (storePending === request) storePending = null
       endRequest()
     }
   })()
-  return storePending
+  storePending = request
+  return request
 }
 
 const load = async (force = false): Promise<void> => {
@@ -392,16 +469,22 @@ const load = async (force = false): Promise<void> => {
 }
 
 const updateAssetState = (items: AssetRecord[]): void => {
-  const currentById = new Map(state.assets.map((item) => [item.id, item]))
-  state.assets = items.map((item) => {
-    const current = currentById.get(item.id)
+  const localById = new Map(state.assets.map((item) => [item.id, item]))
+  const incomingIds = new Set(items.map((item) => item.id))
+  const next = items.map((item) => {
+    const current = localById.get(item.id)
     if (!current) return item
     // A catalog read that started before the command must not paint the
     // pre-command row back over the optimistic patch.
-    if (isLocallyMutated(item.id)) return current
+    if (isLocallyProtected(item.id)) return current
     Object.assign(current, item)
     return current
   })
+  // A scoped catalog can temporarily omit a row that a command just moved
+  // into the user's scope. Keep locally owned rows until the authoritative
+  // response or the next settled catalog read includes them again.
+  const retained = state.assets.filter((item) => !incomingIds.has(item.id) && isLocallyProtected(item.id))
+  state.assets = [...retained, ...next]
 }
 
 const replaceAssets = (items: AssetRecord[]): void => {
@@ -433,12 +516,21 @@ const patchAssets = (assetIds: string[], patch: Record<string, unknown>): (() =>
 }
 
 const reloadOperations = async (): Promise<void> => {
+  const mergeIntoExisting = state.operationsLoaded
   const requestVersion = ++operationsRequestVersion
+  const startedAt = Date.now()
   try {
-    const records = asOperationRecords(await fetchAssetOperations(true))
+    const records = asOperationRecords(mergeIntoExisting
+      ? await fetchRecentAssetOperations()
+      : await fetchAssetOperations(true))
+    // This refresh starts only after the command response committed, so it is
+    // authoritative for the ledger. The freshness barrier exists for unrelated
+    // background reads that may have started before the commit; applying it here
+    // could drop the only refresh that contains the new row.
     if (requestVersion === operationsRequestVersion) {
-      state.operations = records
+      state.operations = mergeIntoExisting ? mergeOperationRecords(state.operations, records) : records
       state.operationsLoaded = true
+      operationsFreshAfter = Math.max(operationsFreshAfter, startedAt)
       syncInitialized()
     }
   } catch {
@@ -449,6 +541,7 @@ const reloadOperations = async (): Promise<void> => {
 const create = async (draft: AssetDraft): Promise<AssetRecord> => {
   const item = await createAssetRequest(draft)
   state.assets = [item, ...state.assets]
+  markLocalMutation([item.id])
   await reloadOperations()
   return item
 }
@@ -456,6 +549,7 @@ const create = async (draft: AssetDraft): Promise<AssetRecord> => {
 const importMany = async (drafts: AssetDraft[]): Promise<number> => {
   const items = await importAssetsRequest(drafts)
   state.assets = [...items, ...state.assets]
+  markLocalMutation(items.map((item) => item.id))
   await reloadOperations()
   return items.length
 }
@@ -471,6 +565,7 @@ const replaceAll = async (drafts: AssetDraft[]): Promise<number> => {
 const copy = async (sourceAssetId: string, draft: AssetDraft): Promise<AssetRecord> => {
   const item = await copyAssetRequest(sourceAssetId, draft)
   state.assets = [item, ...state.assets]
+  markLocalMutation([item.id])
   await reloadOperations()
   return item
 }
@@ -979,7 +1074,7 @@ const command = async (
   } else if (optimistic.length) {
     replaceAssets(optimistic)
   }
-  if (options.optimistic) pendingOptimisticCommands += 1
+  if (options.optimistic) assetIds.forEach((id) => pendingOptimisticAssetIds.add(id))
 
   const request = (async (): Promise<void> => {
     try {
@@ -999,6 +1094,10 @@ const command = async (
       } else {
         replaceAssets(items)
       }
+      // The server now owns the committed ledger row. Keeping the temporary
+      // optimistic id would duplicate the entry once an incremental refresh
+      // merges into the existing list instead of replacing it wholesale.
+      removeOperations(optimisticOperations.added)
       // A slow write can outlive the grace period that started with the
       // optimistic patch. The response itself is authoritative, so release the
       // row instead of extending the guard: otherwise a catalog read that
@@ -1006,6 +1105,9 @@ const command = async (
       // until the next full reconcile or a manual refresh.
       clearLocalMutation(assetIds)
       publishAssetMutation(assetIds)
+      // Any ledger response started before this commit may still be holding the
+      // pre-command list. Make the post-command refresh the new floor.
+      operationsFreshAfter = Date.now()
 
       // The command response contains every affected asset. Do not reload the
       // full catalog here; that request also performs directory enrichment for
@@ -1016,7 +1118,7 @@ const command = async (
       if (options.awaitCommit) await reloadOperations()
       else void reloadOperations()
     } finally {
-      if (options.optimistic) pendingOptimisticCommands = Math.max(0, pendingOptimisticCommands - 1)
+      if (options.optimistic) assetIds.forEach((id) => pendingOptimisticAssetIds.delete(id))
     }
   })()
 
@@ -1123,24 +1225,54 @@ const settleStocktake = async (stocktakeId: string): Promise<void> => {
   await loadAssets(true)
 }
 
-const refreshAssetData = async (force = true): Promise<void> => {
-  if (autoRefreshInFlight || deltaSyncInFlight || pendingOptimisticCommands > 0 || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+const releaseStaleRefreshLocks = (): void => {
+  const now = Date.now()
+  if (autoRefreshInFlight && now - autoRefreshStartedAt >= REQUEST_STALE_MS) {
+    autoRefreshInFlight = false
+    autoRefreshStartedAt = 0
+    autoRefreshGeneration += 1
+  }
+  if (deltaSyncInFlight && now - deltaSyncStartedAt >= REQUEST_STALE_MS) {
+    deltaSyncInFlight = false
+    deltaSyncStartedAt = 0
+    deltaSyncGeneration += 1
+  }
+}
+
+const beginAutoRefresh = (): number | null => {
+  releaseStaleRefreshLocks()
+  if (autoRefreshInFlight) return null
+  autoRefreshInFlight = true
+  autoRefreshStartedAt = Date.now()
+  return ++autoRefreshGeneration
+}
+
+const endAutoRefresh = (generation: number): void => {
+  if (generation !== autoRefreshGeneration) return
+  autoRefreshInFlight = false
+  autoRefreshStartedAt = 0
+}
+
+const refreshAssetData = async (force = true, fullOperations = true): Promise<void> => {
+  releaseStaleRefreshLocks()
+  if (deltaSyncInFlight || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
   // Activation and focus happen frequently while an operator is working. Only
   // dedupe the burst; do not wait for the 10s interval, otherwise a tab that
   // was hidden for a while still shows another operator's stale status.
   if (!force && (Date.now() - lastLocalMutationAt < LOCAL_MUTATION_GRACE_MS
     || Date.now() - lastCatalogLoadedAt < FOCUS_REFRESH_MIN_INTERVAL_MS)) return
-  autoRefreshInFlight = true
+  const generation = beginAutoRefresh()
+  if (generation === null) return
   try {
     // A background refresh must always bypass the short read cache. This is
     // what lets a web tab see changes submitted from Feishu, and vice versa.
     await Promise.all([
       loadAssets(true, true),
-      loadOperations(true, true),
+      loadOperations(true, true, false, fullOperations),
       loadBusiness(true, true)
     ])
   } finally {
-    autoRefreshInFlight = false
+    endAutoRefresh(generation)
   }
 }
 
@@ -1155,37 +1287,46 @@ const revisionWithOverlap = (revision: string): string => {
  * return removes the row from their scope instead of updating it in place.
  */
 const syncAssetCatalogChanges = async (push = false): Promise<void> => {
-  if (deltaSyncInFlight || autoRefreshInFlight || pendingOptimisticCommands > 0) return
+  releaseStaleRefreshLocks()
+  if (deltaSyncInFlight || autoRefreshInFlight) return
   if (!state.assetsLoaded || !catalogRevision) return
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   deltaSyncInFlight = true
+  deltaSyncStartedAt = Date.now()
+  const generation = ++deltaSyncGeneration
   try {
     if (scopedCatalog) {
       if (!push && Date.now() - lastScopedRefreshAt < SCOPED_REFRESH_MIN_INTERVAL_MS) return
+      if (generation !== deltaSyncGeneration) return
       lastScopedRefreshAt = Date.now()
       await loadAssets(true, true)
       return
     }
     const changes = await fetchAssetChanges(revisionWithOverlap(catalogRevision))
+    if (generation !== deltaSyncGeneration) return
     if (changes.skipDelta) {
       // Scoped catalog: its visible set is small, so a plain read is cheap and
       // correctly reflects rows that left the user's scope.
       scopedCatalog = true
       if (push) {
+        if (generation !== deltaSyncGeneration) return
         lastScopedRefreshAt = Date.now()
         await loadAssets(true, true)
       }
       return
     }
     if (changes.resetRequired || changes.hasMore || !changes.version) {
+      if (generation !== deltaSyncGeneration) return
       await loadAssets(true, true)
       return
     }
-    const items = asAssetRecords(changes.items).filter((item) => !isLocallyDeleted(item.id))
+    const items = asAssetRecords(changes.items)
+      .filter((item) => !isLocallyDeleted(item.id) && !isLocallyProtected(item.id))
     if (items.length) replaceAssets(items)
     // Rows disappear only through deletion or moving to 已处置. The delta cannot
     // express either, so reconcile with a full read when the count disagrees.
     if (Number(changes.total) !== state.assets.length) {
+      if (generation !== deltaSyncGeneration) return
       await loadAssets(true, true)
       return
     }
@@ -1194,33 +1335,40 @@ const syncAssetCatalogChanges = async (push = false): Promise<void> => {
   } catch {
     // Keep the previous revision; the next tick retries the same window.
   } finally {
-    deltaSyncInFlight = false
+    if (generation === deltaSyncGeneration) {
+      deltaSyncInFlight = false
+      deltaSyncStartedAt = 0
+    }
   }
 }
 
 const refreshSupportingData = async (force = false): Promise<void> => {
-  if (autoRefreshInFlight || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
+  releaseStaleRefreshLocks()
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   if (!force && deltaSyncInFlight) return
   // A push usually accompanies an asset delta, but it also refreshes request
   // and operation rows, which the delta cannot describe. Coalesce bursts only.
   if (force && Date.now() - lastSupportRefreshAt < 1_000) return
   lastSupportRefreshAt = Date.now()
-  autoRefreshInFlight = true
+  const generation = beginAutoRefresh()
+  if (generation === null) return
   try {
-    await Promise.all([loadOperations(true, true), loadBusiness(true, true)])
+    await Promise.all([loadOperations(true, true, true), loadBusiness(true, true)])
   } finally {
-    autoRefreshInFlight = false
+    endAutoRefresh(generation)
   }
 }
 
 /** Lightweight refresh used when another tab reports an asset mutation. */
 const refreshAssetSnapshot = async (): Promise<void> => {
-  if (autoRefreshInFlight || pendingOptimisticCommands > 0 || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
-  autoRefreshInFlight = true
+  releaseStaleRefreshLocks()
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  const generation = beginAutoRefresh()
+  if (generation === null) return
   try {
     await loadAssets(true, true)
   } finally {
-    autoRefreshInFlight = false
+    endAutoRefresh(generation)
   }
 }
 
@@ -1285,7 +1433,7 @@ function handleVisibilityChange(): void {
   if (document.visibilityState === 'visible') {
     startAssetChangeStream()
     void syncAssetCatalogChanges(true)
-    void refreshAssetData(false)
+    void refreshAssetData(false, false)
   } else {
     stopAssetChangeStream()
   }
@@ -1293,7 +1441,7 @@ function handleVisibilityChange(): void {
 
 function handleWindowFocus(): void {
   void syncAssetCatalogChanges(true)
-  void refreshAssetData(false)
+  void refreshAssetData(false, false)
 }
 
 const registerAutoRefresh = (): void => {

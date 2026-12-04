@@ -397,11 +397,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main v-if="!ready || !user" class="mobile-auth-gate" aria-busy="true">
-    <div class="mobile-auth-gate__mark"><el-icon><User /></el-icon></div>
-    <strong>{{ errorMessage || '正在通过 ECP 统一认证' }}</strong>
-    <span>{{ errorMessage ? 'ECP 登录未完成，请在当前设备重新登录' : '认证完成后将进入移动资产工作台' }}</span>
-    <button v-if="errorMessage" type="button" class="mobile-auth-gate__login" @click="redirectToEcpLogin">使用 ECP 重新登录</button>
+  <main v-if="!ready || !user" class="mobile-auth-gate" aria-busy="true" aria-label="正在加载移动资产工作台">
+    <template v-if="errorMessage">
+      <div class="mobile-auth-gate__mark"><el-icon><User /></el-icon></div>
+      <strong>{{ errorMessage }}</strong>
+      <span>ECP 登录未完成，请在当前设备重新登录</span>
+      <button type="button" class="mobile-auth-gate__login" @click="redirectToEcpLogin">使用 ECP 重新登录</button>
+    </template>
   </main>
   <main v-else class="mobile-app">
     <header v-if="!assetPageOpen && activeTab !== 'workspace' && activeTab !== 'signatures'" class="mobile-header">
