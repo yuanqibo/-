@@ -434,4 +434,119 @@ test.describe('移动资产工作台', () => {
     await expect(page).toHaveTitle('审批处理')
     await expect(page).toHaveURL(/\/m$/)
   })
+
+  test('经理端领用提交后无需刷新即显示在已领用列表', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await page.addInitScript(() => {
+      ;(window as Window & { __assetPortalReloadMarker?: string }).__assetPortalReloadMarker = 'kept'
+    })
+    const available = {
+      id: 'MOB-RECEIVE-001', name: '移动端领用回归笔记本', status: '空闲', category: 'IT设备', type: '设备',
+      owner: '', ownerSubject: '', department: '', company: '示例公司', location: '杭州仓库', custodian: '管理员',
+      assetCode: 'MOB-RECEIVE-001', brand: '测试品牌', model: 'R-1', sn: 'MOB-RECEIVE-SN', assetTag: '',
+      supplier: '测试供应商', price: 5200, purchaseDate: '2026-12-01', warrantyDate: '', note: '', lifecycle: []
+    }
+    const received = {
+      ...available, status: '领用', owner: '测试管理员', ownerSubject: 'E2E001', department: '研发部', receiveDate: '2026-12-04'
+    }
+    await installApiMocks(page, { assets: [available] })
+    let receivedCreated = false
+    await page.route((url) => url.pathname === '/api/business-data/requests', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      receivedCreated = true
+      await route.fulfill({ status: 201, json: {
+        item: { id: 'REQ-MOB-RECEIVE', type: '资产领用', status: '已同意', applicant: '测试管理员', asset: available.name, details: { assetIds: [available.id] } }
+      } })
+    })
+    await page.route((url) => url.pathname === '/api/assets', async (route) => {
+      if (route.request().method() !== 'GET' || !receivedCreated) return route.fallback()
+      await route.fulfill({ json: { items: [received], total: 1, version: '2026-12-04T00:00:00Z' } })
+    })
+
+    await page.goto('/')
+    await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
+    await page.getByRole('button', { name: '领用', exact: true }).click()
+    await expect(page.locator('.manager-mobile-receive-page')).toBeVisible()
+    await expect(page.locator('.manager-mobile-count')).toContainText('当前已领用 0 项资产')
+    await page.locator('.manager-mobile-receive-create').click()
+
+    const requestPage = page.locator('.mobile-self-service-page')
+    await expect(requestPage).toHaveAttribute('aria-label', '资产领用')
+    await requestPage.getByRole('button', { name: /所在位置/ }).click()
+    await page.getByRole('dialog', { name: '选择所在位置' }).getByRole('button', { name: '杭州仓库', exact: true }).click()
+    await requestPage.getByRole('button', { name: '添加资产', exact: true }).click()
+    await requestPage.getByLabel(`选择资产 ${available.id}`).click()
+    await requestPage.getByRole('button', { name: '确定', exact: true }).click()
+    await expect(requestPage.locator('.mobile-self-service-form')).toBeVisible()
+    await requestPage.getByRole('button', { name: '确定', exact: true }).click()
+
+    await expect(requestPage).toBeHidden()
+    await expect(page.locator('.manager-mobile-count')).toContainText('当前已领用 1 项资产')
+    await expect(page.locator('.manager-mobile-received-list')).toContainText(available.id)
+    await expect(page.locator('.manager-mobile-received-list')).toContainText(available.name)
+    await expect(page.locator('.manager-mobile-received-list')).toContainText('测试管理员')
+    expect(await page.evaluate(() => (window as Window & { __assetPortalReloadMarker?: string }).__assetPortalReloadMarker)).toBe('kept')
+  })
+
+  test('经理端退库提交后无需刷新即显示在已退库列表', async ({ page, isMobile }) => {
+    test.skip(!isMobile, '仅在移动端项目执行')
+    await page.addInitScript(() => {
+      ;(window as Window & { __assetPortalReloadMarker?: string }).__assetPortalReloadMarker = 'kept'
+    })
+    const assigned = {
+      id: 'MOB-RETURN-001', name: '移动端退库回归笔记本', status: '领用', category: 'IT设备', type: '设备',
+      owner: '测试管理员', ownerSubject: 'E2E001', department: '研发部', company: '示例公司', location: '研发办公室',
+      custodian: '管理员', assetCode: 'MOB-RETURN-001', brand: '测试品牌', model: 'T-1', sn: 'MOB-RETURN-SN',
+      assetTag: '', supplier: '测试供应商', price: 4800, purchaseDate: '2026-12-01', warrantyDate: '', note: '', lifecycle: []
+    }
+    await installApiMocks(page, { assets: [assigned], assetOperations: [] })
+    let returned = false
+    const returnRecord = {
+      id: 'TK-MOB-RETURN', type: 'RETURN', assetId: assigned.id, assetName: assigned.name, assetCode: assigned.assetCode,
+      assetCategory: assigned.category, status: '已完成', date: '2026-12-04', operator: '测试管理员',
+      party: '测试管理员', company: '示例公司', department: '研发部', location: '杭州仓库'
+    }
+    await page.route((url) => url.pathname === '/api/business-data/requests', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      returned = true
+      await route.fulfill({ status: 201, json: {
+        item: { id: 'REQ-MOB-RETURN', type: '资产退还', status: '已同意', applicant: '测试管理员', asset: assigned.name, details: { assetIds: [assigned.id] } }
+      } })
+    })
+    await page.route((url) => url.pathname === '/api/assets', async (route) => {
+      if (route.request().method() !== 'GET' || !returned) return route.fallback()
+      await route.fulfill({ json: {
+        items: [{ ...assigned, status: '空闲', owner: '未分配', ownerSubject: '', department: '', location: '杭州仓库' }],
+        total: 1,
+        version: '2026-12-04T00:00:00Z'
+      } })
+    })
+    await page.route((url) => url.pathname === '/api/asset-operations', async (route) => {
+      if (route.request().method() !== 'GET' || !returned) return route.fallback()
+      await route.fulfill({ json: { items: [returnRecord], total: 1, page: 1, size: 500 } })
+    })
+
+    await page.goto('/')
+    await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
+    await page.getByRole('button', { name: '领用退库', exact: true }).click()
+    await expect(page.locator('.manager-mobile-return-page')).toBeVisible()
+    await expect(page.locator('.manager-mobile-count')).toContainText('当前已退库 0 项资产')
+    await page.locator('.manager-mobile-return-create').click()
+
+    const requestPage = page.locator('.mobile-self-service-page')
+    await expect(requestPage).toHaveAttribute('aria-label', '新增退库单')
+    await requestPage.getByRole('button', { name: /退库后位置/ }).click()
+    await page.getByRole('dialog', { name: '选择所在位置' }).getByRole('button', { name: '杭州仓库', exact: true }).click()
+    await requestPage.getByRole('button', { name: '添加资产', exact: true }).click()
+    await requestPage.getByLabel(`选择资产 ${assigned.id}`).click()
+    await requestPage.getByRole('button', { name: '确定', exact: true }).click()
+    await expect(requestPage.locator('.mobile-self-service-form')).toBeVisible()
+    await requestPage.getByRole('button', { name: '确定', exact: true }).click()
+
+    await expect(requestPage).toBeHidden()
+    await expect(page.locator('.manager-mobile-count')).toContainText('当前已退库 1 项资产')
+    await expect(page.locator('.manager-mobile-returned-list')).toContainText(returnRecord.id)
+    await expect(page.locator('.manager-mobile-returned-list')).toContainText(assigned.name)
+    expect(await page.evaluate(() => (window as Window & { __assetPortalReloadMarker?: string }).__assetPortalReloadMarker)).toBe('kept')
+  })
 })

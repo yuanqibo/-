@@ -120,7 +120,8 @@ const currentMenu = (): PortalMenuItem | null => {
   return state.menuItems.find((item) => normalizedPath(item.path) === path) || null
 }
 
-const redirectToLogin = (): void => {
+/** Send the current page to the ECP-hosted sign-in flow and return here afterwards. */
+export const redirectToEcpLogin = (): void => {
   const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}` || '/'
   window.location.href = ecp.auth?.login.buildUrl(returnTo) || '/login'
 }
@@ -176,17 +177,25 @@ export const ensurePortalSession = async (router: Router): Promise<void> => {
     state.loading = true
     state.errorMessage = ''
     try {
-      await waitForEcpReady()
+      // ECP is loaded as an optional chunk after the shell mounts. Never leave
+      // the mobile auth gate waiting forever when that chunk is unavailable in
+      // an embedded WebView; surface a retry action instead.
+      await Promise.race([
+        waitForEcpReady(),
+        new Promise<never>((_, reject) => {
+          globalThis.setTimeout(() => reject(new Error('ECP 认证组件加载超时，请重新登录')), 15_000)
+        })
+      ])
       const session = await ecp.auth?.session.load().catch(() => null) ?? null
       if (!session) {
-        redirectToLogin()
+        redirectToEcpLogin()
         return
       }
       await applySession(session, router)
       if (!sessionSubscription) {
         sessionSubscription = ecp.auth?.session.subscribe(async (nextSession) => {
           if (!nextSession) {
-            redirectToLogin()
+            redirectToEcpLogin()
             return
           }
           await applySession(nextSession, activeRouter || router)

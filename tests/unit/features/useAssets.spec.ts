@@ -82,6 +82,34 @@ describe('useAssets', () => {
     expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-1'])
   })
 
+  it('keeps an explicit submission pending until the write and ledger refresh settle', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const history = deferred<AssetOperationRecord[]>()
+    api.fetchAssetOperations.mockReturnValueOnce(history.promise)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    let settled = false
+    const submission = assets.command('receive', ['AST-1'], { receiver: '张三' }, {
+      optimistic: true,
+      awaitCommit: true
+    }).then(() => { settled = true })
+    await flushPromises()
+
+    expect(assets.assets.value[0].status).toBe('领用')
+    expect(settled).toBe(false)
+
+    request.resolve([asset('AST-1', '笔记本', '领用')])
+    await flushPromises()
+    expect(settled).toBe(false)
+
+    history.resolve([operation('OP-1')])
+    await submission
+    expect(settled).toBe(true)
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['OP-1'])
+  })
+
   it('keeps the newest history when consecutive command refreshes finish out of order', async () => {
     const assets = useAssets()
     await assets.load(true)
@@ -263,7 +291,9 @@ describe('useAssets', () => {
 
     const readsBefore = api.fetchAssetCatalog.mock.calls.length
     await assets.loadAssets(true)
-    expect(api.fetchAssetCatalog.mock.calls.length).toBe(readsBefore)
+    // A forced read is allowed to reach the server, but the optimistic row
+    // must still win until the authoritative command response arrives.
+    expect(api.fetchAssetCatalog.mock.calls.length).toBe(readsBefore + 1)
     expect(assets.assets.value[0].status).toBe('空闲')
 
     request.resolve([{ ...asset('AST-1', '笔记本', '空闲'), owner: '未分配' }])

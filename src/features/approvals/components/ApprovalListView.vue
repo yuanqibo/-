@@ -14,7 +14,7 @@ import AssetRequestDialog from './AssetRequestDialog.vue'
 import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
 
 const { state, rows, load, decide, syncOa, confirmOa } = useApprovals()
-const { assets, store, loadAssets, loadStore } = useAssets()
+const { assets, store, loadAssets, loadBusiness, loadOperations, loadStore } = useAssets()
 const { user } = usePortalSession()
 const { isEmployeeTerminal } = useTerminalMode()
 const route = useRoute()
@@ -119,6 +119,7 @@ const syncOaFor = async (item: ApprovalRecord): Promise<void> => {
   submitting.value = true
   try {
     const executed = await syncOa(item.id)
+    await Promise.all([load(true), loadAssets(true), loadBusiness(true), loadOperations(true)])
     ElMessage.success(executed ? 'OA 已通过，资产已执行' : 'OA 平台仍返回审批中；若页面已归档，请点“确认归档”')
     if (detail.value?.id === item.id) detail.value = rows.value.find((row) => row.id === item.id) || detail.value
   } catch (error) {
@@ -139,6 +140,7 @@ const confirmOaFor = async (item: ApprovalRecord): Promise<void> => {
   submitting.value = true
   try {
     const executed = await confirmOa(item.id, reason, user.value?.name || '')
+    await Promise.all([load(true), loadAssets(true), loadBusiness(true), loadOperations(true)])
     ElMessage.success(executed ? '已确认归档，资产状态已更新' : '已确认归档，资产无需执行或已执行')
     detail.value = rows.value.find((row) => row.id === item.id) || null
   } catch (error) {
@@ -283,6 +285,9 @@ const submitDecision = async (): Promise<void> => {
   submitting.value = true
   try {
     await decide(target.id, decisionForm.decision, decisionForm.reason, user.value?.name || '')
+    // Approval can execute a receive/return immediately. Read the catalog again
+    // so a page kept alive from before the decision cannot show the old status.
+    await Promise.all([load(true), loadAssets(true), loadBusiness(true), loadOperations(true)])
     decisionOpen.value = false
     decisionTarget.value = null
     detail.value = null
@@ -381,7 +386,7 @@ watch(canReview, () => {
         </nav>
         <div class="approval-workspace-toolbar">
           <div class="approval-toolbar-actions">
-            <button class="btn" type="button" @click="load">
+            <button class="btn" type="button" @click="load(true)">
               <el-icon><Refresh /></el-icon>
               刷新
             </button>

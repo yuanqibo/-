@@ -73,7 +73,7 @@ const resetForm = (presetIds: string[]): void => {
 
 watch(() => props.modelValue, async (value) => {
   if (!value) return
-  await loadAssets()
+  await loadAssets(true)
   resetForm(props.presetAssetIds)
 }, { immediate: true })
 

@@ -6,7 +6,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 public class SpaController {
     @GetMapping(value = {
-        "/", "/m", "/mobile", "/login", "/login/**", "/no-permission", "/workspace/**",
+        "/", "/m", "/mobile", "/login", "/login/**", "/inner_login", "/inner_login/**",
+        "/no-permission", "/workspace/**",
         "/assets", "/assets/inbound", "/assets/receive-return", "/assets/borrow-return", "/assets/handover",
         "/assets/stocktake", "/assets/disposals", "/assets/consumables", "/assets/repairs", "/assets/contracts",
         "/assets/settings", "/assets/settings/locations", "/assets/settings/categories",

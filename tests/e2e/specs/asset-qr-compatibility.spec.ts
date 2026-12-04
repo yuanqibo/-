@@ -25,7 +25,13 @@ for (const role of ['管理端', '员工端']) {
       await page.getByRole('navigation', { name: '管理端导航' }).getByRole('button', { name: '工作台', exact: true }).click()
       await page.getByRole('button', { name: '资产清单', exact: true }).click()
     }
-    for (const payload of ['010100123', '资产编码:PORTAL-123\n资产名称:新旧标签共用的笔记本']) {
+    for (const payload of [
+      '010100123',
+      '资产编码:PORTAL-123\n资产名称:新旧标签共用的笔记本',
+      // Real legacy AMS labels encoded the source row id in the hash route.
+      'https://m-ams.bearrental.com/#/asset?token=opaque&assetId=4564706&s=label-template',
+      'https://m-ams.bearrental.com/#/assetsInfo?a=4564706&token=opaque&s=label-template'
+    ]) {
       await page.evaluate(value => { (window as any).assetScanPayload = value }, payload)
       await page.getByRole('button', { name: '飞书扫码查资产', exact: true }).click()
       const detail = page.getByRole('dialog', { name: '资产详情', exact: true })

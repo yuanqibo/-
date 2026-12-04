@@ -7,12 +7,16 @@ const mocks = vi.hoisted(() => ({
   useAssets: vi.fn(),
   useApprovals: vi.fn(),
   scanWithFeishu: vi.fn(),
+  redirectToEcpLogin: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
   route: { query: {} as Record<string, string> }
 }))
 
-vi.mock('../../../src/core/auth/portal-session', () => ({ usePortalSession: mocks.usePortalSession }))
+vi.mock('../../../src/core/auth/portal-session', () => ({
+  usePortalSession: mocks.usePortalSession,
+  redirectToEcpLogin: mocks.redirectToEcpLogin
+}))
 vi.mock('../../../src/features/assets/composables/useAssets', () => ({ useAssets: mocks.useAssets }))
 vi.mock('../../../src/features/approvals/composables/useApprovals', () => ({ useApprovals: mocks.useApprovals }))
 vi.mock('../../../src/features/approvals/components/AssetRequestDialog.vue', () => ({
@@ -84,6 +88,24 @@ describe('MobilePage ECP session gate', () => {
     expect(wrapper.find('.mobile-app').exists()).toBe(false)
     expect(loadAssets).not.toHaveBeenCalled()
     expect(loadApprovals).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('offers only ECP re-login when the session cannot be initialized', async () => {
+    mocks.redirectToEcpLogin.mockReset()
+    const loadAssets = vi.fn()
+    mocks.usePortalSession.mockReturnValue({
+      ready: ref(false), user: ref(null), errorMessage: ref('ECP 会话初始化失败')
+    })
+    mocks.useAssets.mockReturnValue({ state: { loading: false }, assets: ref([]), disposedCount: ref(0), loadAssets })
+
+    const wrapper = mountPage()
+    expect(wrapper.find('.mobile-auth-gate').text()).toContain('ECP 登录未完成')
+    const relogin = wrapper.find('.mobile-auth-gate__login')
+    expect(relogin.text()).toBe('使用 ECP 重新登录')
+    await relogin.trigger('click')
+    expect(mocks.redirectToEcpLogin).toHaveBeenCalledTimes(1)
+    expect(loadAssets).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

@@ -63,6 +63,80 @@ class AssetServiceScopeTest {
     }
 
     @Test
+    void employeeSeesLegacyAssetsWhoseSourcePayloadMatchesTheEmployeeCode() throws Exception {
+        when(repository.findActive()).thenReturn(List.of(
+            mapper.readTree("{\"id\":\"A-1\",\"owner\":\"李雷\",\"ownerSubject\":\"user-1\",\"status\":\"领用\"}"),
+            mapper.readTree("{\"id\":\"OLD-1\",\"owner\":\"李雷\",\"ownerSubject\":\"\",\"status\":\"领用\"," +
+                "\"legacySourcePayload\":{\"employeeCode\":\"lilei\",\"email\":\"lilei@example.com\"}}"),
+            mapper.readTree("{\"id\":\"OLD-2\",\"owner\":\"李雷\",\"ownerSubject\":\"\",\"status\":\"领用\"," +
+                "\"legacySourcePayload\":{\"employeeCode\":\"AG09999\",\"email\":\"other@example.com\"}}")));
+
+        var identity = new RequestIdentityService.Identity(
+            "李雷", "lilei", "account-1", "user-1", "tenant-1", "销售部", "示例公司", Set.of("dept-sales"), "employee",
+            Set.of("asset:item:view"));
+
+        assertThat(service.listFor(identity)).extracting(item -> item.path("id").asText())
+            .containsExactly("A-1", "OLD-1");
+    }
+
+    @Test
+    void employeeSeesLegacyAssetsWhoseSourcePayloadEmailMatchesTheEcpEmail() throws Exception {
+        when(repository.findActive()).thenReturn(List.of(
+            mapper.readTree("{\"id\":\"OLD-1\",\"owner\":\"李雷\",\"ownerSubject\":\"\",\"status\":\"领用\"," +
+                "\"legacySourcePayload\":{\"employeeCode\":\"AG09999\",\"email\":\"lilei@example.com\"}}")));
+
+        var identity = new RequestIdentityService.Identity(
+            "李雷", "lilei@example.com", "account-1", "user-1", "tenant-1", "销售部", "示例公司",
+            Set.of("dept-sales"), "employee", Set.of("asset:item:view"), "lilei@example.com");
+
+        assertThat(service.listFor(identity)).extracting(item -> item.path("id").asText())
+            .containsExactly("OLD-1");
+    }
+
+    @Test
+    void employeeSeesLegacyAssetsWhoseSourcePayloadEmployeeCodeMatchesTheEcpEmployeeNo() throws Exception {
+        when(repository.findActive()).thenReturn(List.of(
+            mapper.readTree("{\"id\":\"OLD-1\",\"owner\":\"李雷\",\"ownerSubject\":\"\",\"status\":\"领用\"," +
+                "\"legacySourcePayload\":{\"employeeCode\":\"AG03730\",\"email\":\"other@example.com\"}}")));
+
+        var identity = new RequestIdentityService.Identity(
+            "李雷", "liyuxiang@example.com", "account-1", "user-1", "tenant-1", "销售部", "示例公司",
+            Set.of("dept-sales"), "employee", Set.of("asset:item:view"), "liyuxiang@example.com", "AG03730");
+
+        assertThat(service.listFor(identity)).extracting(item -> item.path("id").asText())
+            .containsExactly("OLD-1");
+    }
+
+    @Test
+    void employeeSeesLegacyAssetEvenWhenOwnerSubjectIsAnAmsAccountId() throws Exception {
+        when(repository.findActive()).thenReturn(List.of(
+            mapper.readTree("{\"id\":\"legacy-asset-4563837\",\"owner\":\"李雷\",\"ownerSubject\":\"irl93samd1t747uu\"," +
+                "\"status\":\"领用\",\"legacySourcePayload\":{\"employeeCode\":\"AG03730\"," +
+                "\"email\":\"liyuxiang@accesscorporate.com.cn\",\"assetId\":4563837}}")));
+
+        var identity = new RequestIdentityService.Identity(
+            "李雷", "liyuxiang@accesscorporate.com.cn", "account-1", "user-1", "tenant-1", "销售部", "示例公司",
+            Set.of("dept-sales"), "employee", Set.of("asset:item:view"), "liyuxiang@accesscorporate.com.cn", "AG03730");
+
+        assertThat(service.listFor(identity)).extracting(item -> item.path("id").asText())
+            .containsExactly("legacy-asset-4563837");
+    }
+
+    @Test
+    void employeeSeesLegacyAssetWhenOwnerSubjectStoresTheEmployeeCodeDirectly() throws Exception {
+        when(repository.findActive()).thenReturn(List.of(
+            mapper.readTree("{\"id\":\"OLD-CODE\",\"owner\":\"李雷\",\"ownerSubject\":\"ag03730\"," +
+                "\"status\":\"领用\",\"legacySourcePayload\":{\"employeeCode\":\"AG03730\"}}")));
+
+        var identity = new RequestIdentityService.Identity(
+            "李雷", "liyuxiang@accesscorporate.com.cn", "account-1", "user-1", "tenant-1", "销售部", "示例公司",
+            Set.of("dept-sales"), "employee", Set.of("asset:item:view"), "liyuxiang@accesscorporate.com.cn", "AG03730");
+
+        assertThat(service.listFor(identity)).extracting(item -> item.path("id").asText())
+            .containsExactly("OLD-CODE");
+    }
+
+    @Test
     void employeeListUsesTheConfiguredSelfServiceScopeForUnassignedAssets() throws Exception {
         var scope = mock(SelfServiceAssetScopeService.class);
         var scopedService = new AssetService(

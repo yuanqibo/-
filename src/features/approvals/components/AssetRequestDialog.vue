@@ -49,7 +49,7 @@ const emit = defineEmits<{
   submitted: [item: ApprovalRecord]
 }>()
 
-const { assets, store, loadAssets, loadStore } = useAssets()
+const { assets, store, loadAssets, loadBusiness, loadStore } = useAssets()
 const { create } = useApprovals()
 const { user } = usePortalSession()
 const submitting = ref(false)
@@ -677,7 +677,11 @@ const submit = async (): Promise<void> => {
       reason: form.reason,
       details
     })
-    await loadAssets()
+    // The request may reserve the asset or move it into an approval status.
+    // A non-forced load would return the already-cached catalog, and the
+    // employee request ledger is cached separately in business data. Refresh
+    // both before returning so the request appears without a page reload.
+    await Promise.all([loadAssets(true), loadBusiness(true)])
     close()
     emit('submitted', item)
     const successMessage = isSelfReceive.value

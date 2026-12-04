@@ -173,22 +173,55 @@ public class AssetService {
         if (identity.manager()) return list();
         boolean canCreateRequest = identity.hasPermission("asset:request:create");
         List<JsonNode> visible = list().stream().filter(asset -> {
-            String ownerSubject = asset.path("ownerSubject").asText();
-            boolean owned = (!identity.subject().isBlank() && identity.subject().equals(ownerSubject))
-                || (!identity.directorySubject().isBlank() && identity.directorySubject().equals(ownerSubject));
+            boolean owned = isOwnedBy(asset, identity);
             return owned || canCreateRequest && UNASSIGNED.contains(asset.path("status").asText());
         }).toList();
         if (!canCreateRequest || selfServiceAssetScope == null) return visible;
         JsonNode settings = selfServiceAssetScope.loadSettings();
         Set<String> ownedIds = visible.stream().filter(asset -> {
-            String ownerSubject = asset.path("ownerSubject").asText();
-            return (!identity.subject().isBlank() && identity.subject().equals(ownerSubject))
-                || (!identity.directorySubject().isBlank() && identity.directorySubject().equals(ownerSubject));
+            return isOwnedBy(asset, identity);
         }).map(asset -> asset.path("id").asText()).collect(java.util.stream.Collectors.toSet());
         Set<String> scopedIds = selfServiceAssetScope.filterForList(visible, identity, settings).stream()
             .map(asset -> asset.path("id").asText()).collect(java.util.stream.Collectors.toSet());
         return visible.stream().filter(asset -> ownedIds.contains(asset.path("id").asText())
             || scopedIds.contains(asset.path("id").asText())).toList();
+    }
+
+    /**
+     * Legacy AMS rows predate ECP subjects. Their owner is still unambiguous when
+     * the retained source payload contains the employee code or email, so use
+     * those exact identifiers instead of exposing the row to everyone. Name-only
+     * rows remain hidden because names are not unique.
+     */
+    private boolean isOwnedBy(JsonNode asset, RequestIdentityService.Identity identity) {
+        String ownerSubject = asset.path("ownerSubject").asText("").trim();
+        if (!ownerSubject.isEmpty()) {
+            if ((!identity.subject().isBlank() && identity.subject().equals(ownerSubject))
+                || (!identity.directorySubject().isBlank() && identity.directorySubject().equals(ownerSubject))) {
+                return true;
+            }
+            // A few legacy rows stored the HR code or email in ownerSubject
+            // instead of the AMS account id. Those are still exact identifiers.
+            if ((!identity.employeeCode().isBlank() && identity.employeeCode().equalsIgnoreCase(ownerSubject))
+                || (!identity.account().isBlank() && identity.account().equalsIgnoreCase(ownerSubject))
+                || (!identity.email().isBlank() && identity.email().equalsIgnoreCase(ownerSubject))) {
+                return true;
+            }
+        }
+        // Older AMS rows often keep an AMS account id in ownerSubject while the
+        // ECP subject differs. The retained source employee code/email is the
+        // only reliable bridge for those rows; do not require ownerSubject to
+        // be empty before checking it.
+        JsonNode legacy = asset.path("legacySourcePayload");
+        String employeeCode = legacy.path("employeeCode").asText("").trim();
+        String email = legacy.path("email").asText("").trim();
+        if (!employeeCode.isEmpty()
+            && (employeeCode.equalsIgnoreCase(identity.employeeCode())
+                || employeeCode.equalsIgnoreCase(identity.account())
+                || employeeCode.equalsIgnoreCase(identity.email()))) {
+            return true;
+        }
+        return !email.isEmpty() && email.equalsIgnoreCase(identity.email());
     }
 
     public List<JsonNode> findAccessibleByIds(RequestIdentityService.Identity identity, Collection<String> assetIds) {

@@ -108,12 +108,26 @@ public class RequestIdentityService {
     }
 
     public record Identity(String name, String account, String subject, String directorySubject, String tenantId, String department, String company,
-                           Set<String> departmentIds, String roleCode, Set<String> permissions, String email) {
+                           Set<String> departmentIds, String roleCode, Set<String> permissions, String email,
+                           String employeeCode) {
+        public Identity(String name, String account, String subject, String directorySubject, String tenantId,
+                        String department, String company, Set<String> departmentIds, String roleCode,
+                        Set<String> permissions, String email) {
+            this(name, account, subject, directorySubject, tenantId, department, company, departmentIds, roleCode,
+                permissions, email, "");
+        }
+
         public Identity(String name, String account, String subject, String directorySubject, String tenantId,
                         String department, String company, Set<String> departmentIds, String roleCode,
                         Set<String> permissions) {
             this(name, account, subject, directorySubject, tenantId, department, company, departmentIds, roleCode,
-                permissions, "");
+                permissions, "", "");
+        }
+
+        public Identity(String name, String account, String subject, String directorySubject, String tenantId,
+                        String department, String company, Set<String> departmentIds, String roleCode) {
+            this(name, account, subject, directorySubject, tenantId, department, company, departmentIds, roleCode,
+                Set.of(), "", "");
         }
 
         static Identity from(Map<String, Object> user) {
@@ -128,7 +142,7 @@ public class RequestIdentityService {
                 ? values.stream().map(Object::toString).collect(Collectors.toUnmodifiableSet()) : Set.of();
             return new Identity(name, account, text(user.get("subject")), text(user.get("directorySubject")), text(user.get("tenantId")),
                 text(user.get("department")), text(user.get("company")), departmentIds, text(user.get("roleCode")), permissions,
-                text(user.get("email")));
+                text(user.get("email")), text(user.get("employeeNo")));
         }
 
         public boolean manager() {

@@ -125,11 +125,19 @@ const bootstrap = (): void => {
   // dependency is large and can take far longer than an embedded WebView's
   // startup watchdog allows. The mounted shell remains responsive meanwhile.
   void import('./ecp')
-    .then(async ({ configureEcp, installPortalRoutes }) => {
-      await configureEcp(router)
-      installPortalRoutes(router)
-      const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
-      await router.replace(current || '/')
+    .then(async (module) => {
+      try {
+        await module.configureEcp(router)
+        module.installPortalRoutes(router)
+        const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
+        await router.replace(current || '/')
+      } catch (error) {
+        // The portal shell is already mounted. Reject the readiness gate so the
+        // mobile auth screen can show an actionable ECP login button instead of
+        // an endless "authenticating" state when ECP setup fails.
+        module.failEcpReady(error)
+        throw error
+      }
     })
     .catch((error) => {
       console.error('[asset-portal] ECP setup failed', error)

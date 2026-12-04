@@ -843,7 +843,7 @@ const submitDecision = async (): Promise<void> => {
     await decide(decisionItem.value.id, decision.value, decisionReason.value.trim(), props.user.name || '')
     decisionItem.value = null
     decisionReason.value = ''
-    void loadAssets(true)
+    await Promise.all([loadAssets(true), loadOperations(true)])
     ElMessage.success('审批已处理')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '审批处理失败')

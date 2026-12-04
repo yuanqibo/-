@@ -220,6 +220,7 @@ const isLocallyDeleted = (assetId: string): boolean => {
 export const resetAssetLocalOverrides = (): void => {
   localMutationUntil.clear()
   localDeletionUntil.clear()
+  pendingOptimisticCommands = 0
   lastLocalMutationAt = 0
   lastCatalogLoadedAt = 0
   catalogRevision = ''
@@ -248,6 +249,13 @@ const subscribeAssetMutation = (listener: () => void): (() => void) => {
 type AssetCommandOptions = {
   /** Update the visible asset immediately while the authoritative write settles. */
   optimistic?: boolean
+  /**
+   * Keep the returned promise pending until the authoritative write and the
+   * operation ledger refresh finish. Use this for explicit user submissions
+   * where the success message and the closing dialog must describe a committed
+   * write, not just the optimistic patch.
+   */
+  awaitCommit?: boolean
   onError?: (error: unknown) => void
 }
 
@@ -275,8 +283,10 @@ const endRequest = (): void => {
 const loadAssets = async (force = false, silent = false): Promise<void> => {
   // A catalog read that overlaps an optimistic command would paint the old
   // status back over the row. The command response updates the affected rows;
-  // the next refresh can load the authoritative catalog once it settles.
-  if (pendingOptimisticCommands > 0 && state.assetsLoaded) return
+  // the next refresh can load the authoritative catalog once it settles. An
+  // explicit force read is different: callers use it after approval/request
+  // writes and must observe the server state instead of silently doing nothing.
+  if (!force && pendingOptimisticCommands > 0 && state.assetsLoaded) return
   if (state.assetsLoaded && !force) return
   if (assetsPending && !force) return assetsPending
   const requestVersion = ++assetsRequestVersion
@@ -997,22 +1007,20 @@ const command = async (
       clearLocalMutation(assetIds)
       publishAssetMutation(assetIds)
 
-      // The command response contains every affected asset. Do not block the
-      // operation completion on reloading the full catalog; that request also
-      // performs directory enrichment for every asset. Refresh history in the
-      // background so the current list is immediately usable.
-      void reloadOperations()
+      // The command response contains every affected asset. Do not reload the
+      // full catalog here; that request also performs directory enrichment for
+      // every asset. The operation ledger is the source of truth for the
+      // receive/return history: callers that need to show the committed result
+      // wait for it, while background optimistic callers keep their old
+      // non-blocking behavior.
+      if (options.awaitCommit) await reloadOperations()
+      else void reloadOperations()
     } finally {
       if (options.optimistic) pendingOptimisticCommands = Math.max(0, pendingOptimisticCommands - 1)
     }
   })()
 
-  if (!options.optimistic) return request
-
-  // Resolve the caller immediately after the local state changes. The write
-  // continues in the background and reconciles with the authoritative AMS
-  // response when it completes.
-  void request.catch((error: unknown) => {
+  const rollback = (error: unknown): void => {
     const current = assetIds.every((id) => commandVersions.get(id) === commandVersion)
     if (current && previous.length) {
       assetsRequestVersion += 1
@@ -1022,7 +1030,24 @@ const command = async (
     clearLocalDeletion(assetIds)
     rollbackOptimisticOperationMutation(optimisticOperations)
     options.onError?.(error)
-  })
+  }
+
+  if (!options.optimistic) return request
+
+  if (options.awaitCommit) {
+    try {
+      await request
+    } catch (error) {
+      rollback(error)
+      throw error
+    }
+    return
+  }
+
+  // Resolve the caller immediately after the local state changes. The write
+  // continues in the background and reconciles with the authoritative AMS
+  // response when it completes.
+  void request.catch(rollback)
 }
 
 const saveCatalogValue = async (domain: 'categories' | 'locations', value: unknown): Promise<void> => {

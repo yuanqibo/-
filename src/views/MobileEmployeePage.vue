@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Box, ChatLineRound, Download, EditPen, Files, FullScreen, House, Memo, RefreshLeft, Search, Switch, TakeawayBox, Tickets, User } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { usePortalSession } from '../core/auth/portal-session'
+import { redirectToEcpLogin, usePortalSession } from '../core/auth/portal-session'
 import { useAssets } from '../features/assets/composables/useAssets'
 import { useApprovals } from '../features/approvals/composables/useApprovals'
 import AssetRequestDialog from '../features/approvals/components/AssetRequestDialog.vue'
@@ -400,7 +400,8 @@ onBeforeUnmount(() => {
   <main v-if="!ready || !user" class="mobile-auth-gate" aria-busy="true">
     <div class="mobile-auth-gate__mark"><el-icon><User /></el-icon></div>
     <strong>{{ errorMessage || '正在通过 ECP 统一认证' }}</strong>
-    <span>{{ errorMessage ? '请返回桌面端重新登录' : '认证完成后将进入移动资产工作台' }}</span>
+    <span>{{ errorMessage ? 'ECP 登录未完成，请在当前设备重新登录' : '认证完成后将进入移动资产工作台' }}</span>
+    <button v-if="errorMessage" type="button" class="mobile-auth-gate__login" @click="redirectToEcpLogin">使用 ECP 重新登录</button>
   </main>
   <main v-else class="mobile-app">
     <header v-if="!assetPageOpen && activeTab !== 'workspace' && activeTab !== 'signatures'" class="mobile-header">
@@ -514,6 +515,7 @@ onBeforeUnmount(() => {
   --m-line-soft: #edf1f6;
 }
 .mobile-auth-gate { display: grid; place-items: center; align-content: center; gap: 9px; padding: 24px; color: var(--m-ink-3); text-align: center; background: var(--m-bg); }.mobile-auth-gate strong { color: var(--m-ink); font-size: 16px; }.mobile-auth-gate span { font-size: 12px; }.mobile-auth-gate__mark { width: 50px; height: 50px; margin-bottom: 5px; border-radius: 14px; display: grid; place-items: center; color: var(--m-brand); background: var(--m-brand-tint); font-size: 24px; }
+.mobile-auth-gate__login { margin-top: 8px; min-height: 38px; padding: 0 18px; border: 0; border-radius: 8px; color: #fff; background: var(--m-brand); font-size: 13px; }
 .mobile-app { min-height: 100dvh; padding: 18px 16px calc(86px + env(safe-area-inset-bottom)); color: var(--m-ink); background: var(--m-bg); overflow: auto; }
 .mobile-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
 .mobile-eyebrow { color: var(--m-brand); font-size: 12px; }

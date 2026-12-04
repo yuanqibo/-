@@ -160,7 +160,20 @@ export const ecp = createEcpSdk({
   }
 })
 
-let ecpReadyPromise: Promise<void> = Promise.resolve()
+// The portal mounts before the optional ECP bundle is imported. Keep this
+// promise pending until configureEcp runs, otherwise the first mobile render
+// sees an unconfigured ecp object, treats it as "no session" and bounces to
+// the login page before the SDK has had a chance to load.
+let resolveEcpReady: (() => void) | null = null
+let rejectEcpReady: ((error: unknown) => void) | null = null
+let ecpReadyPromise: Promise<void> = new Promise<void>((resolve, reject) => {
+  resolveEcpReady = resolve
+  rejectEcpReady = reject
+})
+// Callers may not await the gate until after setup fails (for example when an
+// embedded WebView blocks the optional chunk). Mark the rejection as handled
+// while keeping the original promise state for waitForEcpReady callers.
+void ecpReadyPromise.catch(() => undefined)
 
 const runEcpDoctor = async (): Promise<void> => {
   const localDoctorReport = await ecp.auth?.doctor.run({ bundleAppCodeMismatchLevel: 'fail' }) ?? null
@@ -192,9 +205,11 @@ export const configureEcp = (router: Router): Promise<void> => {
     const failures = localAuthzValidationReport.errors
       .map((issue) => `${issue.code}: ${issue.message}`)
       .join('; ')
-    return Promise.reject(new Error(`ECP local bundle validation failed${failures ? `: ${failures}` : ''}`))
+    const error = new Error(`ECP local bundle validation failed${failures ? `: ${failures}` : ''}`)
+    rejectEcpReady?.(error)
+    return Promise.reject(error)
   }
-  ecpReadyPromise = ecp.setup({
+  const setup = ecp.setup({
       router,
       locale: 'zh-CN'
     })
@@ -206,7 +221,13 @@ export const configureEcp = (router: Router): Promise<void> => {
       throw error
     })
 
-  return ecpReadyPromise
+  setup.then(() => resolveEcpReady?.(), (error) => rejectEcpReady?.(error))
+  return setup
 }
 
 export const waitForEcpReady = (): Promise<void> => ecpReadyPromise
+
+/** Let the mounted shell explain a failed ECP module load instead of waiting forever. */
+export const failEcpReady = (error: unknown): void => {
+  rejectEcpReady?.(error)
+}

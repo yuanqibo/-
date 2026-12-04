@@ -173,6 +173,10 @@ public class EcpIdentityService {
         user.put("name", first(source.displayName(), source.name(), account));
         user.put("account", account);
         user.put("email", email);
+        // Keep the HR employee number separate from the login account: ECP
+        // accounts are usually email addresses, while legacy AMS rows were
+        // keyed by employee code (for example AG03730).
+        user.put("employeeNo", text(source.employeeNo()));
         user.put("phone", text(source.phone()));
         user.put("department", department);
         user.put("company", company);

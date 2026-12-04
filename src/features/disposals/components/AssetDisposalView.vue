@@ -256,7 +256,7 @@ const handleToolbarCommand = (command: string): void => {
 
 const initialize = async (): Promise<void> => {
   try {
-    await Promise.all([load(), loadAssets()])
+    await Promise.all([load(), loadAssets(true)])
     const preset = String(route.query.assetIds || '').split(',').map((id) => id.trim()).filter(Boolean)
     if (preset.length && can('asset:disposal:create')) {
       await nextTick()

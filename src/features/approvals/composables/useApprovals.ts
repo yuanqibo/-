@@ -4,14 +4,26 @@ import type { ApprovalDecision, ApprovalRecord } from '../types/approval'
 
 const state = reactive({ rows: [] as ApprovalRecord[], loading: false, errorMessage: '' })
 let pending: Promise<void> | null = null
+let requestVersion = 0
 
-const load = async (): Promise<void> => {
-  if (pending) return pending
+const load = async (force = false): Promise<void> => {
+  if (pending && !force) return pending
+  const version = ++requestVersion
   state.loading = true; state.errorMessage = ''
-  pending = fetchApprovals().then((rows) => { state.rows = rows }).catch((error) => {
-    state.errorMessage = error instanceof Error ? error.message : '审批数据加载失败'
-  }).finally(() => { state.loading = false; pending = null })
-  return pending
+  const request = fetchApprovals().then((rows) => {
+    if (version === requestVersion) state.rows = rows
+  }).catch((error) => {
+    if (version === requestVersion) {
+      state.errorMessage = error instanceof Error ? error.message : '审批数据加载失败'
+    }
+  }).finally(() => {
+    if (pending === request) {
+      state.loading = false
+      pending = null
+    }
+  })
+  pending = request
+  return request
 }
 
 const decide = async (id: string, decision: ApprovalDecision, reason: string, operator: string): Promise<void> => {
