@@ -1067,6 +1067,62 @@ class AssetControllerTest {
     }
 
     @Test
+    void rejectsCodesOccupiedByLegacyLabelsAndSkipsThemWhenGenerating() throws Exception {
+        var legacy = mapper.createObjectNode()
+            .put("id", "legacy-asset-code-1")
+            .put("assetCode", "PC00001")
+            .put("legacyAssetCode", "PC00001")
+            .put("name", "旧标签电脑")
+            .put("category", "电脑")
+            .put("location", "总部")
+            .put("owner", "未分配")
+            .put("status", "空闲")
+            .put("sourceSystem", "bear-rental-ams");
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "legacy-asset-code-1", "空闲", legacy.toString(), 1L,
+            java.sql.Timestamp.from(java.time.Instant.now()));
+
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC00001","name":"重复编码电脑","category":"电脑","location":"总部"}}
+            """))
+            .andExpect(status().isBadRequest());
+
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"pc00001","name":"大小写重复编码电脑","category":"电脑","location":"总部"}}
+            """))
+            .andExpect(status().isBadRequest());
+
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"name":"自动避让编码电脑","category":"电脑","location":"总部"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.item.id").value("PC00002"));
+    }
+
+    @Test
+    void rejectsReplacementRowsThatReuseLegacyLabels() throws Exception {
+        var legacy = mapper.createObjectNode()
+            .put("id", "legacy-asset-code-2")
+            .put("assetCode", "PC00100")
+            .put("legacyAssetCode", "PC00100")
+            .put("name", "旧标签显示器")
+            .put("category", "电脑")
+            .put("location", "总部")
+            .put("owner", "未分配")
+            .put("status", "空闲")
+            .put("sourceSystem", "bear-rental-ams");
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "legacy-asset-code-2", "空闲", legacy.toString(), 1L,
+            java.sql.Timestamp.from(java.time.Instant.now()));
+
+        mvc.perform(post("/api/assets/replace").contentType(MediaType.APPLICATION_JSON).content("""
+            {"items":[{"id":"PC00100","name":"重复编码显示器","category":"电脑",
+              "location":"总部","owner":"未分配","status":"空闲"}]}
+            """))
+            .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void cancelInboundRequiresAnAvailableUnassignedAsset() throws Exception {
         mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
             {"item":{"id":"PC-INBOUND-OK","name":"待取消入库资产","category":"电脑","location":"总部"}}

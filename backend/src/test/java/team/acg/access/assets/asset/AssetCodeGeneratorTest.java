@@ -38,6 +38,16 @@ class AssetCodeGeneratorTest {
     }
 
     @Test
+    void skipsCodesOccupiedByLegacySourceLabels() throws Exception {
+        configureCategory(true);
+
+        String code = generator.nextCode(mapper.readTree("{\"category\":\"IT设备\"}"),
+            Set.of("0100001", "0100002", "legacy-asset-1"));
+
+        assertThat(code).isEqualTo("0100003");
+    }
+
+    @Test
     void usesLocationLeafNameForGeneratedLocationCode() throws Exception {
         JsonNode rules = mapper.readTree("{\"selectedFields\":[\"locationCode\"],\"serialLength\":5}");
         JsonNode locations = mapper.readTree("[{\"id\":\"loc-hz\",\"name\":\"杭州公司\",\"children\":[{\"id\":\"loc-5\",\"name\":\"19幢5楼\",\"code\":\"05\",\"enabled\":true,\"children\":[]}]}]");

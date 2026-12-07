@@ -1113,6 +1113,14 @@ const submitCreate = async (): Promise<void> => {
     ElMessage.warning('所在位置已不在位置目录中，请重新选择')
     return
   }
+  const requestedCode = String(createDraft.id || '').trim()
+  if (requestedCode && !copySourceId.value) {
+    const normalizedCode = requestedCode.toUpperCase()
+    if (assets.value.some((item) => displayAssetCode(item).trim().toUpperCase() === normalizedCode)) {
+      ElMessage.warning(`资产编码“${requestedCode}”已存在`)
+      return
+    }
+  }
   clearCreateValidationTimer()
   const ownerSelected = Boolean(createDraft.ownerSubject)
   const payload: AssetDraft = {
@@ -1597,7 +1605,11 @@ const validateImportRows = async (rows: AssetImportRow[]): Promise<AssetImportRo
     : importMode.value === 'replace' ? [] : categories.value)
   const knownLocations = new Set(managedLocations.value.map((item) => item.value))
   const knownAssets = new Map(assets.value.map((item) => [item.id, item]))
+  const knownAssetCodes = new Set(assets.value
+    .map((item) => displayAssetCode(item).trim().toUpperCase())
+    .filter(Boolean))
   const seen = new Set<string>()
+  const seenCodes = new Set<string>()
   const validated: AssetImportRow[] = []
   for (const row of rows) {
     if (!row.draft) { validated.push(row); continue }
@@ -1609,11 +1621,19 @@ const validateImportRows = async (rows: AssetImportRow[]): Promise<AssetImportRo
       if (String(draft.type || '') === originalCategory) draft.type = draft.category
     }
     const id = String(draft.id || '').trim()
+    const normalizedCode = id.toUpperCase()
     const normalizedLocation = normalizeLocation(draft.location)
     if (normalizedLocation) draft.location = normalizedLocation
-    if (id && seen.has(id)) errors.push(`资产编码“${id}”重复`)
-    if (id) seen.add(id)
-    if (importMode.value === 'asset' && id && knownAssets.has(id)) errors.push(`资产编码“${id}”已存在`)
+    if (id && seen.has(id)) {
+      errors.push(`资产编码“${id}”重复`)
+    } else if (importMode.value === 'asset' && id) {
+      if (knownAssets.has(id) || knownAssetCodes.has(normalizedCode)) errors.push(`资产编码“${id}”已存在`)
+      else if (seenCodes.has(normalizedCode)) errors.push(`资产编码“${id}”重复`)
+    }
+    if (id) {
+      seen.add(id)
+      if (importMode.value === 'asset') seenCodes.add(normalizedCode)
+    }
     if (['update', 'receive'].includes(importMode.value) && !knownAssets.has(id)) errors.push(`资产编码“${id}”不存在或不在当前数据范围`)
     if (draft.category && knownCategories.size && !knownCategories.has(draft.category)) errors.push(`资产分类“${draft.category}”不存在`)
     if (draft.location && knownLocations.size && !knownLocations.has(draft.location)) errors.push(`所在位置“${draft.location}”不存在`)

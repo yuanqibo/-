@@ -24,6 +24,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -571,6 +572,7 @@ public class AssetService {
         Map<String, AssetRepository.AssetRecord> existingRecords = repository.findAllRecords();
         Map<String, JsonNode> existing = new LinkedHashMap<>();
         existingRecords.forEach((id, record) -> existing.put(id, record.document()));
+        Map<String, Set<String>> codeOwners = assetCodeOwners(existing.values());
         Set<String> ids = new LinkedHashSet<>();
         List<JsonNode> replacement = new ArrayList<>();
         Set<String> allowedCategories = referenceCatalog.categories();
@@ -592,6 +594,10 @@ public class AssetService {
             String id = requiredText(draft, "id", 191);
             if (!ids.add(id)) throw new IllegalArgumentException("Duplicate asset id: " + id);
             JsonNode previous = existing.get(id);
+            if (previous == null && assetCodeConflicts(codeOwners, id)) {
+                throw new IllegalArgumentException("资产编码已存在: " + id);
+            }
+            addAssetCodeOwner(codeOwners, id, id);
             ObjectNode asset = !resetHistory && previous != null && previous.isObject()
                 ? (ObjectNode) previous.deepCopy() : mapper.createObjectNode();
             asset.put("id", id);
@@ -888,15 +894,23 @@ public class AssetService {
         repository.lockForWrite();
         List<JsonNode> assets = repository.findAll();
         Set<String> ids = new HashSet<>();
+        Map<String, Set<String>> codeOwners = assetCodeOwners(assets);
         assets.forEach(item -> ids.add(item.path("id").asText()));
         List<JsonNode> prepared = new ArrayList<>();
         for (JsonNode draft : drafts) {
             if (draft == null || !draft.isObject()) throw new IllegalArgumentException("Asset draft must be an object");
             ObjectNode item = (ObjectNode) draft.deepCopy();
             String id = item.path("id").asText("").trim();
-            if (id.isEmpty()) id = codeGenerator.nextCode(item, ids);
+            if (id.isEmpty()) {
+                Set<String> occupied = new HashSet<>(ids);
+                occupied.addAll(codeOwners.keySet());
+                id = codeGenerator.nextCode(item, occupied);
+            }
             item.put("id", id);
-            if (!ids.add(id)) throw new IllegalArgumentException("Asset id already exists: " + id);
+            if (ids.contains(id)) throw new IllegalArgumentException("Asset id already exists: " + id);
+            if (assetCodeConflicts(codeOwners, id)) throw new IllegalArgumentException("资产编码已存在: " + id);
+            ids.add(id);
+            addAssetCodeOwner(codeOwners, id, id);
             prepared.add(item);
         }
         Actor trustedActor = actor == null ? Actor.SYSTEM : actor;
@@ -2099,6 +2113,34 @@ public class AssetService {
             default -> false;
         };
         if (!allowed) throw new IllegalArgumentException("Invalid asset status transition for " + id + ": " + before + " -> " + after);
+    }
+
+    private static String normalizeAssetCode(String value) {
+        return value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private static Map<String, Set<String>> assetCodeOwners(Collection<JsonNode> assets) {
+        Map<String, Set<String>> owners = new HashMap<>();
+        for (JsonNode asset : assets) {
+            String id = asset.path("id").asText("").trim();
+            addAssetCodeOwner(owners, id, id);
+            addAssetCodeOwner(owners, asset.path("assetCode").asText(""), id);
+            addAssetCodeOwner(owners, asset.path("legacyAssetCode").asText(""), id);
+        }
+        return owners;
+    }
+
+    private static void addAssetCodeOwner(Map<String, Set<String>> owners, String code, String assetId) {
+        String normalized = normalizeAssetCode(code);
+        if (normalized.isEmpty() || assetId.isBlank()) return;
+        owners.computeIfAbsent(normalized, key -> new LinkedHashSet<>()).add(assetId);
+    }
+
+    private static boolean assetCodeConflicts(Map<String, Set<String>> owners, String code) {
+        String normalized = normalizeAssetCode(code);
+        if (normalized.isEmpty()) return false;
+        Set<String> assetIds = owners.get(normalized);
+        return assetIds != null && !assetIds.isEmpty();
     }
 
     private void auditChanges(Map<String, JsonNode> existing, List<JsonNode> assets, Instant now) {
