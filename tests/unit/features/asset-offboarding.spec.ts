@@ -12,11 +12,13 @@ describe('legacy asset owner offboarding', () => {
     expect(isOffboardedAssetOwner({ legacyOwnerJobStatus: 2 })).toBe(true)
     expect(isOffboardedAssetOwner({ legacyOwnerJobStatus: 1 })).toBe(false)
     expect(isOffboardedAssetOwner({ ownerIsOffboarded: true, legacyOwnerJobStatus: 1 })).toBe(true)
+    expect(isOffboardedAssetOwner({ ownerIsOffboarded: false, legacyOwnerJobStatus: 2 })).toBe(false)
   })
 
   it('displays a single offboarding suffix for the asset owner', () => {
     expect(displayAssetOwner({ owner: '吴伟强', legacyOwnerJobStatus: 2 })).toBe('吴伟强（离职）')
     expect(displayAssetOwner({ owner: '吴伟强（离职）', ownerIsOffboarded: true })).toBe('吴伟强（离职）')
+    expect(displayAssetOwner({ owner: '王鸣成', ownerIsOffboarded: false, legacyOwnerJobStatus: 2 })).toBe('王鸣成')
     expect(displayAssetOwner({ owner: '未分配', ownerIsOffboarded: true })).toBe('')
   })
 })

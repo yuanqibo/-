@@ -74,8 +74,12 @@ export const displayAssetStatus = (asset: Pick<AssetRecord, 'status' | 'legacySt
 }
 
 /** The legacy AMS asset payload uses jobStatus=2 for an offboarded owner. */
-export const isOffboardedAssetOwner = (asset: Pick<AssetRecord, 'ownerIsOffboarded' | 'legacyOwnerJobStatus'> | null | undefined): boolean =>
-  asset?.ownerIsOffboarded === true || Number(asset?.legacyOwnerJobStatus) === 2
+export const isOffboardedAssetOwner = (asset: Pick<AssetRecord, 'ownerIsOffboarded' | 'legacyOwnerJobStatus'> | null | undefined): boolean => {
+  // A server response may explicitly clear the flag while an older legacy
+  // snapshot still carries jobStatus=2. The explicit boolean wins.
+  if (asset?.ownerIsOffboarded === false) return false
+  return asset?.ownerIsOffboarded === true || Number(asset?.legacyOwnerJobStatus) === 2
+}
 
 export const displayAssetOwner = (asset: Pick<AssetRecord, 'owner' | 'ownerIsOffboarded' | 'legacyOwnerJobStatus'> | null | undefined): string => {
   const owner = String(asset?.owner || '').trim()

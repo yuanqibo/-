@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
-import type { AssetOperationRecord, AssetRecord } from '../../../src/features/assets/types/assets'
+import { displayAssetOwner, type AssetOperationRecord, type AssetRecord } from '../../../src/features/assets/types/assets'
 
 const asset = (id: string, name: string, status = '闲置'): AssetRecord => ({
   id, name, status, category: 'IT设备', type: '设备', owner: '未分配', department: '', company: '示例公司', location: '仓库', custodian: '管理员', model: '', brand: '', sn: '', assetTag: '', supplier: '', price: 0, purchaseDate: '2026-07-19', warrantyDate: ''
@@ -591,6 +591,96 @@ describe('useAssets', () => {
 
     expect(assets.assets.value.map((item) => item.id)).toEqual(['AST-3', 'AST-1', 'AST-2'])
     expect(assets.assets.value[0]).toMatchObject({ status: '空闲', returnDate: '2026-12-07' })
+  })
+
+  it('drops stale offboarding fields when a command response removes them', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [{
+        ...asset('AST-1', '笔记本', '领用'),
+        owner: '沈宇', ownerSubject: 'u-old', ownerIsOffboarded: true, legacyOwnerJobStatus: 2
+      }],
+      disposedCount: 0,
+      total: 1,
+      version: '2026-11-25T00:00:00Z'
+    })
+    api.fetchAssetChanges.mockResolvedValue({ items: [], total: 1, version: '2026-11-25T00:00:01Z' })
+    const assets = useAssets()
+    await assets.load(true)
+    expect(assets.assets.value[0]).toMatchObject({ ownerIsOffboarded: true, legacyOwnerJobStatus: 2 })
+
+    api.runAssetCommand.mockResolvedValue([{
+      ...asset('AST-1', '笔记本', '领用'),
+      owner: '王鸣成', ownerSubject: 'u-new', department: '研发部'
+    }])
+    await assets.command('receive', ['AST-1'], {
+      receiver: '王鸣成', receiverSubject: 'u-new', location: '杭州公司', date: '2026-12-07'
+    })
+    await flushPromises()
+
+    expect(assets.assets.value[0].ownerIsOffboarded).toBeUndefined()
+    expect(assets.assets.value[0].legacyOwnerJobStatus).toBeUndefined()
+    expect(displayAssetOwner(assets.assets.value[0])).toBe('王鸣成')
+  })
+
+  it('drops the previous owner offboarding flags from the optimistic receive row', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [{
+        ...asset('AST-1', '笔记本', '领用'),
+        owner: '沈宇', ownerSubject: 'u-old', ownerIsOffboarded: true, legacyOwnerJobStatus: 2
+      }],
+      disposedCount: 0,
+      total: 1,
+      version: '2026-11-25T00:00:00Z'
+    })
+    const assets = useAssets()
+    await assets.load(true)
+
+    const pending = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValueOnce(pending.promise)
+    await assets.command('receive', ['AST-1'], {
+      receiver: '王鸣成', receiverSubject: 'u-new', location: '杭州公司', date: '2026-12-07'
+    }, { optimistic: true })
+
+    const optimisticRow = assets.assets.value[0]
+    expect(optimisticRow.owner).toBe('王鸣成')
+    expect(optimisticRow.ownerIsOffboarded).toBeUndefined()
+    expect(optimisticRow.legacyOwnerJobStatus).toBeUndefined()
+    expect(displayAssetOwner(optimisticRow)).toBe('王鸣成')
+
+    pending.resolve([{
+      ...asset('AST-1', '笔记本', '领用'),
+      owner: '王鸣成', ownerSubject: 'u-new', department: '研发部'
+    }])
+    await flushPromises()
+  })
+
+  it('drops stale offboarding fields after a full catalog refresh', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [{
+        ...asset('AST-1', '笔记本', '领用'),
+        owner: '沈宇', ownerSubject: 'u-old', ownerIsOffboarded: true, legacyOwnerJobStatus: 2
+      }],
+      disposedCount: 0,
+      total: 1,
+      version: '2026-11-25T00:00:00Z'
+    })
+    const assets = useAssets()
+    await assets.load(true)
+
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [{
+        ...asset('AST-1', '笔记本', '领用'),
+        owner: '王鸣成', ownerSubject: 'u-new', department: '研发部'
+      }],
+      disposedCount: 0,
+      total: 1,
+      version: '2026-11-25T00:00:02Z'
+    })
+    await assets.loadAssets(true)
+
+    expect(assets.assets.value[0].ownerIsOffboarded).toBeUndefined()
+    expect(assets.assets.value[0].legacyOwnerJobStatus).toBeUndefined()
+    expect(displayAssetOwner(assets.assets.value[0])).toBe('王鸣成')
   })
 
   it('falls back to a full catalog read when the delta reports a different total', async () => {

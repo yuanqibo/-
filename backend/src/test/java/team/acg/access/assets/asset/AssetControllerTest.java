@@ -711,6 +711,30 @@ class AssetControllerTest {
     }
 
     @Test
+    void administratorReassignmentClearsStaleOffboardingFlags() throws Exception {
+        jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "PC-OFFBOARD-RECEIVE", "交接待签字",
+            """
+            {"id":"PC-OFFBOARD-RECEIVE","name":"离职标记回归电脑","category":"电脑","location":"总部",
+             "status":"交接待签字","owner":"原使用人","ownerSubject":"user-old","company":"示例公司","department":"原部门",
+             "ownerIsOffboarded":true,"legacyOwnerJobStatus":2,"legacyStatusDisplay":"领用中",
+             "pendingReceipt":{"owner":"新使用人","ownerSubject":"user-new","location":"总部","department":"新部门"}}
+            """,
+            1L, java.sql.Timestamp.from(java.time.Instant.now()));
+
+        mvc.perform(post("/api/assets/commands/admin-status").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-OFFBOARD-RECEIVE"],"fields":{"targetStatus":"领用","owner":"王鸣成",
+              "ownerSubject":"user-wang","operator":"管理员","note":"重新领用给在职员工","date":"2026-12-07"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].owner").value("王鸣成"))
+            .andExpect(jsonPath("$.items[0].ownerSubject").value("user-wang"))
+            .andExpect(jsonPath("$.items[0].ownerIsOffboarded").doesNotExist())
+            .andExpect(jsonPath("$.items[0].legacyOwnerJobStatus").doesNotExist())
+            .andExpect(jsonPath("$.items[0].legacyStatusDisplay").doesNotExist());
+    }
+
+    @Test
     void administratorCanReassignOwnerWhileRecoveringPendingSignature() throws Exception {
         mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
             {"item":{"id":"PC-ADMIN-OWNER","name":"待签交接资产","category":"电脑","location":"总部",

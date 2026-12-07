@@ -547,8 +547,12 @@ const updateAssetState = (items: AssetRecord[]): void => {
     // A catalog read that started before the command must not paint the
     // pre-command row back over the optimistic patch.
     if (isLocallyProtected(item.id)) return current
-    Object.assign(current, item)
-    return current
+    // Replace the row instead of Object.assign(). The server removes stale
+    // fields (for example ownerIsOffboarded and legacyOwnerJobStatus after a
+    // local receive); assigning into the previous object would keep those
+    // fields forever and the list would still show an active employee as
+    // "离职" even after a full refresh.
+    return item
   })
   // A scoped catalog can temporarily omit a row that a command just moved
   // into the user's scope. Keep locally owned rows until the authoritative
@@ -563,17 +567,13 @@ const replaceAssets = (items: AssetRecord[]): void => {
   // order, so a changed row must move to the front instead of only having its
   // fields overwritten in place. Otherwise a return/receive committed while the
   // operator is on page 1 is invisible until a manual reload re-sorts the list.
-  const existingById = new Map(state.assets.map((item) => [item.id, item]))
   const unique = Array.from(new Map(items.map((item) => [item.id, item])).values())
-  const leading = unique.map((item) => {
-    const current = existingById.get(item.id)
-    if (!current) return item
-    Object.assign(current, item)
-    return current
-  })
+  // Replace the row instead of Object.assign() so fields removed by the
+  // server disappear locally as well. This is what clears a stale "离职"
+  // marker after a receive/return/handover.
   const incomingIds = new Set(unique.map((item) => item.id))
   const rest = state.assets.filter((item) => !incomingIds.has(item.id))
-  state.assets = [...leading, ...rest]
+  state.assets = [...unique, ...rest]
 }
 
 /**
@@ -715,6 +715,17 @@ const receiptRestorePatch = (item: AssetRecord): Record<string, unknown> => {
   return patch
 }
 
+// AMS offboarding flags belong to the previous owner. Once an optimistic
+// command hands the asset to a new person (or releases it), clear them before
+// painting the row so the new, active owner is never labelled "离职".
+const withoutStaleOwnerOffboarding = (item: AssetRecord): AssetRecord => {
+  if (item.ownerIsOffboarded === undefined && item.legacyOwnerJobStatus === undefined) return item
+  const next = { ...item }
+  delete next.ownerIsOffboarded
+  delete next.legacyOwnerJobStatus
+  return next
+}
+
 const fieldText = (fields: Record<string, unknown>, key: string, current: unknown): string =>
   fields[key] === undefined || fields[key] === null ? String(current ?? '') : String(fields[key] ?? '')
 
@@ -756,7 +767,7 @@ const optimisticReceiveItem = (item: AssetRecord, fields: Record<string, unknown
     }
   }
   const status = '领用'
-  return {
+  return withoutStaleOwnerOffboarding({
     ...item,
     status,
     legacyStatusDisplay: status,
@@ -773,7 +784,7 @@ const optimisticReceiveItem = (item: AssetRecord, fields: Record<string, unknown
     legacyUseType: publicReceive ? 2 : 1,
     email: publicReceive ? '' : fieldText(fields, 'email', fieldText(fields, 'receiverEmail', item.email)),
     note: fieldText(fields, 'note', item.note)
-  }
+  })
 }
 
 const optimisticBorrowItem = (item: AssetRecord, fields: Record<string, unknown>): AssetRecord => {
@@ -805,7 +816,7 @@ const optimisticBorrowItem = (item: AssetRecord, fields: Record<string, unknown>
     }
   }
   const status = '借用'
-  return {
+  return withoutStaleOwnerOffboarding({
     ...item,
     status,
     legacyStatusDisplay: status,
@@ -820,7 +831,7 @@ const optimisticBorrowItem = (item: AssetRecord, fields: Record<string, unknown>
     expectedReturnDate,
     email: fieldText(fields, 'email', fieldText(fields, 'borrowerEmail', item.email)),
     note: fieldText(fields, 'note', item.note)
-  }
+  })
 }
 
 const optimisticHandoverItem = (item: AssetRecord, fields: Record<string, unknown>): AssetRecord => {
@@ -849,7 +860,7 @@ const optimisticHandoverItem = (item: AssetRecord, fields: Record<string, unknow
     }
   }
   const status = '领用'
-  return {
+  return withoutStaleOwnerOffboarding({
     ...item,
     status,
     legacyStatusDisplay: status,
@@ -862,7 +873,7 @@ const optimisticHandoverItem = (item: AssetRecord, fields: Record<string, unknow
     location: fieldText(fields, 'location', item.location).trim() || item.location,
     handoverDate: String(fields.date ?? ''),
     handoverType: String(fields.handoverType || '员工交接')
-  }
+  })
 }
 
 const optimisticEditPatch = (fields: Record<string, unknown>): Record<string, unknown> => {
@@ -887,7 +898,7 @@ const optimisticCommandItems = (action: AssetCommand, assetIds: string[], fields
     case 'handover':
       return items.map((item) => optimisticHandoverItem(item, fields))
     case 'return':
-      return items.map((item) => ({
+      return items.map((item) => withoutStaleOwnerOffboarding({
         ...item,
         status: '空闲',
         legacyStatusDisplay: '空闲',
@@ -900,7 +911,7 @@ const optimisticCommandItems = (action: AssetCommand, assetIds: string[], fields
         returnDate: date || item.returnDate
       }))
     case 'borrow-return':
-      return items.map((item) => ({
+      return items.map((item) => withoutStaleOwnerOffboarding({
         ...item,
         status: '空闲',
         legacyStatusDisplay: '空闲',
@@ -914,7 +925,7 @@ const optimisticCommandItems = (action: AssetCommand, assetIds: string[], fields
         returnDate: date || item.returnDate
       }))
     case 'handover-sign':
-      return items.map((item) => ({ ...item, status: '领用', legacyStatusDisplay: '领用' }))
+      return items.map((item) => withoutStaleOwnerOffboarding({ ...item, status: '领用', legacyStatusDisplay: '领用' }))
     case 'handover-cancel':
     case 'handover-reject':
     case 'receipt-reject':
@@ -923,7 +934,7 @@ const optimisticCommandItems = (action: AssetCommand, assetIds: string[], fields
     case 'receipt-sign':
       return items.map((item) => {
         const status = item.status === '借用待签字' ? '借用' : '领用'
-        return { ...item, status, legacyStatusDisplay: status }
+        return withoutStaleOwnerOffboarding({ ...item, status, legacyStatusDisplay: status })
       })
     case 'borrow-delay':
       return items.map((item) => ({

@@ -1636,7 +1636,10 @@ public class AssetService {
         }
         clearReceiptSnapshot(asset);
         clearStaleWorkflowFields(asset, targetStatus);
-        clearLegacyStatusState(asset);
+        // The administrator command is authoritative for the new owner. Drop
+        // the previous AMS offboarding snapshot together with its status labels;
+        // otherwise a healthy employee can inherit the previous owner's 离职 badge.
+        clearLegacyOwnerState(asset);
         String ownerChange = !"空闲".equals(targetStatus) && !previousOwner.equals(owner)
             ? "，使用人 " + (previousOwner.isBlank() ? "未分配" : previousOwner) + " → " + owner : "";
         String approvalChange = cancelledApprovals > 0
