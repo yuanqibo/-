@@ -397,14 +397,52 @@ const mergeOperationRecords = (
   current: AssetOperationRecord[],
   incoming: AssetOperationRecord[]
 ): AssetOperationRecord[] => {
-  const byId = new Map<string, AssetOperationRecord>()
-  incoming.forEach((record) => byId.set(record.id, record))
-  current.forEach((record) => {
-    if (!byId.has(record.id)) byId.set(record.id, record)
-  })
-  return Array.from(byId.values()).sort((left, right) =>
+  const sortRecords = (records: AssetOperationRecord[]): AssetOperationRecord[] => records.sort((left, right) =>
     String(right.createdAt || right.date || '').localeCompare(String(left.createdAt || left.date || ''))
     || String(right.id).localeCompare(String(left.id)))
+  const byId = new Map<string, AssetOperationRecord>()
+  // A temporary row is superseded only by a server row that was not already in
+  // the ledger when the command started. Matching on asset/type alone was too
+  // broad: an older receive/return of the same asset could delete the new
+  // optimistic row before its committed row reached the latest page.
+  const supersededOptimistic = (record: AssetOperationRecord): boolean => {
+    if (record.optimistic !== true) return false
+    const baseline = new Set(record.optimisticBaselineIds || [])
+    return incoming.some((candidate) => candidate.optimistic !== true
+      && candidate.assetId === record.assetId
+      && candidate.type === record.type
+      && !baseline.has(candidate.id))
+  }
+  incoming.forEach((record) => byId.set(record.id, record))
+  current.forEach((record) => {
+    // Keep the temporary row visible until the committed row actually arrives.
+    // This also clears it when the explicit cleanup callback could not run
+    // because an earlier command refresh failed.
+    if (supersededOptimistic(record)) return
+    if (!byId.has(record.id)) byId.set(record.id, record)
+  })
+  return sortRecords(Array.from(byId.values()))
+}
+
+/** Full ledger replacement that still preserves a just-submitted temporary row. */
+const mergeFullOperationRecords = (
+  server: AssetOperationRecord[],
+  current: AssetOperationRecord[]
+): AssetOperationRecord[] => {
+  const byId = new Map(server.map((record) => [record.id, record]))
+  const preserved: AssetOperationRecord[] = []
+  current.forEach((record) => {
+    if (record.optimistic !== true || byId.has(record.id)) return
+    const baseline = new Set(record.optimisticBaselineIds || [])
+    const committed = server.some((candidate) => candidate.optimistic !== true
+      && candidate.assetId === record.assetId
+      && candidate.type === record.type
+      && !baseline.has(candidate.id))
+    if (!committed) preserved.push(record)
+  })
+  // Keep the server's own ordering (newest first). Locally submitted rows are
+  // newer than the full snapshot, so they stay in front until they settle.
+  return [...preserved, ...Array.from(byId.values())]
 }
 
 const loadOperations = async (force = false, silent = false, reusePending = false, full = false): Promise<void> => {
@@ -429,7 +467,9 @@ const loadOperations = async (force = false, silent = false, reusePending = fals
         ? await fetchRecentAssetOperations()
         : await fetchAssetOperations(force))
       if (requestVersion === operationsRequestVersion && startedAt >= operationsFreshAfter) {
-        state.operations = mergeIntoExisting ? mergeOperationRecords(state.operations, records) : records
+        state.operations = mergeIntoExisting
+          ? mergeOperationRecords(state.operations, records)
+          : mergeFullOperationRecords(records, state.operations)
         state.operationsLoaded = true
         operationsFreshAfter = Math.max(operationsFreshAfter, startedAt)
         syncInitialized()
@@ -558,7 +598,9 @@ const performOperationsCommandRefresh = async (): Promise<void> => {
     // background reads that may have started before the commit; applying it here
     // could drop the only refresh that contains the new row.
     if (requestVersion === operationsRequestVersion) {
-      state.operations = mergeIntoExisting ? mergeOperationRecords(state.operations, records) : records
+      state.operations = mergeIntoExisting
+        ? mergeOperationRecords(state.operations, records)
+        : mergeFullOperationRecords(records, state.operations)
       state.operationsLoaded = true
       operationsFreshAfter = Math.max(operationsFreshAfter, startedAt)
       syncInitialized()
@@ -978,9 +1020,19 @@ const optimisticOperationRecords = (action: AssetCommand, assetIds: string[], fi
     const operationStatus = keepsPreviousParty ? '已完成'
       : needsSignature ? '待签字'
         : action === 'borrow' ? '待归还' : '已完成'
+    const baselineByKey = new Map<string, string[]>()
+    state.operations.forEach((record) => {
+      if (record.optimistic === true) return
+      const key = `${record.assetId}:${record.type}`
+      const ids = baselineByKey.get(key) || []
+      ids.push(record.id)
+      baselineByKey.set(key, ids)
+    })
     const added = state.assets
       .filter((item) => selected.has(item.id))
       .map((item) => ({
+        optimistic: true,
+        optimisticBaselineIds: baselineByKey.get(`${item.id}:${type}`) || [],
         id: `${prefix}${compactDate}${localOperationSuffix()}`,
         type,
         assetId: item.id,
@@ -1138,10 +1190,10 @@ const command = async (
       } else {
         replaceAssets(items)
       }
-      // The server now owns the committed ledger row. Keeping the temporary
-      // optimistic id would duplicate the entry once an incremental refresh
-      // merges into the existing list instead of replacing it wholesale.
-      removeOperations(optimisticOperations.added)
+      // Keep the temporary row until the ledger refresh returns the committed
+      // row. Removing it here left a gap where the history table was empty on
+      // desktop and mobile whenever the follow-up read was slow or failed.
+      // mergeOperationRecords() removes it only after the server row arrives.
       // A slow write can outlive the grace period that started with the
       // optimistic patch. The response itself is authoritative, so release the
       // row instead of extending the guard: otherwise a catalog read that

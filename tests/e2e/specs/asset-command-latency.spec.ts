@@ -155,6 +155,71 @@ test('退库不等待履历响应，也不重新读取整套资产目录', async
   }
 })
 
+test('桌面退库写返回后、履历刷新仍未返回时，退库记录不能消失', async ({ page, isMobile }) => {
+  test.skip(Boolean(isMobile), '管理端退库在桌面项目执行')
+  const assigned = {
+    id: 'AST-RETURN-STABLE', name: '退库稳定显示回归电脑', status: '领用', category: 'IT设备', type: '设备',
+    owner: '张三', ownerSubject: 'sub-1', department: '研发部', company: '示例公司',
+    location: '杭州仓库', custodian: '管理员', brand: '测试品牌', model: 'T15', sn: 'RETURN-STABLE-SN',
+    price: 5000, purchaseDate: '2026-07-01', lifecycle: []
+  }
+  const committed = {
+    id: 'TK202612070000000099', type: 'RETURN', assetId: assigned.id, assetName: assigned.name,
+    assetCategory: assigned.category, status: '已完成', date: '2026-12-07', createdAt: new Date().toISOString(),
+    operator: '测试管理员', party: '张三', company: '示例公司', department: '研发部', location: '杭州仓库'
+  }
+  await installApiMocks(page, { assets: [assigned], assetOperations: [] })
+  await page.goto('/assets/receive-return')
+  await page.getByRole('button', { name: '退库', exact: true }).click()
+
+  await page.route((url) => url.pathname === '/api/assets/commands/return', async (route) => {
+    await route.fulfill({ json: {
+      items: [{ ...assigned, status: '空闲', owner: '未分配', ownerSubject: '', department: '', location: '杭州仓库' }]
+    } })
+  })
+
+  let releaseHistory!: () => void
+  const delayedHistory = new Promise<void>((resolve) => { releaseHistory = resolve })
+  let historyRequests = 0
+  await page.route((url) => url.pathname === '/api/asset-operations', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    historyRequests += 1
+    await delayedHistory
+    await route.fulfill({ json: { items: [committed], total: 1, page: 1, size: 500 } })
+  })
+
+  try {
+    await page.getByRole('button', { name: '＋ 新增', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '新增退库单' })
+    await dialog.getByRole('button', { name: '选择资产', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: '选择退库资产' })
+    await picker.locator('tbody tr').filter({ hasText: assigned.id }).locator('.el-checkbox').click()
+    await picker.getByRole('button', { name: '下一步', exact: true }).click()
+    const locationField = dialog.locator('.el-form-item').filter({ hasText: '退库后位置' })
+    await choosePortalSelectOption(page, locationField.locator('.asset-catalog-tree-select'), '杭州仓库')
+    await dialog.getByLabel(`选择${assigned.id}`, { exact: true }).check()
+
+    const commandResponse = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === '/api/assets/commands/return')
+    await dialog.getByRole('button', { name: '保存并提交', exact: true }).click()
+    await commandResponse
+    await expect(dialog).toBeHidden()
+
+    // The write has committed, but the ledger read is still deliberately held.
+    // The temporary return row must stay on screen during that gap.
+    await expect.poll(() => historyRequests).toBeGreaterThan(0)
+    const row = page.locator('.receive-return-table tbody tr').filter({ hasText: assigned.id })
+    await expect(row).toBeVisible()
+    await expect(row).toContainText('已完成')
+    await expect(row.locator('td').nth(2)).toContainText(/^TK\d{8}[0-9A-F]{10}$/)
+
+    releaseHistory()
+    await expect(row.getByRole('button', { name: committed.id, exact: true })).toBeVisible()
+  } finally {
+    releaseHistory()
+  }
+})
+
 test('从资产详情退库后关闭抽屉，不保留退库前的状态快照', async ({ page, isMobile }) => {
   test.skip(Boolean(isMobile), '管理端退库在桌面项目执行')
   const publicAsset = {

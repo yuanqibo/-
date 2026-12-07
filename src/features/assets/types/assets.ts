@@ -184,6 +184,10 @@ export type AssetOperationRecord = {
   id: string
   type: 'INBOUND' | 'RECEIVE' | 'RETURN' | 'BORROW' | 'BORROW_RETURN' | 'HANDOVER'
   assetId: string
+  /** Temporary row shown until the authoritative ledger refresh replaces it. */
+  optimistic?: boolean
+  /** Server rows that already existed when this temporary row was created. */
+  optimisticBaselineIds?: string[]
   assetName?: string
   assetCategory?: string
   assetBrand?: string

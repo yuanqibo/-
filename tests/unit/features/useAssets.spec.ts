@@ -115,6 +115,60 @@ describe('useAssets', () => {
     expect(assets.operations.value.map((item) => item.id)).toEqual(['LY202612040000000001'])
   })
 
+  it('keeps the temporary return row visible while the post-command ledger read is delayed', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const history = deferred<AssetOperationRecord[]>()
+    api.fetchRecentAssetOperations.mockReturnValueOnce(history.promise)
+    api.runAssetCommand.mockResolvedValue([asset('AST-1', '笔记本', '空闲')])
+
+    await assets.command('return', ['AST-1'], { location: '杭州仓库', date: '2026-12-07' }, { optimistic: true })
+    await flushPromises()
+
+    // The write has completed, but the ledger response is still outstanding.
+    // The row must not disappear between those two events.
+    expect(assets.operations.value).toHaveLength(1)
+    expect(assets.operations.value[0]).toMatchObject({ type: 'RETURN', assetId: 'AST-1', optimistic: true })
+    expect(assets.operations.value[0].id).toMatch(/^TK\d{8}[0-9A-F]{10}$/)
+
+    history.resolve([{
+      id: 'TK202612070000000001', type: 'RETURN', assetId: 'AST-1', status: '已完成', createdAt: '2026-12-07T02:22:34Z'
+    }])
+    await flushPromises()
+
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['TK202612070000000001'])
+  })
+
+  it('does not let an older return of the same asset remove the new temporary row', async () => {
+    const older: AssetOperationRecord = {
+      id: 'TK202611010000000001', type: 'RETURN', assetId: 'AST-1', status: '已完成', createdAt: '2026-11-01T00:00:00Z'
+    }
+    api.fetchAssetOperations.mockResolvedValueOnce([older])
+    const assets = useAssets()
+    await assets.load(true)
+    const history = deferred<AssetOperationRecord[]>()
+    api.fetchRecentAssetOperations.mockReturnValueOnce(history.promise)
+    api.runAssetCommand.mockResolvedValue([asset('AST-1', '笔记本', '空闲')])
+
+    await assets.command('return', ['AST-1'], { location: '杭州仓库', date: '2026-12-07' }, { optimistic: true })
+    await flushPromises()
+    history.resolve([older])
+    await flushPromises()
+
+    // The latest page only contains the historical return. It must not be
+    // treated as the committed result of the new command.
+    expect(assets.operations.value.map((item) => item.id)).toContain(older.id)
+    expect(assets.operations.value.some((item) => item.optimistic === true)).toBe(true)
+
+    const committed: AssetOperationRecord = {
+      id: 'TK202612070000000002', type: 'RETURN', assetId: 'AST-1', status: '已完成', createdAt: '2026-12-07T02:23:00Z'
+    }
+    api.fetchRecentAssetOperations.mockResolvedValueOnce([committed, older])
+    await assets.loadOperations(true, true, true)
+
+    expect(assets.operations.value.map((item) => item.id)).toEqual([committed.id, older.id])
+  })
+
   it('completes a command while the history refresh is still pending', async () => {
     const assets = useAssets()
     await assets.load(true)

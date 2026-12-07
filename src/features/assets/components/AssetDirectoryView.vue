@@ -927,6 +927,10 @@ const returnToAssetList = async (): Promise<void> => {
   // leave an old status (and its action buttons) on screen.
   detail.value = null
   selected.value = []
+  // A newly committed receive/return row is inserted at the top of the ledger.
+  // Stay on the first page so it is visible immediately instead of leaving the
+  // operator on a later page until a manual reload resets the view.
+  page.value = 1
   if (props.mode !== 'list') return
 
   // AssetListPage is cached. Clear its local view state before returning so a
@@ -936,7 +940,6 @@ const returnToAssetList = async (): Promise<void> => {
   category.value = '全部'
   Object.assign(assetAdvanced, defaultAssetAdvanced())
   Object.assign(assetAdvancedDraft, defaultAssetAdvanced())
-  page.value = 1
   jumpPage.value = undefined
   advancedOpen.value = false
 
