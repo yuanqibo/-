@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { defineComponent, h } from 'vue'
 import type { AssetOperationRecord, AssetRecord } from '../../../src/features/assets/types/assets'
 
 const asset = (id: string, name: string, status = '闲置'): AssetRecord => ({
@@ -597,5 +598,122 @@ describe('useAssets', () => {
     stuck.resolve({ items: [], total: 1, version: '2026-11-25T00:00:59Z' })
     await firstRefresh
     clock.mockRestore()
+  })
+
+  it('keeps a delta fallback when an embedded WebView reports the page as hidden', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    api.fetchAssetChanges.mockResolvedValueOnce({
+      items: [{ ...asset('AST-1', '笔记本', '空闲') }],
+      total: 1,
+      version: '2026-11-25T00:00:05Z'
+    })
+
+    await assets.refreshAssetDelta()
+
+    expect(api.fetchAssetChanges).toHaveBeenCalledTimes(1)
+    expect(assets.assets.value[0]).toMatchObject({ status: '空闲' })
+    visibility.mockRestore()
+  })
+
+  it('retries the same delta window when an optimistic row shields a committed change', async () => {
+    api.fetchAssetCatalog.mockResolvedValueOnce({
+      items: [{ ...asset('AST-1', '笔记本', '领用'), owner: '张三' }],
+      disposedCount: 0,
+      version: '2026-11-25T00:00:00Z'
+    })
+    const assets = useAssets()
+    await assets.load(true)
+    const request = deferred<AssetRecord[]>()
+    api.runAssetCommand.mockReturnValue(request.promise)
+
+    await assets.command('return', ['AST-1'], { location: '杭州公司', date: '2026-12-07' }, { optimistic: true })
+
+    api.fetchAssetChanges.mockResolvedValueOnce({
+      items: [{ ...asset('AST-1', '笔记本', '退库中'), returnDate: '2026-12-07' }],
+      total: 1,
+      version: '2026-11-25T00:00:01Z'
+    })
+    await assets.refreshAssetDelta()
+    // The optimistic row is still pending, so the delta must not paint the
+    // server row over it yet.
+    expect(assets.assets.value[0].status).toBe('空闲')
+
+    // While the command is still in flight, a second poll must reuse the same
+    // window instead of moving past the committed row.
+    api.fetchAssetChanges.mockResolvedValueOnce({
+      items: [],
+      total: 1,
+      version: '2026-11-25T00:00:01Z'
+    })
+    await assets.refreshAssetDelta()
+    expect(api.fetchAssetChanges).toHaveBeenLastCalledWith('2026-11-24T23:59:50.000Z')
+
+    request.resolve([{ ...asset('AST-1', '笔记本', '空闲'), returnDate: '2026-12-07' }])
+    await flushPromises()
+    expect(assets.assets.value[0].returnDate).toBe('2026-12-07')
+  })
+
+  it('lets a command-ledger refresh win over a concurrent background poll', async () => {
+    const assets = useAssets()
+    await assets.load(true)
+    const ledger = deferred<AssetOperationRecord[]>()
+    api.fetchRecentAssetOperations.mockReturnValueOnce(ledger.promise)
+    api.runAssetCommand.mockResolvedValueOnce([{ ...asset('AST-1', '笔记本', '空闲') }])
+
+    await assets.command('return', ['AST-1'], { location: '杭州公司', date: '2026-12-07' }, { optimistic: true })
+    await flushPromises()
+    expect(api.fetchRecentAssetOperations).toHaveBeenCalledTimes(1)
+
+    // This is the 10s supporting poll arriving while the command refresh is
+    // still in flight. It must reuse that read instead of starting a version
+    // race that discards the committed RETURN row.
+    const background = assets.loadOperations(true, true, true)
+    expect(api.fetchRecentAssetOperations).toHaveBeenCalledTimes(1)
+
+    ledger.resolve([{ id: 'TK202612070000000001', type: 'RETURN', assetId: 'AST-1' }])
+    await Promise.all([background, flushPromises()])
+
+    expect(assets.operations.value.map((item) => item.id)).toEqual(['TK202612070000000001'])
+  })
+
+  it('does not let a slow ledger read block the asset delta poll', async () => {
+    vi.useFakeTimers()
+    let assets!: ReturnType<typeof useAssets>
+    const Harness = defineComponent({
+      setup() {
+        assets = useAssets()
+        return () => h('div')
+      }
+    })
+    const wrapper = mount(Harness)
+    try {
+      await assets.load(true)
+      const ledger = deferred<AssetOperationRecord[]>()
+      api.fetchRecentAssetOperations.mockReturnValueOnce(ledger.promise)
+
+      // The 10s supporting poll starts and stays in flight.
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(api.fetchRecentAssetOperations).toHaveBeenCalledTimes(1)
+
+      const before = api.fetchAssetChanges.mock.calls.length
+      api.fetchAssetChanges.mockResolvedValueOnce({
+        items: [{ ...asset('AST-1', '笔记本', '空闲') }],
+        total: 1,
+        version: '2026-11-25T00:00:06Z'
+      })
+
+      // The next 3s asset poll must run even though the ledger read is slow.
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(api.fetchAssetChanges.mock.calls.length).toBeGreaterThan(before)
+
+      ledger.resolve([])
+      await flushPromises()
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+      resetAssetLocalOverrides()
+    }
   })
 })

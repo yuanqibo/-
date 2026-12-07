@@ -130,11 +130,25 @@ const REQUEST_STALE_MS = 45_000
 // starting another one. On a slow mobile link, replacing every in-flight ledger
 // read every 10s meant no response ever survived long enough to be applied.
 const SUPPORT_PENDING_REUSE_MS = 12_000
+// A mobile WebView can report `hidden` while it is actually the page the user
+// is looking at. Do not stop background reads completely in that state; keep a
+// slow fallback so a committed return still appears without reopening the page.
+const HIDDEN_DELTA_INTERVAL_MS = 15_000
+const HIDDEN_SUPPORT_REFRESH_INTERVAL_MS = 30_000
+// Touching the page is the most reliable visibility signal in an embedded
+// WebView, so refresh immediately on interaction instead of waiting for a poll.
+const INTERACTION_REFRESH_MIN_INTERVAL_MS = 3_000
 let autoRefreshTimer: number | null = null
 let autoRefreshConsumers = 0
 let autoRefreshInFlight = false
 let autoRefreshStartedAt = 0
 let autoRefreshGeneration = 0
+// Supporting reads (ledger/business) are independent from the asset delta. They
+// used to share `autoRefreshInFlight`, so a slow 10s ledger request suppressed
+// every 3s asset poll and the return row stayed stale until a manual reload.
+let supportRefreshInFlight = false
+let supportRefreshStartedAt = 0
+let supportRefreshGeneration = 0
 let autoRefreshListenersAttached = false
 let assetMutationUnsubscribe: (() => void) | null = null
 let lastCatalogLoadedAt = 0
@@ -145,9 +159,15 @@ let catalogRevision = ''
 let scopedCatalog = false
 let lastScopedRefreshAt = 0
 let lastSupportRefreshAt = 0
+let lastDeltaSyncFinishedAt = 0
+let lastInteractionRefreshAt = 0
 let deltaSyncInFlight = false
 let deltaSyncStartedAt = 0
 let deltaSyncGeneration = 0
+// A command-triggered ledger refresh must stay authoritative while background
+// polls are running. Without this, a later poll could win the request-version
+// race and a slow response could drop the newly committed return row.
+let operationsCommandRefresh: Promise<void> | null = null
 let assetChangeStream: AssetChangeStreamHandle | null = null
 let assetDeltaTimer: number | null = null
 let supportRefreshTimer: number | null = null
@@ -265,17 +285,23 @@ export const resetAssetLocalOverrides = (): void => {
   scopedCatalog = false
   lastScopedRefreshAt = 0
   lastSupportRefreshAt = 0
+  lastDeltaSyncFinishedAt = 0
+  lastInteractionRefreshAt = 0
   deltaSyncInFlight = false
   deltaSyncStartedAt = 0
   deltaSyncGeneration += 1
   autoRefreshInFlight = false
   autoRefreshStartedAt = 0
   autoRefreshGeneration += 1
+  supportRefreshInFlight = false
+  supportRefreshStartedAt = 0
+  supportRefreshGeneration += 1
   assetsPendingStartedAt = 0
   operationsPendingStartedAt = 0
   businessPendingStartedAt = 0
   storePendingStartedAt = 0
   operationsFreshAfter = 0
+  operationsCommandRefresh = null
 }
 
 const subscribeAssetMutation = (listener: () => void): (() => void) => {
@@ -382,6 +408,10 @@ const mergeOperationRecords = (
 }
 
 const loadOperations = async (force = false, silent = false, reusePending = false, full = false): Promise<void> => {
+  // A committed command owns the ledger until its own refresh settles. Let
+  // background polls reuse that read instead of starting a competing request
+  // that can bump the request version and discard the fresher response.
+  if (operationsCommandRefresh) return operationsCommandRefresh
   if (state.operationsLoaded && !force) return
   const pendingMaxAge = reusePending ? SUPPORT_PENDING_REUSE_MS : REQUEST_STALE_MS
   if (operationsPending && (reusePending || !force) && Date.now() - operationsPendingStartedAt < pendingMaxAge) {
@@ -515,7 +545,7 @@ const patchAssets = (assetIds: string[], patch: Record<string, unknown>): (() =>
   }
 }
 
-const reloadOperations = async (): Promise<void> => {
+const performOperationsCommandRefresh = async (): Promise<void> => {
   const mergeIntoExisting = state.operationsLoaded
   const requestVersion = ++operationsRequestVersion
   const startedAt = Date.now()
@@ -536,6 +566,20 @@ const reloadOperations = async (): Promise<void> => {
   } catch {
     // A background failure must not erase the visible history.
   }
+}
+
+const reloadOperations = (): Promise<void> => {
+  // Serialize command-triggered refreshes. Two fast receive/return commands
+  // used to race each other; the slower response could win the version check
+  // and hide the newest committed row until the next 10s poll.
+  const previous = operationsCommandRefresh
+  const request = (previous ? previous.catch(() => undefined) : Promise.resolve())
+    .then(performOperationsCommandRefresh)
+  operationsCommandRefresh = request
+  void request.finally(() => {
+    if (operationsCommandRefresh === request) operationsCommandRefresh = null
+  })
+  return request
 }
 
 const create = async (draft: AssetDraft): Promise<AssetRecord> => {
@@ -1117,6 +1161,11 @@ const command = async (
       // non-blocking behavior.
       if (options.awaitCommit) await reloadOperations()
       else void reloadOperations()
+      // The command response is authoritative for the affected rows, but a
+      // mobile WebView can still hold an older catalog snapshot. Pull the
+      // delta once after commit so the list converges even when the response
+      // arrived out of order with an in-flight full read.
+      void syncAssetCatalogChanges(true, true)
     } finally {
       if (options.optimistic) assetIds.forEach((id) => pendingOptimisticAssetIds.delete(id))
     }
@@ -1237,6 +1286,11 @@ const releaseStaleRefreshLocks = (): void => {
     deltaSyncStartedAt = 0
     deltaSyncGeneration += 1
   }
+  if (supportRefreshInFlight && now - supportRefreshStartedAt >= REQUEST_STALE_MS) {
+    supportRefreshInFlight = false
+    supportRefreshStartedAt = 0
+    supportRefreshGeneration += 1
+  }
 }
 
 const beginAutoRefresh = (): number | null => {
@@ -1253,7 +1307,7 @@ const endAutoRefresh = (generation: number): void => {
   autoRefreshStartedAt = 0
 }
 
-const refreshAssetData = async (force = true, fullOperations = true): Promise<void> => {
+const refreshAssetData = async (force = true, fullOperations = false): Promise<void> => {
   releaseStaleRefreshLocks()
   if (deltaSyncInFlight || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return
   // Activation and focus happen frequently while an operator is working. Only
@@ -1286,11 +1340,14 @@ const revisionWithOverlap = (revision: string): string => {
  * the 3s poll is the fallback. Non-managers re-read their scoped list because a
  * return removes the row from their scope instead of updating it in place.
  */
-const syncAssetCatalogChanges = async (push = false): Promise<void> => {
+const syncAssetCatalogChanges = async (push = false, force = false): Promise<void> => {
   releaseStaleRefreshLocks()
-  if (deltaSyncInFlight || autoRefreshInFlight) return
+  const pageHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  // A slow embedded WebView may keep reporting `hidden` even while the user is
+  // watching the list. Keep a 15s fallback instead of disabling the delta poll.
+  if (!force && pageHidden && Date.now() - lastDeltaSyncFinishedAt < HIDDEN_DELTA_INTERVAL_MS) return
+  if (deltaSyncInFlight) return
   if (!state.assetsLoaded || !catalogRevision) return
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
   deltaSyncInFlight = true
   deltaSyncStartedAt = Date.now()
   const generation = ++deltaSyncGeneration
@@ -1320,21 +1377,35 @@ const syncAssetCatalogChanges = async (push = false): Promise<void> => {
       await loadAssets(true, true)
       return
     }
-    const items = asAssetRecords(changes.items)
+    const rawItems = asAssetRecords(changes.items)
+    const items = rawItems
       .filter((item) => !isLocallyDeleted(item.id) && !isLocallyProtected(item.id))
-    if (items.length) replaceAssets(items)
-    // Rows disappear only through deletion or moving to 已处置. The delta cannot
-    // express either, so reconcile with a full read when the count disagrees.
-    if (Number(changes.total) !== state.assets.length) {
-      if (generation !== deltaSyncGeneration) return
-      await loadAssets(true, true)
-      return
+    if (items.length) {
+      // A full catalog read that started before this delta may still be in
+      // flight. Invalidate it so its older snapshot cannot paint the returned
+      // status back to the pre-command value.
+      assetsRequestVersion += 1
+      replaceAssets(items)
     }
-    catalogRevision = changes.version
+    // If a row was skipped because its optimistic command is still in flight,
+    // do not advance the revision past it. Otherwise the next poll starts after
+    // the committed row and the authoritative status is lost until a manual
+    // reload or the 60s full reconcile.
+    if (items.length === rawItems.length) {
+      // Rows disappear only through deletion or moving to 已处置. The delta cannot
+      // express either, so reconcile with a full read when the count disagrees.
+      if (Number(changes.total) !== state.assets.length) {
+        if (generation !== deltaSyncGeneration) return
+        await loadAssets(true, true)
+        return
+      }
+      catalogRevision = changes.version
+    }
     lastCatalogLoadedAt = Date.now()
   } catch {
     // Keep the previous revision; the next tick retries the same window.
   } finally {
+    lastDeltaSyncFinishedAt = Date.now()
     if (generation === deltaSyncGeneration) {
       deltaSyncInFlight = false
       deltaSyncStartedAt = 0
@@ -1344,18 +1415,23 @@ const syncAssetCatalogChanges = async (push = false): Promise<void> => {
 
 const refreshSupportingData = async (force = false): Promise<void> => {
   releaseStaleRefreshLocks()
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-  if (!force && deltaSyncInFlight) return
+  const pageHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  if (pageHidden && Date.now() - lastSupportRefreshAt < HIDDEN_SUPPORT_REFRESH_INTERVAL_MS) return
+  if (supportRefreshInFlight && Date.now() - supportRefreshStartedAt < REQUEST_STALE_MS) return
   // A push usually accompanies an asset delta, but it also refreshes request
   // and operation rows, which the delta cannot describe. Coalesce bursts only.
   if (force && Date.now() - lastSupportRefreshAt < 1_000) return
   lastSupportRefreshAt = Date.now()
-  const generation = beginAutoRefresh()
-  if (generation === null) return
+  const generation = ++supportRefreshGeneration
+  supportRefreshInFlight = true
+  supportRefreshStartedAt = Date.now()
   try {
     await Promise.all([loadOperations(true, true, true), loadBusiness(true, true)])
   } finally {
-    endAutoRefresh(generation)
+    if (generation === supportRefreshGeneration) {
+      supportRefreshInFlight = false
+      supportRefreshStartedAt = 0
+    }
   }
 }
 
@@ -1393,6 +1469,7 @@ const stopAutoRefresh = (): void => {
   if (autoRefreshListenersAttached && typeof window !== 'undefined') {
     document.removeEventListener('visibilitychange', handleVisibilityChange)
     window.removeEventListener('focus', handleWindowFocus)
+    document.removeEventListener('pointerdown', handleUserInteraction)
     autoRefreshListenersAttached = false
   }
   assetMutationUnsubscribe?.()
@@ -1411,6 +1488,7 @@ const startAutoRefresh = (): void => {
   fullReconcileTimer = window.setInterval(() => { void refreshAssetData() }, FULL_RECONCILE_INTERVAL_MS)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   window.addEventListener('focus', handleWindowFocus)
+  document.addEventListener('pointerdown', handleUserInteraction, { passive: true })
   autoRefreshListenersAttached = true
 }
 
@@ -1419,7 +1497,7 @@ const startAssetChangeStream = (): void => {
   // Any operator or Feishu write triggers this; the callback pulls the asset
   // delta plus the request/operation rows that the delta cannot describe.
   assetChangeStream = connectAssetChangeStream(() => {
-    void syncAssetCatalogChanges(true)
+    void syncAssetCatalogChanges(true, true)
     void refreshSupportingData(true)
   })
 }
@@ -1432,7 +1510,8 @@ const stopAssetChangeStream = (): void => {
 function handleVisibilityChange(): void {
   if (document.visibilityState === 'visible') {
     startAssetChangeStream()
-    void syncAssetCatalogChanges(true)
+    void syncAssetCatalogChanges(true, true)
+    void refreshSupportingData(true)
     void refreshAssetData(false, false)
   } else {
     stopAssetChangeStream()
@@ -1440,8 +1519,18 @@ function handleVisibilityChange(): void {
 }
 
 function handleWindowFocus(): void {
-  void syncAssetCatalogChanges(true)
+  void syncAssetCatalogChanges(true, true)
+  void refreshSupportingData(true)
   void refreshAssetData(false, false)
+}
+
+/** Embedded WebViews do not always fire `focus`; any tap is a reliable signal. */
+function handleUserInteraction(): void {
+  const now = Date.now()
+  if (now - lastInteractionRefreshAt < INTERACTION_REFRESH_MIN_INTERVAL_MS) return
+  lastInteractionRefreshAt = now
+  void syncAssetCatalogChanges(true, true)
+  void refreshSupportingData(true)
 }
 
 const registerAutoRefresh = (): void => {
