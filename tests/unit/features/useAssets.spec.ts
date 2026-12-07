@@ -542,6 +542,57 @@ describe('useAssets', () => {
     expect(api.fetchAssetCatalog).toHaveBeenCalledTimes(1)
   })
 
+  it('moves a delta-updated row to the top so it is visible on the current page', async () => {
+    api.fetchAssetCatalog.mockResolvedValue({
+      items: [
+        asset('AST-1', '笔记本', '闲置'),
+        asset('AST-2', '显示器', '闲置'),
+        asset('AST-3', 'ThinkPad', '领用')
+      ],
+      disposedCount: 0,
+      total: 3,
+      version: '2026-11-25T00:00:00Z'
+    })
+    const assets = useAssets()
+    await assets.load(true)
+    expect(assets.assets.value.map((item) => item.id)).toEqual(['AST-1', 'AST-2', 'AST-3'])
+
+    api.fetchAssetChanges.mockResolvedValueOnce({
+      items: [{ ...asset('AST-3', 'ThinkPad', '空闲'), returnDate: '2026-12-07' }],
+      total: 3,
+      version: '2026-11-25T00:00:02Z'
+    })
+    await assets.refreshAssetDelta()
+
+    expect(assets.assets.value.map((item) => item.id)).toEqual(['AST-3', 'AST-1', 'AST-2'])
+    expect(assets.assets.value[0]).toMatchObject({ status: '空闲', returnDate: '2026-12-07' })
+  })
+
+  it('moves a committed return row to the top without waiting for a reload', async () => {
+    api.fetchAssetCatalog.mockResolvedValue({
+      items: [
+        asset('AST-1', '笔记本', '闲置'),
+        asset('AST-2', '显示器', '闲置'),
+        asset('AST-3', 'ThinkPad', '领用')
+      ],
+      disposedCount: 0,
+      total: 3,
+      version: '2026-11-25T00:00:00Z'
+    })
+    const assets = useAssets()
+    await assets.load(true)
+    api.fetchAssetChanges.mockResolvedValue({ items: [], total: 3, version: '2026-11-25T00:00:03Z' })
+    api.runAssetCommand.mockResolvedValue([
+      { ...asset('AST-3', 'ThinkPad', '空闲'), returnDate: '2026-12-07' }
+    ])
+
+    await assets.command('return', ['AST-3'], { location: '杭州公司', date: '2026-12-07' })
+    await flushPromises()
+
+    expect(assets.assets.value.map((item) => item.id)).toEqual(['AST-3', 'AST-1', 'AST-2'])
+    expect(assets.assets.value[0]).toMatchObject({ status: '空闲', returnDate: '2026-12-07' })
+  })
+
   it('falls back to a full catalog read when the delta reports a different total', async () => {
     const assets = useAssets()
     await assets.load(true)

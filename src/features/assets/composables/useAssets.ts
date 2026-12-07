@@ -558,13 +558,22 @@ const updateAssetState = (items: AssetRecord[]): void => {
 }
 
 const replaceAssets = (items: AssetRecord[]): void => {
-  const byId = new Map(state.assets.map((item) => [item.id, item]))
-  items.forEach((item) => {
-    const current = byId.get(item.id)
-    if (current) Object.assign(current, item)
-    else byId.set(item.id, item)
+  if (!items.length) return
+  // The full catalog is ordered by updated_at DESC. A delta carries the same
+  // order, so a changed row must move to the front instead of only having its
+  // fields overwritten in place. Otherwise a return/receive committed while the
+  // operator is on page 1 is invisible until a manual reload re-sorts the list.
+  const existingById = new Map(state.assets.map((item) => [item.id, item]))
+  const unique = Array.from(new Map(items.map((item) => [item.id, item])).values())
+  const leading = unique.map((item) => {
+    const current = existingById.get(item.id)
+    if (!current) return item
+    Object.assign(current, item)
+    return current
   })
-  state.assets = Array.from(byId.values())
+  const incomingIds = new Set(unique.map((item) => item.id))
+  const rest = state.assets.filter((item) => !incomingIds.has(item.id))
+  state.assets = [...leading, ...rest]
 }
 
 /**

@@ -120,11 +120,14 @@ public class AssetRepository {
     /**
      * Rows changed inside the given window. The window is bounded on both sides so a
      * concurrent write cannot be returned with a revision that predates it.
+     * The order intentionally matches {@link #findActive()}: newest first. The list
+     * endpoint and the delta poll must expose the same order or a changed row would
+     * update in place without moving to the page the operator is looking at.
      */
     public List<JsonNode> findActiveUpdatedBetween(Instant since, Instant until, int limit) {
         return jdbc.query(
             "SELECT document FROM asset_record WHERE status <> ? AND updated_at >= ? AND updated_at <= ? "
-                + "ORDER BY updated_at, asset_id LIMIT ?",
+                + "ORDER BY updated_at DESC, asset_id LIMIT ?",
             (rs, row) -> read(rs.getString(1)), "已处置", Timestamp.from(since), Timestamp.from(until), limit);
     }
 

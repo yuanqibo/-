@@ -61,6 +61,27 @@ class AssetRepositoryVersionTest {
     }
 
     @Test
+    void returnsChangedRowsNewestFirstLikeTheFullList() throws Exception {
+        Instant base = Instant.parse("2026-12-07T00:00:00Z");
+        for (int index = 1; index <= 3; index++) {
+            String id = "A-" + index;
+            jdbc.update("INSERT INTO asset_record (asset_id, status, document, version, updated_at) "
+                    + "VALUES (?, ?, ?, ?, ?)",
+                id, "空闲", "{\"id\":\"" + id + "\",\"status\":\"空闲\"}", 1L,
+                java.sql.Timestamp.from(base.plusMillis(index * 1000L)));
+        }
+
+        List<JsonNode> changes = repository.findActiveUpdatedBetween(
+            base.minusSeconds(1), base.plusSeconds(10), 10);
+        List<JsonNode> full = repository.findActive();
+
+        assertThat(changes).extracting(value -> value.path("id").asText())
+            .containsExactly("A-3", "A-2", "A-1");
+        assertThat(full).extracting(value -> value.path("id").asText())
+            .containsExactly("A-3", "A-2", "A-1");
+    }
+
+    @Test
     void batchesLargeInsertsAndAuditRows() throws Exception {
         List<JsonNode> assets = new ArrayList<>();
         for (int index = 0; index < 1200; index++) {

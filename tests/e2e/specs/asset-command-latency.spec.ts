@@ -251,3 +251,44 @@ test('从资产详情退库后关闭抽屉，不保留退库前的状态快照',
   await expect(detail).toBeHidden()
   await expect(row).toBeHidden()
 })
+
+test('退库后变更行立即移到资产列表顶部，无需刷新', async ({ page, isMobile }) => {
+  test.skip(Boolean(isMobile), '管理端资产列表在桌面项目执行')
+  const idle = (id: string, name: string) => ({
+    id, name, status: '闲置', category: 'IT设备', type: '设备',
+    owner: '未分配', ownerSubject: '', department: '', company: '示例公司',
+    location: '杭州仓库', custodian: '管理员', brand: '测试品牌', model: 'T14', sn: `${id}-SN`,
+    price: 5000, purchaseDate: '2026-07-01', lifecycle: []
+  })
+  const target = {
+    ...idle('AST-RETURN-TOP', '退库置顶回归电脑'),
+    status: '领用', owner: '张三', ownerSubject: 'sub-1', department: '研发部', model: 'T16'
+  }
+  await installApiMocks(page, {
+    assets: [idle('AST-LIST-1', '列表第一台'), idle('AST-LIST-2', '列表第二台'), idle('AST-LIST-3', '列表第三台'), target]
+  })
+  await page.route((url) => url.pathname === '/api/assets/commands/return', async (route) => {
+    await route.fulfill({ json: {
+      items: [{ ...target, status: '空闲', owner: '未分配', ownerSubject: '', department: '' }]
+    } })
+  })
+
+  await page.goto('/assets')
+  const table = page.locator('.asset-table-shell')
+  const rows = table.locator('.asset-list-table tbody tr')
+  await expect(rows).toHaveCount(4)
+  await expect(rows.nth(3)).toContainText(target.name)
+
+  await table.getByLabel(`选择${target.id}`, { exact: true }).check()
+  await page.getByRole('button', { name: '操作', exact: true }).click()
+  await page.getByRole('menuitem', { name: '领用退还', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '新增退库单' })
+  await dialog.getByLabel(`选择${target.id}`, { exact: true }).check()
+  await dialog.getByRole('button', { name: '保存并提交', exact: true }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.el-message').filter({ hasText: '退库操作已完成' })).toBeVisible()
+  // No page reload: the committed row must move to the first visible row.
+  await expect(rows.first()).toContainText(target.name)
+  await expect(rows.first()).toContainText('空闲')
+})
