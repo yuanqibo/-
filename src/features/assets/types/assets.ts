@@ -209,6 +209,10 @@ export type AssetOperationRecord = {
   date?: string
   operator?: string
   operatorSubject?: string
+  approver?: string
+  approverSubject?: string
+  requestOperator?: string
+  requestOperatorSubject?: string
   party?: string
   partySubject?: string
   company?: string

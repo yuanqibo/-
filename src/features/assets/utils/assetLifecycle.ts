@@ -26,6 +26,9 @@ export const parseLifecycleEvent = (entry: unknown): AssetLifecycleEvent | null 
   }
 }
 
+/** Submission events describe a request, not an asset action that already ran. */
+export const isSubmissionLifecycleAction = (action: string): boolean => /^提交.*申请$/.test(action)
+
 export const operationEventTime = (record: AssetOperationRecord, action: string): unknown => {
   if (action.includes('打回')) return record.rejectedAt
   if (action.includes('取消') || action.includes('终止')) return record.cancelledAt

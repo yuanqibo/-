@@ -292,9 +292,20 @@ public class BusinessDataController {
                     item.path("type").asText(), applicant);
             }
         }
+        boolean recordAssetSubmission = selfServiceRequest && !immediateSelfService
+            && Set.of("资产退还", "资产归还", "资产交接").contains(item.path("type").asText());
+        if (recordAssetSubmission) {
+            List<String> requestAssetIds = requestAssetIds(command.details());
+            if (!requestAssetIds.isEmpty()) {
+                assetService.recordApprovalSubmission(requestAssetIds, item.path("id").asText(),
+                    item.path("type").asText(), applicant, item.path("applicantDirectorySubject").asText());
+            }
+        }
         if (immediateSelfService) {
             RequestIdentityService.Identity initiator = identity.orElseThrow();
             putApplicantEmail(item, initiator.email());
+            item.put("approvalProvider", "LOCAL");
+            item.put("autoApproved", true);
             requestExecutor.execute(item, new ApprovedAssetRequestExecutor.Operator(
                 initiator.name(), initiator.account(), initiator.directorySubject(), initiator.subject()));
             item.put("status", "已同意");

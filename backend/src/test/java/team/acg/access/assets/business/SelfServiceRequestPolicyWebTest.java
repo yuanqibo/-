@@ -1,5 +1,6 @@
 package team.acg.access.assets.business;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
@@ -435,8 +436,16 @@ class SelfServiceRequestPolicyWebTest {
         mvc.perform(get("/api/business-data"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.values.requests[0].status").value("待审批"));
-        org.assertj.core.api.Assertions.assertThat(asset("A-RETURN").path("ownerSubject").asText())
+        ObjectNode pendingReturn = asset("A-RETURN");
+        org.assertj.core.api.Assertions.assertThat(pendingReturn.path("ownerSubject").asText())
             .isEqualTo("account-1");
+        // Submission is visible immediately, but it does not change the in-use status.
+        org.assertj.core.api.Assertions.assertThat(pendingReturn.path("status").asText()).isEqualTo("领用");
+        org.assertj.core.api.Assertions.assertThat(pendingReturn.path("lifecycle")).hasSize(1);
+        JsonNode submission = pendingReturn.path("lifecycle").get(0);
+        org.assertj.core.api.Assertions.assertThat(submission.get(1).asText()).isEqualTo("提交资产退库申请");
+        org.assertj.core.api.Assertions.assertThat(submission.get(3).asText()).isEqualTo("李雷");
+        org.assertj.core.api.Assertions.assertThat(submission.get(4).asText()).isEqualTo("user-1");
 
         String requestId = mapper.readTree(response).path("item").path("id").asText();
         useIdentity(manager());
@@ -450,6 +459,18 @@ class SelfServiceRequestPolicyWebTest {
         org.assertj.core.api.Assertions.assertThat(returned.path("status").asText()).isEqualTo("空闲");
         org.assertj.core.api.Assertions.assertThat(returned.path("owner").asText()).isEqualTo("未分配");
         org.assertj.core.api.Assertions.assertThat(returned.path("ownerSubject").asText()).isEmpty();
+        // The approver and the selected handling operator are recorded on the
+        // operation, while the applicant stays the lifecycle actor.
+        org.assertj.core.api.Assertions.assertThat(returned.path("lifecycle")).hasSize(2);
+        JsonNode execution = returned.path("lifecycle").get(1);
+        org.assertj.core.api.Assertions.assertThat(execution.get(1).asText()).isEqualTo("资产退库");
+        org.assertj.core.api.Assertions.assertThat(execution.get(3).asText()).isEqualTo("李雷");
+        ObjectNode returnOperation = operationRepository.findLatest("A-RETURN", "RETURN", Set.of("已完成"));
+        org.assertj.core.api.Assertions.assertThat(returnOperation).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(returnOperation.path("operator").asText()).isEqualTo("李雷");
+        org.assertj.core.api.Assertions.assertThat(returnOperation.path("operatorSubject").asText()).isEqualTo("user-1");
+        org.assertj.core.api.Assertions.assertThat(returnOperation.path("approver").asText()).isEqualTo("管理员");
+        org.assertj.core.api.Assertions.assertThat(returnOperation.path("requestOperator").asText()).isEqualTo("管理员甲");
     }
 
     @Test

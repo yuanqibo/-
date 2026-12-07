@@ -354,6 +354,56 @@ public class AssetService {
         persistApprovalReservation(updates);
     }
 
+    /**
+     * Records the employee's submission in the asset lifecycle before approval.
+     * Unlike receive/borrow reservations this leaves the asset status untouched:
+     * the asset is still in use until the return, give-back, or handover has
+     * actually been approved. The request id in the description keeps the entry
+     * idempotent when a submission is retried.
+     */
+    @Transactional
+    public void recordApprovalSubmission(Collection<String> assetIds, String requestId, String requestType,
+                                         String operator, String operatorSubject) {
+        if (assetIds == null || assetIds.isEmpty()) return;
+        String type = requestType == null ? "" : requestType.trim();
+        String action = switch (type) {
+            case "资产退还" -> "提交资产退库申请";
+            case "资产归还" -> "提交资产借用归还申请";
+            case "资产交接" -> "提交资产交接申请";
+            default -> "";
+        };
+        if (action.isEmpty()) return;
+        String reservationId = requestId == null ? "" : requestId.trim();
+        if (reservationId.isEmpty()) throw new IllegalArgumentException("Request id is required to record a submission");
+        Set<String> requested = collectAssetIds(assetIds);
+        assertWritable();
+        repository.lockForWrite();
+        List<JsonNode> assets = repository.findByIds(requested);
+        if (assets.size() != requested.size()) throw new IllegalArgumentException("One or more assets were not found");
+        ObjectNode fields = mapper.createObjectNode();
+        fields.put("operator", operator == null ? "" : operator.trim());
+        fields.put("operatorSubject", operatorSubject == null ? "" : operatorSubject.trim());
+        String marker = "（" + reservationId + "）";
+        List<ObjectNode> updates = new ArrayList<>();
+        for (JsonNode value : assets) {
+            ObjectNode asset = (ObjectNode) value.deepCopy();
+            boolean recorded = false;
+            for (JsonNode entry : asset.path("lifecycle")) {
+                if (entry.isArray() && entry.size() >= 3
+                    && action.equals(entry.path(1).asText(""))
+                    && entry.path(2).asText("").contains(marker)) {
+                    recorded = true;
+                    break;
+                }
+            }
+            if (recorded) continue;
+            String name = asset.path("name").asText("").trim();
+            lifecycle(asset, fields, action, (name.isEmpty() ? "该资产" : name) + " 等待审批" + marker);
+            updates.add(asset);
+        }
+        persistApprovalReservation(updates);
+    }
+
     /** Releases the reservation held by one request and restores idle assets. */
     @Transactional
     public void releaseApprovalReservation(Collection<String> assetIds, String requestId) {
@@ -1459,6 +1509,10 @@ public class AssetService {
         operation.put("assetStatusAfter", asset.path("status").asText());
         operation.put("operator", fields.path("operator").asText("未提供操作人"));
         operation.put("operatorSubject", fields.path("operatorSubject").asText(""));
+        operation.put("approver", fields.path("approver").asText(""));
+        operation.put("approverSubject", fields.path("approverSubject").asText(""));
+        operation.put("requestOperator", fields.path("requestOperator").asText(""));
+        operation.put("requestOperatorSubject", fields.path("requestOperatorSubject").asText(""));
         operation.put("party", operationParty(type, asset, previous));
         operation.put("partySubject", operationPartySubject(type, asset, previous));
         operation.put("previousParty", previous == null ? "" : previous.path("owner").asText(""));

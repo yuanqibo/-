@@ -9,7 +9,7 @@ import { buildManagedCatalogTree, flattenManagedCatalog, managedCatalogNames, no
 import type { AssetImportMode } from '../composables/parseAssetWorkbook'
 import { useAssets } from '../composables/useAssets'
 import { ASSET_PURCHASE_METHOD_OPTIONS, displayAssetCode, displayAssetOwner, displayAssetStatus, isOffboardedAssetOwner, type AssetCommand, type AssetDraft, type AssetImportRow, type AssetOperationRecord, type AssetRecord, type DirectoryPerson } from '../types/assets'
-import { legacyLifecycleActor, operationEventActor, operationEventTime, parseLifecycleEvent, type AssetLifecycleEvent } from '../utils/assetLifecycle'
+import { isSubmissionLifecycleAction, legacyLifecycleActor, operationEventActor, operationEventTime, parseLifecycleEvent, type AssetLifecycleEvent } from '../utils/assetLifecycle'
 import { hasPortalPermission } from '../../../authz/permission-aliases'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
@@ -1827,6 +1827,10 @@ const legacyDetailFields = (detail: AssetRecord): Array<[string, unknown]> => {
   return fields
 }
 const operationTypeForLifecycle = (action: string): AssetOperationRecord['type'] | '' => {
+  // A submission is a request event, not an asset action. Letting it match the
+  // final operation row would move the later execution time and actor onto the
+  // submission and hide both facts.
+  if (isSubmissionLifecycleAction(action)) return ''
   if (action.includes('入库') || action.includes('清单替换')) return 'INBOUND'
   if (action.includes('退库')) return 'RETURN'
   if (action.includes('借用归还')) return 'BORROW_RETURN'
@@ -1902,6 +1906,17 @@ const operationContent = (item: AssetRecord, record: AssetOperationRecord | unde
     ? record?.lastEventStatus || record?.assetStatusAfter
     : record?.assetStatusAfter || record?.lastEventStatus)
 
+  // A submission only proves the request exists. Do not borrow the current
+  // owner or return fields for it: the asset may have changed since then.
+  if (isSubmissionLifecycleAction(action)) {
+    add('资产编号', record?.assetCode || item.assetCode || item.legacyAssetCode || item.id)
+    add('资产名称', name)
+    if (record?.assetCategory || item.category) add('资产分类', record?.assetCategory || item.category)
+    add('操作人', operator)
+    if (base) parts.push(base)
+    return parts.join('；') || base || `${operator} 提交${name}申请`
+  }
+
   if (record?.id) add(operationOrderLabel(action, record), record.id)
   add('资产编号', record?.assetCode || item.assetCode || item.legacyAssetCode || item.id)
   add('资产名称', name)
@@ -1933,6 +1948,8 @@ const operationContent = (item: AssetRecord, record: AssetOperationRecord | unde
     add('领用人邮箱', email)
   }
   add('操作人', operator)
+  add('审批人', record?.approver)
+  add('经办人', record?.requestOperator)
   add('业务日期', record?.date)
   if (isReceive && !isBorrow) add('最后领用时间', record?.date || item.receiveDate)
   if (isBorrow) add('借用时间', record?.date || item.borrowDate)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { legacyLifecycleActor, operationEventActor, operationEventTime, parseLifecycleEvent } from '../../../src/features/assets/utils/assetLifecycle'
+import { isSubmissionLifecycleAction, legacyLifecycleActor, operationEventActor, operationEventTime, parseLifecycleEvent } from '../../../src/features/assets/utils/assetLifecycle'
 import type { AssetOperationRecord } from '../../../src/features/assets/types/assets'
 
 const operation = {
@@ -36,6 +36,15 @@ describe('asset lifecycle operator mapping', () => {
     expect(operationEventActor(operation, '终止交接')).toBe('终止人')
     expect(operationEventTime(operation, '员工签收')).toBe(operation.signedAt)
     expect(operationEventTime(operation, '交接打回')).toBe(operation.rejectedAt)
+  })
+
+  it('separates request submissions from the asset action they later trigger', () => {
+    expect(isSubmissionLifecycleAction('提交资产领用申请')).toBe(true)
+    expect(isSubmissionLifecycleAction('提交资产退库申请')).toBe(true)
+    expect(isSubmissionLifecycleAction('提交资产借用归还申请')).toBe(true)
+    expect(isSubmissionLifecycleAction('提交资产交接申请')).toBe(true)
+    expect(isSubmissionLifecycleAction('资产领用')).toBe(false)
+    expect(isSubmissionLifecycleAction('资产退库')).toBe(false)
   })
 
   it('recovers legacy actors only from descriptions that explicitly contain the actor', () => {

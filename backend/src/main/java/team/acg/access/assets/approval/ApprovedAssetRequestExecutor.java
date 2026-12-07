@@ -70,11 +70,24 @@ public class ApprovedAssetRequestExecutor {
             assetService.releaseApprovalReservation(assetIds, requestId);
             assetService.requireSelfServiceScopeForApprovedRequest(assetIds, item);
         }
-        String requestOperator = requestOperatorName(item, operator);
+        // The lifecycle actor is the employee who initiated the request. The
+        // handling operator chosen by the administrator and the approver who
+        // authorized the move are recorded separately: neither of them clicked
+        // the asset action, so neither may replace the applicant here.
+        String applicant = text(item.path("applicant").asText());
+        String applicantSubject = text(item.path("applicantDirectorySubject").asText());
+        String requestOperator = text(item.path("operator").asText());
         String requestOperatorSubject = text(item.path("operatorSubject").asText());
-        fields.put("operator", requestOperator);
-        fields.put("operatorAccount", requestOperatorSubject.isEmpty() ? operator.account() : "");
-        fields.put("operatorSubject", requestOperatorSubject.isEmpty() ? operator.subject() : requestOperatorSubject);
+        fields.put("operator", applicant.isEmpty() ? operator.name() : applicant);
+        fields.put("operatorSubject", applicantSubject.isEmpty() ? operator.subject() : applicantSubject);
+        fields.put("operatorAccount", applicantSubject.isEmpty() ? operator.account() : "");
+        boolean autoApproved = item.path("autoApproved").asBoolean(false);
+        fields.put("approver", autoApproved ? "系统自动审批" : operator.name());
+        fields.put("approverSubject", autoApproved ? "" : operator.subject());
+        if (!requestOperator.isEmpty()) {
+            fields.put("requestOperator", requestOperator);
+            fields.put("requestOperatorSubject", requestOperatorSubject);
+        }
         if (Set.of("receive", "borrow").contains(action)) {
             fields.put("custodian", custodian(item, operator, requestOperator));
         }
@@ -262,11 +275,6 @@ public class ApprovedAssetRequestExecutor {
     private void copyIfPresent(JsonNode source, ObjectNode target, String sourceField, String targetField) {
         String value = source.path(sourceField).asText("").trim();
         if (!value.isEmpty()) target.put(targetField, value);
-    }
-
-    private String requestOperatorName(JsonNode item, Operator operator) {
-        String value = text(item.path("operator").asText());
-        return value.isEmpty() ? operator.name() : value;
     }
 
     private String custodian(JsonNode item, Operator operator, String requestOperator) {

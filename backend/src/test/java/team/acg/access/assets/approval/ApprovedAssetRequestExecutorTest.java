@@ -50,13 +50,14 @@ class ApprovedAssetRequestExecutorTest {
     }
 
     @Test
-    void usesTheRequestOperatorAsCustodianForOaReceives() {
+    void keepsTheRequestOperatorAsCustodianAndTheApplicantAsLifecycleActorForOaReceives() {
         AssetService assets = mock(AssetService.class);
         AssetPartyResolver parties = mock(AssetPartyResolver.class);
         ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
         ObjectNode request = baseRequest("资产领用", "A-1");
         request.put("approvalProvider", "OA");
         request.put("operator", "资产管理员甲");
+        request.put("operatorSubject", "operator-oa");
         request.put("receiveLocation", "一楼");
         request.put("receiveDate", "2026-07-21");
 
@@ -64,11 +65,16 @@ class ApprovedAssetRequestExecutorTest {
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
         verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture());
+        assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
+        assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("user-1");
+        assertThat(fields.getValue().path("approver").asText()).isEqualTo("OA审批");
+        assertThat(fields.getValue().path("requestOperator").asText()).isEqualTo("资产管理员甲");
+        assertThat(fields.getValue().path("requestOperatorSubject").asText()).isEqualTo("operator-oa");
         assertThat(fields.getValue().path("custodian").asText()).isEqualTo("资产管理员甲");
     }
 
     @Test
-    void usesTheSelectedOperatorForSelfServiceReceives() {
+    void usesTheApplicantAsOperatorForSelfServiceReceives() {
         AssetService assets = mock(AssetService.class);
         AssetPartyResolver parties = mock(AssetPartyResolver.class);
         ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
@@ -83,13 +89,39 @@ class ApprovedAssetRequestExecutorTest {
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
         verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture());
-        assertThat(fields.getValue().path("operator").asText()).isEqualTo("马宇丹");
-        assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("operator-1");
+        assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
+        assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("user-1");
+        assertThat(fields.getValue().path("approver").asText()).isEqualTo("费翔");
+        assertThat(fields.getValue().path("requestOperator").asText()).isEqualTo("马宇丹");
+        assertThat(fields.getValue().path("requestOperatorSubject").asText()).isEqualTo("operator-1");
         assertThat(fields.getValue().path("custodian").asText()).isEqualTo("马宇丹");
     }
 
     @Test
-    void handoverUsesTheSelectedOperatorWithoutOverwritingTheAssetCustodian() {
+    void marksImmediateSelfServiceExecutionAsSystemApproved() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产领用", "A-1");
+        request.put("operator", "马宇丹");
+        request.put("operatorSubject", "operator-1");
+        request.put("autoApproved", true);
+        request.put("receiveLocation", "一楼");
+        request.put("receiveDate", "2026-07-21");
+
+        executor.execute(request, new ApprovedAssetRequestExecutor.Operator(
+            "李雷", "lilei", "user-1", "account-1"));
+
+        ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
+        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture());
+        assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
+        assertThat(fields.getValue().path("approver").asText()).isEqualTo("系统自动审批");
+        assertThat(fields.getValue().path("approverSubject").asText()).isEmpty();
+        assertThat(fields.getValue().path("requestOperator").asText()).isEqualTo("马宇丹");
+    }
+
+    @Test
+    void handoverUsesTheApplicantAsOperatorWithoutOverwritingTheAssetCustodian() {
         AssetService assets = mock(AssetService.class);
         AssetPartyResolver parties = mock(AssetPartyResolver.class);
         ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
@@ -107,13 +139,16 @@ class ApprovedAssetRequestExecutorTest {
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
         verify(assets).execute(eq("handover"), eq(List.of("A-1")), fields.capture());
-        assertThat(fields.getValue().path("operator").asText()).isEqualTo("陈波");
-        assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("operator-2");
+        assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
+        assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("user-1");
+        assertThat(fields.getValue().path("approver").asText()).isEqualTo("郁嘉诚");
+        assertThat(fields.getValue().path("requestOperator").asText()).isEqualTo("陈波");
+        assertThat(fields.getValue().path("requestOperatorSubject").asText()).isEqualTo("operator-2");
         assertThat(fields.getValue().has("custodian")).isFalse();
     }
 
     @Test
-    void returnUsesTheSelectedOperatorWithoutChangingTheAssetCustodian() {
+    void returnUsesTheApplicantAsOperatorWithoutChangingTheAssetCustodian() {
         AssetService assets = mock(AssetService.class);
         AssetPartyResolver parties = mock(AssetPartyResolver.class);
         ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
@@ -128,8 +163,11 @@ class ApprovedAssetRequestExecutorTest {
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
         verify(assets).execute(eq("return"), eq(List.of("A-1")), fields.capture());
-        assertThat(fields.getValue().path("operator").asText()).isEqualTo("袁其博");
-        assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("operator-3");
+        assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
+        assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("user-1");
+        assertThat(fields.getValue().path("approver").asText()).isEqualTo("宋晓青");
+        assertThat(fields.getValue().path("requestOperator").asText()).isEqualTo("袁其博");
+        assertThat(fields.getValue().path("requestOperatorSubject").asText()).isEqualTo("operator-3");
         assertThat(fields.getValue().has("custodian")).isFalse();
     }
 
