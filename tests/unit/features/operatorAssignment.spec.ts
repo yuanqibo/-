@@ -26,7 +26,7 @@ describe('operator assignment by asset category', () => {
   it('maps leaf categories through their top-level branch', () => {
     expect(defaultOperatorForCategories(tree, ['笔记本电脑'], operators)?.name).toBe('周洲')
     expect(defaultOperatorForCategories(tree, ['手机'], operators)?.name).toBe('陈红琴')
-    expect(defaultOperatorForCategories(tree, ['相机'], operators)?.name).toBe('马宇丹')
+    expect(defaultOperatorForCategories(tree, ['相机'], operators)?.name).toBe('陈红琴')
     expect(defaultOperatorForCategories(tree, ['办公家具'], operators)?.name).toBe('马宇丹')
     expect(defaultOperatorForCategories(tree, ['实验仪器'], operators)?.name).toBe('马宇丹')
   })

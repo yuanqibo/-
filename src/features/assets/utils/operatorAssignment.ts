@@ -20,7 +20,7 @@ export const CATEGORY_DEFAULT_OPERATORS: Readonly<Record<string, string>> = {
   '租赁设备': '周洲',
   '封存资产': '周洲',
   '移动设备': '陈红琴',
-  '摄影摄像直播设备': '马宇丹',
+  '摄影摄像直播设备': '陈红琴',
   '行政资产': '马宇丹',
   '实验设备': '马宇丹'
 }
