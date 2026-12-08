@@ -985,13 +985,13 @@ test.describe('登录后门户质量回归', () => {
     await openApp(page, '/')
 
     await page.getByRole('button', { name: '测试管理员', exact: true }).click()
-    await page.getByRole('menuitem', { name: '切换员工端', exact: true }).click()
+    await page.locator('li[role="menuitem"]:visible').filter({ hasText: '切换员工端' }).click()
     await page.getByRole('button', { name: '签字', exact: true }).click()
     await expect(page).toHaveURL('/signatures')
     await expect(page.getByRole('heading', { name: '签字', exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: '测试管理员', exact: true }).click()
-    await page.getByRole('menuitem', { name: '切换管理端', exact: true }).evaluate((element) => (element as HTMLElement).click())
+    await page.locator('li[role="menuitem"]:visible').filter({ hasText: '切换管理端' }).evaluate((element) => (element as HTMLElement).click())
     await expect(page).toHaveURL('/')
     await expect(page.locator('body')).not.toHaveClass(/employee-terminal-view/)
     await expect(page.getByRole('button', { name: '资产', exact: true })).toBeVisible()
