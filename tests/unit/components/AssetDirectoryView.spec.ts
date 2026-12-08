@@ -496,7 +496,7 @@ describe('asset directory render smoke', () => {
     const editAsset = {
       ...assets[0], id: 'AST-EDIT-1', name: '待编辑资产', category: 'IT设备', ownerCompany: '示例公司',
       custodian: '管理员', brand: '品牌', model: 'M1', sn: 'SN-OLD', location: '仓库', purchaseMethod: '采购',
-      purchaseDate: '2026-08-01'
+      purchaseDate: '2026-08-01', financeCode: 'FIN-OLD'
     }
     const command = vi.fn().mockResolvedValue(undefined)
     useAssetsMock.mockReturnValue({
@@ -518,22 +518,24 @@ describe('asset directory render smoke', () => {
       authorizedAdministrators: Array<{ subject: string; name: string; company: string; department: string }>
       openEdit: (items: Array<typeof editAsset>) => Promise<void>
       submitEdit: () => Promise<void>
-      editForm: { purchaseDate: string; sn: string; image?: string }
+      editForm: { purchaseDate: string; sn: string; image?: string; financeCode: string }
     } } }).$.setupState
     state.authorizedAdministrators = [{ subject: 'admin', name: '管理员', company: '示例公司', department: '运维技术部' }]
 
     await state.openEdit([editAsset])
     expect(state.editForm.purchaseDate).toBe('2026-08-01')
     expect(state.editForm.sn).toBe('SN-OLD')
+    expect(state.editForm.financeCode).toBe('FIN-OLD')
     expect(state.editForm.image).toBe('')
 
     state.editForm.purchaseDate = ''
     state.editForm.sn = 'SN-EDITED'
+    state.editForm.financeCode = 'FIN-EDITED'
     state.editForm.image = 'data:image/png;base64,iVBORw0KGgo='
     await state.submitEdit()
 
     expect(command).toHaveBeenCalledWith('edit', ['AST-EDIT-1'], expect.objectContaining({
-      purchaseDate: '', sn: 'SN-EDITED', image: 'data:image/png;base64,iVBORw0KGgo='
+      purchaseDate: '', sn: 'SN-EDITED', financeCode: 'FIN-EDITED', image: 'data:image/png;base64,iVBORw0KGgo='
     }))
     wrapper.unmount()
   })

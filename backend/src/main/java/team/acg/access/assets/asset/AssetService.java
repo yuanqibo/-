@@ -636,7 +636,7 @@ public class AssetService {
             "brand", "model", "sn", "owner", "ownerSubject", "department", "departmentUnionId",
             "company", "companyUnionId", "ownerCompany", "location", "custodian", "supplier",
             "price", "rent", "purchaseDate", "receiveDate", "phone", "email", "purchaseMethod",
-            "orderNo", "unit", "note");
+            "orderNo", "unit", "financeCode", "note");
         String today = java.time.LocalDate.now(OPERATION_ZONE).toString();
 
         for (JsonNode draft : drafts) {
@@ -992,7 +992,7 @@ public class AssetService {
             "owner", "ownerSubject", "custodian", "department", "departmentUnionId", "location", "supplier",
             "supplierContact", "supplierPhone", "warrantyDate", "warrantyNote", "price", "rent", "purchaseDate",
             "receiveDate", "phone", "email", "purchaseMethod", "orderNo", "unit", "note", "brand", "company",
-            "companyUnionId", "ownerCompany", "condition", "usageMonths");
+            "companyUnionId", "ownerCompany", "condition", "usageMonths", "financeCode");
         allowed.forEach(field -> { if (draft.has(field)) asset.set(field, draft.get(field)); });
         if (asset.path("custodian").asText("").trim().isEmpty()) {
             asset.put("custodian", trustedActor.name());
@@ -1262,7 +1262,8 @@ public class AssetService {
                 }
                 Set<String> allowed = new java.util.LinkedHashSet<>(Set.of("company", "companyUnionId",
                     "department", "departmentUnionId", "name", "category", "type", "custodian", "brand", "model",
-                    "ownerCompany", "location", "price", "purchaseDate", "purchaseMethod", "orderNo", "unit", "rent", "note"));
+                    "ownerCompany", "location", "price", "purchaseDate", "purchaseMethod", "orderNo", "unit", "rent",
+                    "financeCode", "note"));
                 if ("edit".equals(action)) {
                     allowed.add("sn");
                     allowed.add("image");

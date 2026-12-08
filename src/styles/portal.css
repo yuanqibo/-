@@ -16928,6 +16928,13 @@ body.is-resizing-column * {
   grid-column: span 2;
 }
 
+@media (min-width: 1041px) {
+  .asset-create-dialog .asset-form-grid .field.asset-finance-code-field,
+  .asset-edit-dialog .asset-form-grid .field.asset-finance-code-field {
+    grid-column: 3;
+  }
+}
+
 .asset-create-dialog .asset-form-grid .el-form-item__label,
 .asset-edit-dialog .asset-form-grid .el-form-item__label {
   width: 130px;

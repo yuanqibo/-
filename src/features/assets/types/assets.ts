@@ -43,6 +43,7 @@ export type AssetRecord = {
   orderNo?: string
   usageMonths?: string
   rent?: number
+  financeCode?: string
   price: number
   purchaseDate: string
   warrantyDate: string

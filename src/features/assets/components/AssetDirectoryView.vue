@@ -69,6 +69,7 @@ type EditForm = {
   unit: string
   usageMonths: string
   rent?: number
+  financeCode: string
   note: string
 }
 type ManagedOption = ManagedCatalogOption
@@ -954,7 +955,8 @@ const returnToAssetList = async (): Promise<void> => {
 
 const createDraft = reactive<AssetDraft>({
   name: '', category: '', type: '', status: '空闲', location: '', company: '', department: '', owner: '', ownerSubject: '',
-  custodian: '', brand: '', model: '', sn: '', assetTag: '', supplier: '', purchaseDate: new Date().toISOString().slice(0, 10)
+  custodian: '', brand: '', model: '', sn: '', assetTag: '', supplier: '', purchaseDate: new Date().toISOString().slice(0, 10),
+  financeCode: ''
 })
 const createRules: FormRules = {
   name: [{ required: true, message: '请输入资产名称', trigger: ['blur', 'change'] }],
@@ -974,7 +976,7 @@ const emptyDraft = (): AssetDraft => ({
   custodian: user.value?.name || '', brand: '', model: '', sn: '', assetTag: '', image: '', supplier: '', supplierContact: '', supplierPhone: '',
   warrantyDate: '', warrantyNote: '', email: '', price: undefined,
   purchaseDate: new Date().toISOString().slice(0, 10), receiveDate: new Date().toISOString().slice(0, 10),
-  purchaseMethod: '', condition: '', usageMonths: '', orderNo: '', unit: '台', rent: undefined, note: ''
+  purchaseMethod: '', condition: '', usageMonths: '', orderNo: '', unit: '台', rent: undefined, financeCode: '', note: ''
 })
 const templateCandidates = computed(() => {
   const query = templateQuery.value.trim().toLocaleLowerCase()
@@ -1006,7 +1008,7 @@ const openCreate = async (source?: AssetRecord): Promise<void> => {
   Object.assign(createDraft, source ? {
     ...emptyDraft(), ...source, id: '', name: `${source.name} - 副本`, owner: source.owner === '未分配' ? '' : source.owner,
     ownerCompany: source.ownerCompany || source.company || user.value?.company || '', condition: source.condition || '正常',
-    assetTag: '', sn: ''
+    assetTag: '', sn: '', financeCode: ''
   } : emptyDraft())
   createDraft.location = normalizeLocation(createDraft.location)
   createOpen.value = true
@@ -1368,12 +1370,13 @@ const submitAction = async (): Promise<void> => {
 
 const emptyEditForm = (): EditForm => ({
   name: '', category: '', company: '', department: '', ownerCompany: '', condition: '', location: '', custodian: '', brand: '', model: '',
-  sn: '', image: '', price: undefined, purchaseDate: '', purchaseMethod: '', orderNo: '', unit: '', usageMonths: '', rent: undefined, note: ''
+  sn: '', image: '', price: undefined, purchaseDate: '', purchaseMethod: '', orderNo: '', unit: '', usageMonths: '', rent: undefined,
+  financeCode: '', note: ''
 })
 const EDIT_FORM_KEYS = Object.keys(emptyEditForm()) as Array<keyof EditForm>
 const EDIT_SUBMIT_FIELDS = new Set<keyof EditForm>([
   'name', 'category', 'company', 'department', 'ownerCompany', 'location', 'custodian', 'brand', 'model', 'sn', 'image',
-  'price', 'purchaseDate', 'purchaseMethod', 'orderNo', 'unit', 'rent', 'note'
+  'price', 'purchaseDate', 'purchaseMethod', 'orderNo', 'unit', 'rent', 'financeCode', 'note'
 ])
 const editForm = reactive<EditForm>(emptyEditForm())
 const editSource = computed(() => assets.value.find((item) => item.id === editIds.value[0]))
@@ -2484,6 +2487,7 @@ onBeforeUnmount(clearCreateValidationTimer)
             <el-form-item class="field" label="购置方式" prop="purchaseMethod"><el-select v-model="createDraft.purchaseMethod" :class="{ 'has-value': Boolean(createDraft.purchaseMethod) }" placement="bottom-start" placeholder="请选择"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
             <el-form-item class="field wide" label="备注"><el-input v-model="createDraft.note" type="textarea" :rows="3" placeholder="请输入" /></el-form-item>
             <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="createDraft.rent" :min="0" :precision="2" :controls="false" align="left" placeholder="请输入" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
+            <el-form-item class="field asset-finance-code-field" label="财务系统编码"><el-input v-model="createDraft.financeCode" maxlength="191" placeholder="请输入" /></el-form-item>
           </div>
         </section>
         <section class="asset-form-section asset-image-section">
@@ -2556,6 +2560,7 @@ onBeforeUnmount(clearCreateValidationTimer)
               <el-form-item class="field" label="购置方式" required><el-select v-model="editForm.purchaseMethod" :class="{ 'has-value': Boolean(editForm.purchaseMethod) }" placement="bottom-start"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
               <el-form-item class="field wide" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="3" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="editForm.rent" :min="0" :precision="2" :controls="false" align="left" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
+              <el-form-item class="field asset-finance-code-field" label="财务系统编码"><el-input v-model="editForm.financeCode" maxlength="191" placeholder="请输入" /></el-form-item>
             </div>
           </section>
           <section class="asset-form-section">
