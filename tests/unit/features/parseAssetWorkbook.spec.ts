@@ -122,6 +122,17 @@ describe('parseAssetWorkbook import modes', () => {
     expect(rows[0].draft).toBeNull()
   })
 
+  it('keeps timestamps exported as text compatible with the date field', async () => {
+    const rows = await workbook(
+      ['资产分类', '品牌', '购置方式', '所属/承租公司', '购置/起租日期', '所在位置', '使用公司', '资产名称'],
+      ['IT设备', '测试品牌', '采购', '示例公司', '2026-01-06T00:00:00', '杭州仓库', '示例公司', '测试资产'],
+      'asset'
+    )
+
+    expect(rows[0].errors).toEqual([])
+    expect(rows[0].draft).toMatchObject({ purchaseDate: '2026-01-06' })
+  })
+
   it('keeps Spreadsheet XML .xls templates compatible', async () => {
     const row = (values: string[]) => `<Row>${values.map((value) => `<Cell><Data ss:Type="String">${value}</Data></Cell>`).join('')}</Row>`
     const xml = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="批量领用"><Table>${row(['资产编码*', '领用人', '领用日期*', '领用后位置*'])}${row(['AST-0001', '张三', '2026-07-19', '杭州仓库'])}</Table></Worksheet></Workbook>`

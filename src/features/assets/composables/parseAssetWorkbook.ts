@@ -115,7 +115,7 @@ const normalizeDate = (value: string): string => {
   if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
   const serial = Number(text)
   if (Number.isFinite(serial) && serial > 20000 && serial < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.round(serial) * 86400000).toISOString().slice(0, 10)
-  const match = text.match(/^(\d{4})[/.\-]+(\d{1,2})[/.\-]+(\d{1,2})(?:\s+.*)?$/)
+  const match = text.match(/^(\d{4})[/.\-]+(\d{1,2})[/.\-]+(\d{1,2})(?:[T\s].*)?$/)
   return match ? `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}` : text
 }
 
