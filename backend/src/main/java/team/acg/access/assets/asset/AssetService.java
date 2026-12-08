@@ -41,7 +41,9 @@ public class AssetService {
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(OPERATION_ZONE);
     /** Actions that add or delete catalog rows still need the full snapshot. */
     private static final Set<String> NEEDS_FULL_SNAPSHOT_ACTIONS = Set.of("delete", "cancel-inbound");
-    private static final int MAX_ASSETS = 5_000;
+    /** Catalog-wide cap. A single import stays bounded by {@link #MAX_IMPORT_ROWS}. */
+    private static final int MAX_ASSETS = 10_000;
+    private static final int MAX_IMPORT_ROWS = 5_000;
     private static final Set<String> ALLOWED_STATUS = Set.of(
         "空闲", "闲置", "上架", "待验收", "领用", "借用", "借用中", "维修中", "审批中",
         "领用审批中", "借用审批中", "交接审批中", "退库审批中", "归还审批中", "维修审批中", "调拨中",
@@ -573,7 +575,7 @@ public class AssetService {
     private Instant replaceAll(List<JsonNode> assets, boolean enforceWritable, Set<String> validationScope) {
         if (enforceWritable) assertWritable();
         if (assets == null || assets.size() > MAX_ASSETS) {
-            throw new IllegalArgumentException("Asset snapshot exceeds the 5000 record limit");
+            throw new IllegalArgumentException("Asset snapshot exceeds the " + MAX_ASSETS + " record limit");
         }
         repository.lockForWrite();
         Map<String, AssetRepository.AssetRecord> existingRecords = repository.findAllRecords();
@@ -614,8 +616,8 @@ public class AssetService {
     @Transactional
     public List<JsonNode> replaceCatalog(List<JsonNode> drafts, Actor actor, boolean resetHistory) {
         assertWritable();
-        if (drafts == null || drafts.isEmpty() || drafts.size() > MAX_ASSETS) {
-            throw new IllegalArgumentException("Asset replacement requires between 1 and 5000 rows");
+        if (drafts == null || drafts.isEmpty() || drafts.size() > MAX_IMPORT_ROWS) {
+            throw new IllegalArgumentException("Asset replacement requires between 1 and " + MAX_IMPORT_ROWS + " rows");
         }
         Actor trustedActor = actor == null ? Actor.SYSTEM : actor;
         repository.lockForWrite();
@@ -762,7 +764,7 @@ public class AssetService {
         boolean delegated = legacyOperationGateway != null && legacyOperationGateway.supports(action);
         boolean localDisposalWorkflow = isLocalDisposalWorkflow(action);
         if (!delegated && !localDisposalWorkflow) assertWritable();
-        int maximum = isImportAction(action) ? MAX_ASSETS : 500;
+        int maximum = isImportAction(action) ? MAX_IMPORT_ROWS : 500;
         if (assetIds == null || assetIds.isEmpty() || assetIds.size() > maximum) {
             throw new IllegalArgumentException("Asset command requires between 1 and " + maximum + " asset ids");
         }
@@ -940,7 +942,9 @@ public class AssetService {
     @Transactional
     public List<JsonNode> createMany(List<JsonNode> drafts, Actor actor) {
         assertWritable();
-        if (drafts == null || drafts.isEmpty() || drafts.size() > MAX_ASSETS) throw new IllegalArgumentException("Asset import requires between 1 and 5000 rows");
+        if (drafts == null || drafts.isEmpty() || drafts.size() > MAX_IMPORT_ROWS) {
+            throw new IllegalArgumentException("Asset import requires between 1 and " + MAX_IMPORT_ROWS + " rows");
+        }
         repository.lockForWrite();
         List<JsonNode> assets = repository.findAll();
         Set<String> ids = new HashSet<>();
