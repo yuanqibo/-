@@ -2544,7 +2544,6 @@ onBeforeUnmount(clearCreateValidationTimer)
               <el-form-item class="field" label="管理员" required><el-select v-model="editForm.custodian" :class="{ 'has-value': Boolean(editForm.custodian) }" filterable :loading="authorizedAdministratorsLoading" placement="bottom-start" placeholder="请选择管理员"><el-option v-for="item in formAdministrators" :key="item" :label="item" :value="item" /></el-select></el-form-item>
               <el-form-item class="field" label="品牌" required><el-input v-model="editForm.brand" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="型号"><el-input v-model="editForm.model" placeholder="请输入" /></el-form-item>
-              <el-form-item class="field" label="设备序列号"><el-input v-model="editForm.sn" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="所属/承租公司" required><el-select v-model="editForm.ownerCompany" :class="{ 'has-value': Boolean(editForm.ownerCompany) }" filterable allow-create placement="bottom-start"><el-option v-for="item in formCompanies" :key="item" :label="item" :value="item" /></el-select></el-form-item>
               <el-form-item class="field" label="资产状况"><el-input v-model="editForm.condition" readonly /></el-form-item>
               <el-form-item class="field" label="所在位置" required><el-tree-select v-model="editForm.location" class="asset-catalog-tree-select" :class="{ 'has-value': Boolean(editForm.location) }" popper-class="asset-catalog-tree-select-popper" :data="managedLocationTree" node-key="value" filterable check-strictly :default-expand-all="false" :default-expanded-keys="[]" :render-after-expand="false" placement="bottom-start" /><span v-if="locationOutsideCatalog(editForm.location) && editForm.location !== normalizeManagedCatalogPath(editSource?.location || '')" class="asset-location-warning">当前值不在位置目录中，请重新选择</span></el-form-item>
@@ -2556,6 +2555,12 @@ onBeforeUnmount(clearCreateValidationTimer)
               <el-form-item class="field" label="购置方式" required><el-select v-model="editForm.purchaseMethod" :class="{ 'has-value': Boolean(editForm.purchaseMethod) }" placement="bottom-start"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
               <el-form-item class="field wide" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="3" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="editForm.rent" :min="0" :precision="2" :controls="false" align="left" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
+            </div>
+          </section>
+          <section class="asset-form-section">
+            <div class="asset-form-section-head"><h3>扩展信息</h3></div>
+            <div class="asset-form-grid">
+              <el-form-item class="field" label="设备序列号"><el-input v-model="editForm.sn" placeholder="请输入" /></el-form-item>
             </div>
           </section>
           <section class="asset-form-section asset-image-section">
