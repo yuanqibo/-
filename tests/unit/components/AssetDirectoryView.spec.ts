@@ -85,8 +85,8 @@ describe('asset directory render smoke', () => {
     const setupState = (wrapper.vm as unknown as { $: { setupState: {
       listVisibleColumns: string[]
       toggleListColumn: (key: string, checked: boolean) => void
-      assetAdvanced: { status: string[] }
-      clearAssetStatusFilters: () => void
+      assetAdvanced: { status: string[], category: string[], type: string[] }
+      clearAssetAdvancedMultiFilter: (key: 'status' | 'category' | 'type') => void
     } } }).$.setupState
     setupState.toggleListColumn('status', false)
     expect(setupState.listVisibleColumns).toEqual(['status', 'code', 'name', 'category', 'brand', 'model', 'sn', 'location', 'owner'])
@@ -99,15 +99,113 @@ describe('asset directory render smoke', () => {
     expect(wrapper.text()).toContain('zhangsan@example.com')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
 
+    setupState.assetAdvanced.category = ['不存在的分类']
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('tbody tr.empty-row').exists()).toBe(true)
+    setupState.assetAdvanced.category = ['不存在的分类', 'IT设备']
+    setupState.assetAdvanced.type = ['不存在的类型', '设备']
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('tbody tr.empty-row').exists()).toBe(false)
+    expect(wrapper.find('tbody').text()).toContain('资产1')
+    setupState.assetAdvanced.type = ['不存在的类型']
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('tbody tr.empty-row').exists()).toBe(true)
+
     setupState.assetAdvanced.status = ['领用', '空闲']
+    setupState.assetAdvanced.category = ['IT设备']
+    setupState.assetAdvanced.type = ['设备']
     await wrapper.vm.$nextTick()
     const statusFilter = wrapper.get('[data-filter-kind="asset-status"]')
     expect(statusFilter.text()).toBe('资产状态：领用，空闲×')
     expect(statusFilter.get('button[aria-label="清除资产状态筛选"]').text()).toBe('×')
-    setupState.clearAssetStatusFilters()
+    expect(wrapper.get('[data-filter-kind="asset-category"]').text()).toBe('资产分类：IT设备×')
+    expect(wrapper.get('[data-filter-kind="asset-type"]').text()).toBe('品牌/类型：设备×')
+    setupState.clearAssetAdvancedMultiFilter('status')
+    setupState.clearAssetAdvancedMultiFilter('category')
+    setupState.clearAssetAdvancedMultiFilter('type')
     await wrapper.vm.$nextTick()
     expect(setupState.assetAdvanced.status).toEqual([])
+    expect(setupState.assetAdvanced.category).toEqual([])
+    expect(setupState.assetAdvanced.type).toEqual([])
     expect(wrapper.findAll('[data-filter-kind="asset-status"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-filter-kind="asset-category"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-filter-kind="asset-type"]')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('applies multi-select category and type filters with exact OR and AND semantics', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const filteredAssets = [
+      ['A', '分类甲', 'IT设备', '设备', '空闲'],
+      ['B', '分类乙', '后勤设备', '设备', '空闲'],
+      ['C', '分类丙', 'IT设备', '办公设备', '空闲'],
+      ['D', '分类丁', '后勤设备', '办公设备', '领用'],
+      ['E', '分类戊', 'IT设备备份', '设备', '空闲'],
+      ['F', '分类己', ' IT设备 ', '设备', '空闲']
+    ].map(([suffix, name, category, type, status]) => ({
+      ...assets[0], id: `MULTI-${suffix}`, name, category, type, status, owner: '未分配', email: '', sn: `MULTI-SN-${suffix}`
+    }))
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: filteredAssets }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:item:advancedSearch', 'asset:item:columnSettings'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = mount(AssetDirectoryView, {
+      props: { mode: 'list' },
+      global: {
+        stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: { template: '<div class="drawer-stub"><slot name="header" /><slot /></div>' }, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+        directives: { loading: {}, 'resizable-columns': {} }
+      }
+    })
+    await wrapper.vm.$nextTick()
+    const setupState = (wrapper.vm as unknown as { $: { setupState: {
+      assetAdvanced: { status: string[], category: string[], type: string[] }
+      assetAdvancedDraft: { status: string[], category: string[], type: string[] }
+      syncAdvancedDraft: () => void
+      clearAssetAdvancedMultiFilter: (key: 'status' | 'category' | 'type') => void
+    } } }).$.setupState
+
+    setupState.assetAdvancedDraft.category = ['IT设备', '后勤设备']
+    setupState.assetAdvancedDraft.type = ['设备']
+    await wrapper.find('form.advanced-search-form').trigger('submit')
+    await wrapper.vm.$nextTick()
+    expect(setupState.assetAdvanced.category).toEqual(['IT设备', '后勤设备'])
+    let tableText = wrapper.find('tbody').text()
+    expect(tableText).toContain('分类甲')
+    expect(tableText).toContain('分类乙')
+    expect(tableText).toContain('分类己')
+    expect(tableText).not.toContain('分类丙')
+    expect(tableText).not.toContain('分类丁')
+    expect(tableText).not.toContain('分类戊')
+
+    setupState.assetAdvancedDraft.category.push('临时分类')
+    expect(setupState.assetAdvanced.category).toEqual(['IT设备', '后勤设备'])
+    setupState.syncAdvancedDraft()
+    expect(setupState.assetAdvancedDraft.category).toEqual(['IT设备', '后勤设备'])
+    setupState.assetAdvancedDraft.category = ['IT设备']
+    setupState.assetAdvancedDraft.type = ['设备', '办公设备']
+    await wrapper.find('form.advanced-search-form').trigger('submit')
+    await wrapper.vm.$nextTick()
+    tableText = wrapper.find('tbody').text()
+    expect(tableText).toContain('分类甲')
+    expect(tableText).toContain('分类丙')
+    expect(tableText).toContain('分类己')
+    expect(tableText).not.toContain('分类乙')
+    expect(tableText).not.toContain('分类丁')
+    expect(tableText).not.toContain('分类戊')
+
+    setupState.assetAdvancedDraft.type = ['不存在的类型']
+    await wrapper.find('form.advanced-search-form').trigger('submit')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('tbody tr.empty-row').exists()).toBe(true)
+
+    setupState.clearAssetAdvancedMultiFilter('category')
+    setupState.clearAssetAdvancedMultiFilter('type')
+    await wrapper.vm.$nextTick()
+    tableText = wrapper.find('tbody').text()
+    for (const name of ['分类甲', '分类乙', '分类丙', '分类丁', '分类戊', '分类己']) expect(tableText).toContain(name)
     wrapper.unmount()
   })
 

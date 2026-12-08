@@ -112,6 +112,12 @@ const choosePortalSelectOption = async (page: Page, select: Locator, option: str
   await page.getByText(option, { exact: true }).last().click()
 }
 
+const choosePortalSelectOptions = async (page: Page, select: Locator, options: string[]): Promise<void> => {
+  await select.first().click()
+  for (const option of options) await page.getByRole('option', { name: option, exact: true }).last().click()
+  await page.keyboard.press('Escape')
+}
+
 const expectPortalSelectOpensBelow = async (page: Page, select: Locator): Promise<void> => {
   const combobox = select.getByRole('combobox')
   const listboxId = await combobox.getAttribute('aria-controls')
@@ -1783,6 +1789,55 @@ test.describe('登录后门户质量回归', () => {
     await nameFilter.getByRole('button', { name: '清除资产名称筛选', exact: true }).click()
     await expect(nameFilter).toHaveCount(0)
     await expect(page.getByRole('cell', { name: '测试显示器 2', exact: true })).toBeVisible()
+  })
+
+  test('资产分类和品牌类型多选后按当前选择准确筛选', async ({ page, isMobile }) => {
+    test.skip(Boolean(isMobile), '多选高级筛选在桌面项目执行')
+    const multiAssets = [
+      { ...assets[0], id: 'MULTI-A', name: '多选分类甲', status: '闲置', category: 'IT设备', type: '设备', owner: '未分配', department: '', sn: 'MULTI-SN-A' },
+      { ...assets[1], id: 'MULTI-B', name: '多选分类乙', status: '闲置', category: '显示器', type: '设备', owner: '未分配', department: '', sn: 'MULTI-SN-B' },
+      { ...assets[2], id: 'MULTI-C', name: '多选类型丙', status: '闲置', category: 'IT设备', type: '办公设备', owner: '未分配', department: '', sn: 'MULTI-SN-C' },
+      { ...assets[3], id: 'MULTI-D', name: '多选类型丁', status: '闲置', category: '显示器', type: '办公设备', owner: '未分配', department: '', sn: 'MULTI-SN-D' }
+    ]
+    await openApp(page, '/assets', { assets: multiAssets })
+    const rows = page.locator('.asset-list-table tbody tr')
+    const openAdvanced = async (): Promise<Locator> => {
+      await page.locator('.asset-table-actions .link').filter({ hasText: '高级搜索' }).click()
+      const drawer = page.locator('.asset-advanced-search-drawer:visible').last()
+      await expect(drawer).toBeVisible()
+      return drawer
+    }
+    const selectIn = (drawer: Locator, label: string): Locator => drawer.locator('.advanced-filter-field').filter({ hasText: label }).locator('.el-select')
+
+    let drawer = await openAdvanced()
+    await choosePortalSelectOptions(page, selectIn(drawer, '资产分类'), ['IT设备', '显示器'])
+    await choosePortalSelectOptions(page, selectIn(drawer, '品牌/类型'), ['设备'])
+    await drawer.getByRole('button', { name: '查询', exact: true }).click()
+    await expect(rows.filter({ hasText: '多选分类甲' })).toHaveCount(1)
+    await expect(rows.filter({ hasText: '多选分类乙' })).toHaveCount(1)
+    await expect(rows.filter({ hasText: '多选类型丙' })).toHaveCount(0)
+    await expect(rows.filter({ hasText: '多选类型丁' })).toHaveCount(0)
+    const categoryFilter = page.locator('[data-filter-kind="asset-category"]')
+    await expect(categoryFilter).toContainText('IT设备')
+    await expect(categoryFilter).toContainText('显示器')
+
+    await categoryFilter.getByRole('button', { name: '清除资产分类筛选', exact: true }).click()
+    await page.locator('[data-filter-kind="asset-type"]').getByRole('button', { name: '清除品牌/类型筛选', exact: true }).click()
+    drawer = await openAdvanced()
+    await choosePortalSelectOptions(page, selectIn(drawer, '资产分类'), ['IT设备'])
+    await choosePortalSelectOptions(page, selectIn(drawer, '品牌/类型'), ['设备', '办公设备'])
+    await drawer.getByRole('button', { name: '查询', exact: true }).click()
+    await expect(rows.filter({ hasText: '多选分类甲' })).toHaveCount(1)
+    await expect(rows.filter({ hasText: '多选分类乙' })).toHaveCount(0)
+    await expect(rows.filter({ hasText: '多选类型丙' })).toHaveCount(1)
+    await expect(rows.filter({ hasText: '多选类型丁' })).toHaveCount(0)
+
+    await page.locator('[data-filter-kind="asset-category"]').getByRole('button', { name: '清除资产分类筛选', exact: true }).click()
+    await page.locator('[data-filter-kind="asset-type"]').getByRole('button', { name: '清除品牌/类型筛选', exact: true }).click()
+    await expect(rows.filter({ hasText: '多选分类甲' })).toHaveCount(1)
+    await expect(rows.filter({ hasText: '多选分类乙' })).toHaveCount(1)
+    await expect(rows.filter({ hasText: '多选类型丙' })).toHaveCount(1)
+    await expect(rows.filter({ hasText: '多选类型丁' })).toHaveCount(1)
   })
 
   test('各资产单据板块使用各自的高级搜索字段', async ({ page, isMobile }) => {

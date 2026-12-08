@@ -458,14 +458,13 @@ const assetAdvancedOptions = computed(() => ({
   risks: uniqueStrings(assets.value.map((item) => item.risk)),
   tags: uniqueStrings(assets.value.flatMap((item) => item.tags || []))
 }))
-const defaultAssetAdvanced = () => ({ status: [] as string[], id: '', name: '', category: '', type: '', model: '', sn: '', owner: '', department: '', location: '', supplier: '', risk: '', tag: '' })
+const defaultAssetAdvanced = () => ({ status: [] as string[], id: '', name: '', category: [] as string[], type: [] as string[], model: '', sn: '', owner: '', department: '', location: '', supplier: '', risk: '', tag: '' })
 type AssetAdvancedState = ReturnType<typeof defaultAssetAdvanced>
-type AssetAdvancedTextKey = Exclude<keyof AssetAdvancedState, 'status'>
+type AssetAdvancedMultiKey = 'status' | 'category' | 'type'
+type AssetAdvancedTextKey = Exclude<keyof AssetAdvancedState, AssetAdvancedMultiKey>
 const assetAdvancedTextFields: ReadonlyArray<{ key: AssetAdvancedTextKey, label: string }> = [
   { key: 'id', label: '资产编码' },
   { key: 'name', label: '资产名称' },
-  { key: 'category', label: '资产分类' },
-  { key: 'type', label: '品牌/类型' },
   { key: 'model', label: '型号' },
   { key: 'sn', label: '设备序列号' },
   { key: 'owner', label: '使用人' },
@@ -510,9 +509,9 @@ const filteredAssets = computed(() => {
       && matchesPinyinSearch(searchable(item), keyword)
       && (status.value === '全部' || item.status === status.value)
       && (category.value === '全部' || item.category === category.value)
-      && matchesAny(item.status, assetAdvanced.status) && equals(item.category, assetAdvanced.category)
+      && matchesAny(item.status, assetAdvanced.status) && matchesAny(item.category, assetAdvanced.category)
       && contains(displayAssetCode(item), assetAdvanced.id) && contains(item.name, assetAdvanced.name)
-      && equals(item.type, assetAdvanced.type)
+      && matchesAny(item.type, assetAdvanced.type)
       && contains(item.model, assetAdvanced.model) && contains(item.sn, assetAdvanced.sn) && contains(item.owner, assetAdvanced.owner)
       && equals(item.department, assetAdvanced.department) && equals(item.location, assetAdvanced.location)
       && contains(item.supplier, assetAdvanced.supplier) && equals(item.risk, assetAdvanced.risk)
@@ -523,12 +522,15 @@ const clearOffboardedOwnerFilter = (): void => {
   const { ownerStatus: _ownerStatus, ...query } = route.query
   void router.replace({ path: route.path, query })
 }
-const selectedAssetStatuses = computed(() => assetAdvanced.status
+const selectedAdvancedValues = (values: readonly string[]): string[] => values
   .map((item) => String(item || '').trim())
-  .filter(Boolean))
-const clearAssetStatusFilters = (): void => {
-  assetAdvanced.status = []
-  assetAdvancedDraft.status = []
+  .filter(Boolean)
+const selectedAssetStatuses = computed(() => selectedAdvancedValues(assetAdvanced.status))
+const selectedAssetCategories = computed(() => selectedAdvancedValues(assetAdvanced.category))
+const selectedAssetTypes = computed(() => selectedAdvancedValues(assetAdvanced.type))
+const clearAssetAdvancedMultiFilter = (key: AssetAdvancedMultiKey): void => {
+  assetAdvanced[key] = []
+  assetAdvancedDraft[key] = []
   page.value = 1
   selected.value = []
 }
@@ -880,7 +882,7 @@ const updateAdvancedDateRange = (range: DateRange, index: 0 | 1, value: string):
   return next[0] || next[1] ? next : null
 }
 const syncAdvancedDraft = (): void => {
-  if (props.mode === 'list') Object.assign(assetAdvancedDraft, assetAdvanced, { status: [...assetAdvanced.status] })
+  if (props.mode === 'list') Object.assign(assetAdvancedDraft, assetAdvanced, { status: [...assetAdvanced.status], category: [...assetAdvanced.category], type: [...assetAdvanced.type] })
   else if (props.mode === 'inbound') Object.assign(inboundAdvancedDraft, inboundAdvanced, { dateRange: cloneDateRange(inboundAdvanced.dateRange) })
   else if (isReceiveFlowMode.value) Object.assign(receiveAdvancedDraft, receiveAdvanced, { dateRange: cloneDateRange(receiveAdvanced.dateRange) })
   else Object.assign(borrowAdvancedDraft, borrowAdvanced, { borrowDateRange: cloneDateRange(borrowAdvanced.borrowDateRange), expectedReturnDateRange: cloneDateRange(borrowAdvanced.expectedReturnDateRange) })
@@ -903,7 +905,7 @@ const setAllListColumns = (checked: boolean): void => {
   else listVisibleColumns.value = [...requiredListColumnKeys]
 }
 const applyAdvanced = (): void => {
-  if (props.mode === 'list') Object.assign(assetAdvanced, assetAdvancedDraft, { status: [...assetAdvancedDraft.status] })
+  if (props.mode === 'list') Object.assign(assetAdvanced, assetAdvancedDraft, { status: [...assetAdvancedDraft.status], category: [...assetAdvancedDraft.category], type: [...assetAdvancedDraft.type] })
   else if (props.mode === 'inbound') Object.assign(inboundAdvanced, inboundAdvancedDraft, { dateRange: cloneDateRange(inboundAdvancedDraft.dateRange) })
   else if (isReceiveFlowMode.value) Object.assign(receiveAdvanced, receiveAdvancedDraft, { dateRange: cloneDateRange(receiveAdvancedDraft.dateRange) })
   else Object.assign(borrowAdvanced, borrowAdvancedDraft, { borrowDateRange: cloneDateRange(borrowAdvancedDraft.borrowDateRange), expectedReturnDateRange: cloneDateRange(borrowAdvancedDraft.expectedReturnDateRange) })
@@ -2142,8 +2144,10 @@ onBeforeUnmount(clearCreateValidationTimer)
       <el-alert v-if="state.errorMessage" :title="state.errorMessage" type="error" show-icon :closable="false" />
       <div v-loading="state.loading" class="asset-table-shell" :class="`density-${listDensity}`">
         <div class="asset-table-actions">
-          <div v-if="selectedAssetStatuses.length || activeAssetAdvancedTextFilters.length || isOffboardedOwnerFilterActive" class="asset-list-filter-summary" role="status">
-            <span v-if="selectedAssetStatuses.length" data-filter-kind="asset-status">资产状态：<strong>{{ selectedAssetStatuses.map(assetStatusLabel).join('，') }}</strong><button type="button" aria-label="清除资产状态筛选" @click="clearAssetStatusFilters">×</button></span>
+          <div v-if="selectedAssetStatuses.length || selectedAssetCategories.length || selectedAssetTypes.length || activeAssetAdvancedTextFilters.length || isOffboardedOwnerFilterActive" class="asset-list-filter-summary" role="status">
+            <span v-if="selectedAssetStatuses.length" data-filter-kind="asset-status">资产状态：<strong>{{ selectedAssetStatuses.map(assetStatusLabel).join('，') }}</strong><button type="button" aria-label="清除资产状态筛选" @click="clearAssetAdvancedMultiFilter('status')">×</button></span>
+            <span v-if="selectedAssetCategories.length" data-filter-kind="asset-category">资产分类：<strong>{{ selectedAssetCategories.join('，') }}</strong><button type="button" aria-label="清除资产分类筛选" @click="clearAssetAdvancedMultiFilter('category')">×</button></span>
+            <span v-if="selectedAssetTypes.length" data-filter-kind="asset-type">品牌/类型：<strong>{{ selectedAssetTypes.join('，') }}</strong><button type="button" aria-label="清除品牌/类型筛选" @click="clearAssetAdvancedMultiFilter('type')">×</button></span>
             <span v-for="filter in activeAssetAdvancedTextFilters" :key="filter.key" :data-filter-kind="`asset-advanced-${filter.key}`">{{ filter.label }}：<strong>{{ filter.value }}</strong><button type="button" :aria-label="`清除${filter.label}筛选`" @click="clearAssetAdvancedTextField(filter.key)">×</button></span>
             <span v-if="isOffboardedOwnerFilterActive" data-filter-kind="owner-status">使用人状态：<strong>离职</strong><button type="button" aria-label="清除使用人状态离职筛选" @click="clearOffboardedOwnerFilter">×</button></span>
           </div>
@@ -2262,8 +2266,8 @@ onBeforeUnmount(clearCreateValidationTimer)
               <label class="advanced-filter-field"><span>资产状态</span><el-select v-model="assetAdvancedDraft.status" class="asset-status-multiselect advanced-filter-default-select" multiple clearable aria-label="资产状态" placeholder="全部"><el-option v-for="item in assetAdvancedOptions.statuses" :key="item" :label="assetStatusLabel(item)" :value="item" /></el-select></label>
               <label class="advanced-filter-field"><span>资产编码</span><input v-model="assetAdvancedDraft.id" placeholder="例如 AST-0001"></label>
               <label class="advanced-filter-field"><span>资产名称</span><input v-model="assetAdvancedDraft.name" placeholder="例如 测试笔记本"></label>
-              <label class="advanced-filter-field"><span>资产分类</span><el-select v-model="assetAdvancedDraft.category" class="advanced-filter-default-select" aria-label="资产分类" placeholder="全部"><el-option v-for="item in assetAdvancedOptions.categories" :key="item" :label="item" :value="item" /></el-select></label>
-              <label class="advanced-filter-field"><span>品牌/类型</span><el-select v-model="assetAdvancedDraft.type" class="advanced-filter-default-select" aria-label="品牌/类型" placeholder="全部"><el-option v-for="item in assetAdvancedOptions.types" :key="item" :label="item" :value="item" /></el-select></label>
+              <label class="advanced-filter-field"><span>资产分类</span><el-select v-model="assetAdvancedDraft.category" class="asset-status-multiselect advanced-filter-default-select" multiple clearable aria-label="资产分类" placeholder="全部"><el-option v-for="item in assetAdvancedOptions.categories" :key="item" :label="item" :value="item" /></el-select></label>
+              <label class="advanced-filter-field"><span>品牌/类型</span><el-select v-model="assetAdvancedDraft.type" class="asset-status-multiselect advanced-filter-default-select" multiple clearable aria-label="品牌/类型" placeholder="全部"><el-option v-for="item in assetAdvancedOptions.types" :key="item" :label="item" :value="item" /></el-select></label>
               <label class="advanced-filter-field"><span>型号</span><input v-model="assetAdvancedDraft.model" placeholder="例如 X1 Carbon"></label>
               <label class="advanced-filter-field"><span>设备序列号</span><input v-model="assetAdvancedDraft.sn" placeholder="SN / 序列号"></label>
               <label class="advanced-filter-field"><span>使用人</span><input v-model="assetAdvancedDraft.owner" placeholder="姓名或未分配"></label>
