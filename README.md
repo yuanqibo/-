@@ -2,6 +2,8 @@
 
 企业资产管理平台，采用 Vue 3 + Vite 前端和 Spring Boot Java 后端。Java 服务负责 ECP 身份与权限、资产生命周期命令、审批、盘点、耗材、维修、合同、配置校验和数据持久化；前端负责页面展示与交互。
 
+> 文档基线：`b305430`（2026-12-08）。本文档与代码同版本维护。生产部署只发布 JAR，服务器目录中的历史 README 和 `frontend-dist` 不作为当前版本或配置依据。
+
 ## 环境要求
 
 - Node.js 16.20.2、npm 8.19.4（本地、Maven 与 Docker 前端构建统一版本）
@@ -71,13 +73,31 @@ ECP_APP_SECRET=...
 FEISHU_H5_ENABLED=true
 FEISHU_H5_APP_ID=cli_...
 FEISHU_H5_APP_SECRET=...
-APPROVAL_INTEGRATION_ENABLED=true
-APPROVAL_TEMPLATE_CODE=...
+# 当前生产不使用 ECP 原生审批；仅当未配置 OA 的类型需要走 ECP 审批时再开启
+APPROVAL_INTEGRATION_ENABLED=false
+APPROVAL_TEMPLATE_CODE=
+# 当前生产使用 OA 审批：资产领用、资产处置在 OA 发起并轮询归档状态。
+# OA 支持的类型优先走 OA；未配置 OA 的类型才会回退到 ECP 原生审批或系统内审批。
+OA_APPROVAL_ENABLED=true
+OA_APPROVAL_WORKFLOW_ID=602
+OA_APPROVAL_DETAIL_TABLE=formtable_main_38_dt1
+OA_APPROVAL_DISPOSAL_WORKFLOW_ID=1028
+OA_APPROVAL_DISPOSAL_DETAIL_TABLE=formtable_main_40_dt1
 PUBLIC_BASE_URL=https://assets.example.com
 # 可选；不配置时使用 PUBLIC_BASE_URL + /api/ecp/approval/callback
 APPROVAL_CALLBACK_URL=
 ECP_SDK_PERMISSION_ENABLED=false
 ASSET_PORTAL_SYSTEM_CONFIG_ENCRYPTION_KEY=...
+# 操作日志保留天数，默认 30；每天 03:15 清理过期记录
+AUDIT_LOG_RETENTION_DAYS=30
+# 飞书动作提醒（退库、借用、借用归还、交接等）；留空时复用 FEISHU_H5 应用凭据
+FEISHU_ACTION_NOTIFY_ENABLED=true
+FEISHU_ACTION_NOTIFY_APP_ID=
+FEISHU_ACTION_NOTIFY_APP_SECRET=
+# 盘点提醒；留空时复用 FEISHU_H5 应用凭据
+FEISHU_STOCKTAKE_NOTIFY_ENABLED=true
+FEISHU_STOCKTAKE_NOTIFY_APP_ID=
+FEISHU_STOCKTAKE_NOTIFY_APP_SECRET=
 # 已与 AMS 切断关联；以下兼容开关必须保持 false
 LEGACY_ASSET_SYNC_ENABLED=false
 LEGACY_ASSET_OPERATION_PROXY_ENABLED=false
@@ -96,7 +116,23 @@ AMS 同步已停用：`LEGACY_ASSET_SYNC_ENABLED` 与 `LEGACY_ASSET_OPERATION_PR
 
 `ECP_TENANT_ID` 是可选租户白名单；配置后 Java 会拒绝其他租户的有效令牌，不配置则按 ECP 会话本身解析用户与权限。`ECP_SDK_PERMISSION_SNAPSHOT_SIGNING_SECRET` 只在显式开启 `ECP_SDK_PERMISSION_ENABLED=true`、需要 SDK 签名快照权限切面时提供。默认生产模式使用 Java 后端基于 ECP session context 的 Bearer 权限守卫。
 
-审批接入启用后，Vue 仍调用原有 `/api/business-data` 接口，Java 使用 ECP SDK 发起和处理审批。`APPROVAL_TEMPLATE_CODE` 必须对应已发布模板，模板主表编码默认是 `MAIN`，可通过 `APPROVAL_MAIN_TABLE_CODE` 修改；模板字段编码应使用业务请求 JSON 字段名，例如 `type`、`applicant`、`asset`、`reason`、`assetIds` 和各类日期、位置字段。回调地址必须能被 ECP 访问；回调先按 `eventId` 持久化去重，再以 `approvalNo` 查询平台详情校准状态，审批通过后才执行资产领域命令。
+审批接入有三种来源，按以下顺序选择：OA 审批、ECP 原生审批、系统内审批。`OA_APPROVAL_ENABLED=true` 且请求类型已配置 `workflows` 时走 OA；否则在 `APPROVAL_INTEGRATION_ENABLED=true` 时走 ECP；两者都未覆盖时由系统内流程处理。OA 侧领用默认使用流程 `602`、明细表 `formtable_main_38_dt1`，处置默认使用流程 `1028`、明细表 `formtable_main_40_dt1`；新增其他类型必须在 `application.yml` 的 `oa-approval.workflows` 中显式配置，只有字段映射不会路由到 OA。
+
+OA 审批由系统主动轮询，不依赖 OA 回调。归档状态以 OA `WorkflowService` 返回的节点和审批日志为准；网关状态滞后时，系统会以归档结果校准本地审批单，审批通过后才执行资产领域命令。ECP 原生审批启用时，Vue 仍调用原有 `/api/business-data` 接口，Java 使用 ECP SDK 发起和处理审批；`APPROVAL_TEMPLATE_CODE` 必须对应已发布模板，模板主表编码默认是 `MAIN`，可通过 `APPROVAL_MAIN_TABLE_CODE` 修改。回调地址必须能被 ECP 访问；回调先按 `eventId` 持久化去重，再以 `approvalNo` 查询平台详情校准状态。
+
+## 审计与通知
+
+操作日志位于 **系统 > 操作日志**，由 Java 拦截器统一记录登录、登出、资产、审批、盘点、处置、耗材、维修、合同和系统设置操作，并记录失败原因、来源 IP、耗时和请求路径。列表支持时间、模块、操作人、关键字和成功/失败筛选，默认每 10 秒自动刷新；导出为 CSV，单次最多 50000 条。默认保留 30 天，可用 `AUDIT_LOG_RETENTION_DAYS` 调整，清理任务每天 03:15 执行。权限码为 `asset:audit_log:view`，应用管理员和应用审计员默认具备。
+
+飞书动作提醒在事务提交后异步发送，覆盖退库、借用、借用归还、交接发起/完成/退回/取消等场景；管理员直接从资产列表发起的退库不发送提醒，只有员工自助退库才通知使用人。盘点任务可按创建时的设置向参与员工发送站内和飞书提醒。`FEISHU_ACTION_NOTIFY_*` 与 `FEISHU_STOCKTAKE_NOTIFY_*` 未单独配置应用凭据时复用 `FEISHU_H5_APP_ID` / `FEISHU_H5_APP_SECRET`。提醒以飞书卡片发送，点击后进入应用内对应页面。
+
+## 实时同步与容量边界
+
+资产目录变更通过 `/api/assets/events`（SSE）向在线客户端广播“已变更”信号，客户端再按自己的权限拉取 `/api/assets/changes` 增量；SSE 不携带资产数据，不会绕过可见范围。前端每 3 秒做一次增量兜底，每 60 秒全量对账；断线时指数退避重连。命令完成后本地状态保留 15 秒保护窗口，避免较早的目录快照把新状态覆盖回去。非管理员的可见范围变化较复杂，仍使用按权限裁剪的目录快照。
+
+资产目录总量上限为 10000 条；单次导入、单次全量替换最多 5000 行；除导入类命令外，单次资产命令最多 500 个资产 ID。资产快照按批写入，Flyway `V3__PerformanceIndexes` 为操作、盘点、维修、合同和处置记录补充了查询索引。数据库资源告警与检查方法见 [数据库告警说明](docs/database-alerting.md)。
+
+## 直接启动
 
 直接启动：
 
@@ -172,3 +208,5 @@ scripts/deploy.sh 172.20.230.29
 ```
 
 生产环境不再从 Git 拉取源码或在服务器上编译。数据库 schema 由 Flyway 管理；已有 `access_asset` 会自动 baseline，新数据库从 `V1__baseline_schema.sql` 创建。
+
+线上前端资源打包在 JAR 的 `BOOT-INF/classes/static` 中，`application.yml` 的静态资源顺序为 `classpath:/static/,file:./frontend-dist/`，classpath 优先。因此判断线上页面版本应检查 `current.jar` 内的资源和 `git.properties`，不要依赖 `/opt/asset-portal/frontend-dist`；该目录可能保留旧构建产物。`scripts/deploy.sh` 只上传 JAR 并切换 `current.jar`，不会同步 `docs/`，生产机上的文档副本可能落后。
