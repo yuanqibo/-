@@ -2022,8 +2022,30 @@ test.describe('登录后门户质量回归', () => {
       .filter((control): control is HTMLElement => Boolean(control))
       .map((control) => Math.round(control.getBoundingClientRect().width)))
     expect(Math.max(...editControlWidths) - Math.min(...editControlWidths), JSON.stringify(editControlWidths)).toBeLessThanOrEqual(1)
-    await editDialog.getByRole('button', { name: '取消', exact: true }).click()
 
+    const purchaseMethodScope = editDialog.locator('.el-form-item').filter({ hasText: '购置方式' })
+    await purchaseMethodScope.locator('.el-select__wrapper').click()
+    await page.getByRole('option', { name: '采购', exact: true }).click()
+    const purchaseDateInput = editDialog.locator('.el-form-item').filter({ hasText: '购置/起租日期' }).locator('input')
+    await purchaseDateInput.fill('')
+    await purchaseDateInput.press('Tab')
+    await editDialog.locator('.el-form-item').filter({ hasText: '设备序列号' }).locator('input').fill('SN-E2E-EDIT')
+    await editDialog.locator('input[type="file"]').setInputFiles({
+      name: 'asset.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nXQAAAAASUVORK5CYII=', 'base64')
+    })
+    await expect(editDialog.locator('.asset-image-preview img')).toBeVisible()
+    const editRequestPromise = page.waitForRequest((request) =>
+      request.method() === 'POST' && request.url().endsWith('/api/assets/commands/edit'))
+    await editDialog.getByRole('button', { name: '确定', exact: true }).click()
+    const editRequest = await editRequestPromise
+    await expect(editDialog).toBeHidden()
+    const editFields = (editRequest.postDataJSON() as { fields?: Record<string, unknown> }).fields || {}
+    expect(editFields.purchaseDate).toBe('')
+    expect(editFields.sn).toBe('SN-E2E-EDIT')
+    expect(editFields.image).toMatch(/^data:image\/png;base64,/)
+
+    await page.getByLabel('选择AST-0001').check()
     await page.getByRole('button', { name: '编辑', exact: true }).click()
     await page.getByRole('menuitem', { name: '批量修改', exact: true }).click()
     const batchDialog = page.getByRole('dialog', { name: '批量修改资产' })

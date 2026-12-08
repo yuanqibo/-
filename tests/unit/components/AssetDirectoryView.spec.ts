@@ -490,4 +490,51 @@ describe('asset directory render smoke', () => {
     expect(state.modeRows[0].operator).toBe('郁嘉诚')
     wrapper.unmount()
   })
+
+  it('submits an optional purchase date with the edited serial number and image', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const editAsset = {
+      ...assets[0], id: 'AST-EDIT-1', name: '待编辑资产', category: 'IT设备', ownerCompany: '示例公司',
+      custodian: '管理员', brand: '品牌', model: 'M1', sn: 'SN-OLD', location: '仓库', purchaseMethod: '采购',
+      purchaseDate: '2026-08-01'
+    }
+    const command = vi.fn().mockResolvedValue(undefined)
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: [editAsset] }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:item:update'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = mount(AssetDirectoryView, {
+      props: { mode: 'list' },
+      global: {
+        stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: true, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+        directives: { loading: {}, 'resizable-columns': {} }
+      }
+    })
+    await wrapper.vm.$nextTick()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      authorizedAdministrators: Array<{ subject: string; name: string; company: string; department: string }>
+      openEdit: (items: Array<typeof editAsset>) => Promise<void>
+      submitEdit: () => Promise<void>
+      editForm: { purchaseDate: string; sn: string; image?: string }
+    } } }).$.setupState
+    state.authorizedAdministrators = [{ subject: 'admin', name: '管理员', company: '示例公司', department: '运维技术部' }]
+
+    await state.openEdit([editAsset])
+    expect(state.editForm.purchaseDate).toBe('2026-08-01')
+    expect(state.editForm.sn).toBe('SN-OLD')
+    expect(state.editForm.image).toBe('')
+
+    state.editForm.purchaseDate = ''
+    state.editForm.sn = 'SN-EDITED'
+    state.editForm.image = 'data:image/png;base64,iVBORw0KGgo='
+    await state.submitEdit()
+
+    expect(command).toHaveBeenCalledWith('edit', ['AST-EDIT-1'], expect.objectContaining({
+      purchaseDate: '', sn: 'SN-EDITED', image: 'data:image/png;base64,iVBORw0KGgo='
+    }))
+    wrapper.unmount()
+  })
 })

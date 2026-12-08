@@ -625,6 +625,39 @@ class AssetControllerTest {
     }
 
     @Test
+    void editAllowsBlankPurchaseDateAndUpdatesSnAndImage() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-EDIT-OPTIONAL","name":"可选日期资产","category":"电脑","location":"总部",
+              "purchaseDate":"2026-09-15","sn":"SN-OLD"}}
+            """))
+            .andExpect(status().isOk());
+
+        String image = "data:image/png;base64,iVBORw0KGgo=";
+        mvc.perform(post("/api/assets/commands/edit").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-EDIT-OPTIONAL"],"fields":{"purchaseDate":"","sn":"SN-EDITED","image":"%s"}}
+            """.formatted(image)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].purchaseDate").value(""))
+            .andExpect(jsonPath("$.items[0].sn").value("SN-EDITED"))
+            .andExpect(jsonPath("$.items[0].image").value(image));
+
+        mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[?(@.id == 'PC-EDIT-OPTIONAL')].purchaseDate").value(""))
+            .andExpect(jsonPath("$.items[?(@.id == 'PC-EDIT-OPTIONAL')].sn").value("SN-EDITED"))
+            .andExpect(jsonPath("$.items[?(@.id == 'PC-EDIT-OPTIONAL')].image").value(image));
+
+        mvc.perform(post("/api/assets/commands/edit").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-EDIT-OPTIONAL"],"fields":{"image":"not-an-image"}}
+            """))
+            .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/assets"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[?(@.id == 'PC-EDIT-OPTIONAL')].image").value(image));
+    }
+
+    @Test
     void handoverReceiverCanRejectOnlyTheirOwnPendingHandover() throws Exception {
         mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
             {"item":{"id":"PC-HANDOVER-REJECT","name":"交接资产","category":"电脑","location":"总部",

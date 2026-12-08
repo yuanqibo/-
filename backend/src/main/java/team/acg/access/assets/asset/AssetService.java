@@ -1256,9 +1256,14 @@ public class AssetService {
                     throw new IllegalArgumentException(
                         "Workflow fields must be changed through a dedicated asset command: " + suppliedForbiddenFields);
                 }
-                Set<String> allowed = Set.of("company", "companyUnionId", "department", "departmentUnionId",
-                    "name", "category", "type", "custodian", "brand", "model", "ownerCompany",
-                    "location", "price", "purchaseDate", "purchaseMethod", "orderNo", "unit", "rent", "note");
+                Set<String> allowed = new java.util.LinkedHashSet<>(Set.of("company", "companyUnionId",
+                    "department", "departmentUnionId", "name", "category", "type", "custodian", "brand", "model",
+                    "ownerCompany", "location", "price", "purchaseDate", "purchaseMethod", "orderNo", "unit", "rent", "note"));
+                if ("edit".equals(action)) {
+                    allowed.add("sn");
+                    allowed.add("image");
+                    if (fields.has("image")) validateAssetImage(fields);
+                }
                 allowed.forEach(field -> {
                     if (!fields.has(field)) return;
                     if ("custodian".equals(field) && fields.path(field).asText("").trim().isEmpty()) return;

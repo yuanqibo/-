@@ -60,6 +60,8 @@ type EditForm = {
   custodian: string
   brand: string
   model: string
+  sn: string
+  image?: string
   price?: number
   purchaseDate: string
   purchaseMethod: string
@@ -109,6 +111,7 @@ const createFullscreen = ref(false)
 const templateOpen = ref(false)
 const templateQuery = ref('')
 const assetImageInput = ref<HTMLInputElement>()
+const editAssetImageInput = ref<HTMLInputElement>()
 const actionOpen = ref(false)
 const pickerOpen = ref(false)
 const editOpen = ref(false)
@@ -1048,6 +1051,28 @@ const clearAssetImage = (): void => {
   createDraft.image = ''
   if (assetImageInput.value) assetImageInput.value.value = ''
 }
+const openEditAssetImagePicker = (): void => editAssetImageInput.value?.click()
+const readEditAssetImage = (event: Event): void => {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  if (!['image/png', 'image/jpeg'].includes(file.type)) {
+    ElMessage.warning('仅支持 PNG 或 JPG 图片')
+    if (editAssetImageInput.value) editAssetImageInput.value.value = ''
+    return
+  }
+  if (file.size > 500 * 1024) {
+    ElMessage.warning('图片大小不能超过 500KB')
+    if (editAssetImageInput.value) editAssetImageInput.value.value = ''
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => { editForm.image = String(reader.result || '') }
+  reader.readAsDataURL(file)
+}
+const clearEditAssetImage = (): void => {
+  editForm.image = ''
+  if (editAssetImageInput.value) editAssetImageInput.value.value = ''
+}
 const applyCategoryDefaults = (category: string, target: AssetDraft | EditForm): void => {
   const option = managedCategories.value.find((item) => item.value === category)
   if (!option) return
@@ -1342,11 +1367,11 @@ const submitAction = async (): Promise<void> => {
 
 const emptyEditForm = (): EditForm => ({
   name: '', category: '', company: '', department: '', ownerCompany: '', condition: '', location: '', custodian: '', brand: '', model: '',
-  price: undefined, purchaseDate: '', purchaseMethod: '', orderNo: '', unit: '', usageMonths: '', rent: undefined, note: ''
+  sn: '', image: '', price: undefined, purchaseDate: '', purchaseMethod: '', orderNo: '', unit: '', usageMonths: '', rent: undefined, note: ''
 })
 const EDIT_FORM_KEYS = Object.keys(emptyEditForm()) as Array<keyof EditForm>
 const EDIT_SUBMIT_FIELDS = new Set<keyof EditForm>([
-  'name', 'category', 'company', 'department', 'ownerCompany', 'location', 'custodian', 'brand', 'model',
+  'name', 'category', 'company', 'department', 'ownerCompany', 'location', 'custodian', 'brand', 'model', 'sn', 'image',
   'price', 'purchaseDate', 'purchaseMethod', 'orderNo', 'unit', 'rent', 'note'
 ])
 const editForm = reactive<EditForm>(emptyEditForm())
@@ -1377,6 +1402,7 @@ const openEdit = async (items: AssetRecord[], batch = false): Promise<void> => {
 }
 const submitEdit = async (): Promise<void> => {
   editForm.location = normalizeLocation(editForm.location)
+  editForm.purchaseDate = editForm.purchaseDate || ''
   const sourceLocation = normalizeManagedCatalogPath(editSource.value?.location || '')
   if (editForm.location && editForm.location !== sourceLocation && locationOutsideCatalog(editForm.location)) {
     ElMessage.warning('所在位置已不在位置目录中，请重新选择')
@@ -1387,7 +1413,7 @@ const submitEdit = async (): Promise<void> => {
     (editAction.value === 'edit' ? EDIT_SUBMIT_FIELDS.has(key as keyof EditForm) : allowedBatchFields.has(key))
     && (editAction.value === 'edit' || value !== '' && value !== null && value !== undefined)
   )
-  if (editAction.value === 'edit' && (!editForm.name || !editForm.category || !editForm.custodian || !editForm.brand || !editForm.ownerCompany || !editForm.location || !editForm.purchaseDate || !editForm.purchaseMethod)) {
+  if (editAction.value === 'edit' && (!editForm.name || !editForm.category || !editForm.custodian || !editForm.brand || !editForm.ownerCompany || !editForm.location || !editForm.purchaseMethod)) {
     ElMessage.warning('请完整填写必填的资产信息')
     return
   }
@@ -2518,17 +2544,27 @@ onBeforeUnmount(clearCreateValidationTimer)
               <el-form-item class="field" label="管理员" required><el-select v-model="editForm.custodian" :class="{ 'has-value': Boolean(editForm.custodian) }" filterable :loading="authorizedAdministratorsLoading" placement="bottom-start" placeholder="请选择管理员"><el-option v-for="item in formAdministrators" :key="item" :label="item" :value="item" /></el-select></el-form-item>
               <el-form-item class="field" label="品牌" required><el-input v-model="editForm.brand" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="型号"><el-input v-model="editForm.model" placeholder="请输入" /></el-form-item>
+              <el-form-item class="field" label="设备序列号"><el-input v-model="editForm.sn" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="所属/承租公司" required><el-select v-model="editForm.ownerCompany" :class="{ 'has-value': Boolean(editForm.ownerCompany) }" filterable allow-create placement="bottom-start"><el-option v-for="item in formCompanies" :key="item" :label="item" :value="item" /></el-select></el-form-item>
               <el-form-item class="field" label="资产状况"><el-input v-model="editForm.condition" readonly /></el-form-item>
               <el-form-item class="field" label="所在位置" required><el-tree-select v-model="editForm.location" class="asset-catalog-tree-select" :class="{ 'has-value': Boolean(editForm.location) }" popper-class="asset-catalog-tree-select-popper" :data="managedLocationTree" node-key="value" filterable check-strictly :default-expand-all="false" :default-expanded-keys="[]" :render-after-expand="false" placement="bottom-start" /><span v-if="locationOutsideCatalog(editForm.location) && editForm.location !== normalizeManagedCatalogPath(editSource?.location || '')" class="asset-location-warning">当前值不在位置目录中，请重新选择</span></el-form-item>
               <el-form-item class="field" label="使用期限"><div class="asset-unit-control"><el-input v-model="editForm.usageMonths" type="number" min="0" placeholder="请输入" /><span class="asset-unit-control__suffix">月</span></div></el-form-item>
               <el-form-item class="field" label="金额"><div class="asset-unit-control"><el-input-number v-model="editForm.price" :min="0" :precision="2" :controls="false" align="left" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
-              <el-form-item class="field" label="购置/起租日期" required><el-date-picker v-model="editForm.purchaseDate" value-format="YYYY-MM-DD" /></el-form-item>
+              <el-form-item class="field" label="购置/起租日期"><el-date-picker v-model="editForm.purchaseDate" value-format="YYYY-MM-DD" /></el-form-item>
               <el-form-item class="field" label="订单号"><el-input v-model="editForm.orderNo" placeholder="请输入" /></el-form-item>
               <el-form-item class="field asset-unit-field" label="计量单位"><el-input v-model="editForm.unit" placeholder="请输入" @focus="placeCreateUnitCaret" /></el-form-item>
               <el-form-item class="field" label="购置方式" required><el-select v-model="editForm.purchaseMethod" :class="{ 'has-value': Boolean(editForm.purchaseMethod) }" placement="bottom-start"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
               <el-form-item class="field wide" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="3" placeholder="请输入" /></el-form-item>
               <el-form-item class="field" label="租金"><div class="asset-unit-control"><el-input-number v-model="editForm.rent" :min="0" :precision="2" :controls="false" align="left" /><span class="asset-unit-control__suffix">元</span></div></el-form-item>
+            </div>
+          </section>
+          <section class="asset-form-section asset-image-section">
+            <div class="asset-form-section-head"><h3>资产图片</h3></div>
+            <div class="asset-image-uploader">
+              <input ref="editAssetImageInput" type="file" accept="image/png,image/jpeg" hidden @change="readEditAssetImage">
+              <button v-if="!editForm.image" type="button" class="asset-image-upload-card" @click="openEditAssetImagePicker"><span aria-hidden="true">＋</span><strong>上传图片</strong></button>
+              <div v-else class="asset-image-preview"><img :src="String(editForm.image)" alt="资产图片"><button type="button" aria-label="删除资产图片" @click="clearEditAssetImage">×</button></div>
+              <span class="asset-image-hint">支持 PNG、JPG，单张不超过 500KB</span>
             </div>
           </section>
         </template>
