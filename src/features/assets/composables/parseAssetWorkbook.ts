@@ -115,8 +115,17 @@ const normalizeDate = (value: string): string => {
   if (/^\d{8}$/.test(text)) return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`
   const serial = Number(text)
   if (Number.isFinite(serial) && serial > 20000 && serial < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.round(serial) * 86400000).toISOString().slice(0, 10)
-  const match = text.match(/^(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})/)
+  const match = text.match(/^(\d{4})[/.\-]+(\d{1,2})[/.\-]+(\d{1,2})(?:\s+.*)?$/)
   return match ? `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}` : text
+}
+
+const isIsoDate = (value: string): boolean => {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  if (!match) return false
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+  return date.getUTCFullYear() === Number(match[1])
+    && date.getUTCMonth() === Number(match[2]) - 1
+    && date.getUTCDate() === Number(match[3])
 }
 
 const parseNumber = (value: string): number => Number(value.replace(/[,\s￥¥元]/g, '')) || 0
@@ -152,6 +161,12 @@ const rowDraft = (headers: string[], values: string[], rowNumber: number, mode: 
   if (mode === 'update' && Object.entries(raw).every(([field, value]) => field === 'id' || !value)) errors.push('没有可更新的字段')
   if (mode === 'receive' && !raw.owner && !raw.ownerSubject) errors.push('领用人不能为空')
   if (mode === 'receive' && !raw.receiveDate) errors.push('领用日期不能为空')
+  const purchaseDate = normalizeDate(raw.purchaseDate || '')
+  const receiveDate = normalizeDate(raw.receiveDate || '')
+  const warrantyDate = normalizeDate(raw.warrantyDate || '')
+  if (raw.purchaseDate && !isIsoDate(purchaseDate)) errors.push('购置/起租日期格式不正确')
+  if (raw.receiveDate && !isIsoDate(receiveDate)) errors.push('领用日期格式不正确')
+  if (raw.warrantyDate && raw.warrantyDate !== '未设置' && !isIsoDate(warrantyDate)) errors.push('维保到期时间格式不正确')
   const numericPrice = Number((raw.price || '').replace(/[,\s￥¥元]/g, '') || 0)
   if (!Number.isFinite(numericPrice) || numericPrice < 0) errors.push('金额格式不正确')
   const draft = errors.length ? null : (mode === 'asset' ? {
@@ -161,9 +176,9 @@ const rowDraft = (headers: string[], values: string[], rowNumber: number, mode: 
     location: raw.location || '',
     price: parseNumber(raw.price || ''),
     rent: parseNumber(raw.rent || ''),
-    purchaseDate: normalizeDate(raw.purchaseDate || ''),
-    receiveDate: normalizeDate(raw.receiveDate || ''),
-    warrantyDate: normalizeDate(raw.warrantyDate || '') || '未设置',
+    purchaseDate,
+    receiveDate,
+    warrantyDate: warrantyDate || '未设置',
     condition: raw.condition === '维修中' ? '维修' : raw.condition || '正常',
     purchaseMethod: raw.purchaseMethod === '调拨入库' ? '调拨' : raw.purchaseMethod || '',
     owner: raw.owner || (raw.ownerSubject ? '待服务端解析' : '未分配'),
@@ -176,8 +191,8 @@ const rowDraft = (headers: string[], values: string[], rowNumber: number, mode: 
     location: raw.location || '',
     ...(raw.price ? { price: parseNumber(raw.price) } : {}),
     ...(raw.rent ? { rent: parseNumber(raw.rent) } : {}),
-    ...(raw.purchaseDate ? { purchaseDate: normalizeDate(raw.purchaseDate) } : {}),
-    ...(raw.receiveDate ? { receiveDate: normalizeDate(raw.receiveDate) } : {})
+    ...(raw.purchaseDate ? { purchaseDate } : {}),
+    ...(raw.receiveDate ? { receiveDate } : {})
   }) as AssetDraft
   return { rowNumber, draft, errors }
 }

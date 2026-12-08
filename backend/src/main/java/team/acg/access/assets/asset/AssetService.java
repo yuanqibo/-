@@ -17,6 +17,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.ArrayList;
@@ -2068,7 +2069,11 @@ public class AssetService {
 
     private String date(String value) {
         if (value == null || value.isBlank()) return java.time.LocalDate.now().toString();
-        return java.time.LocalDate.parse(value).toString();
+        try {
+            return java.time.LocalDate.parse(value).toString();
+        } catch (DateTimeParseException error) {
+            throw new IllegalArgumentException("日期格式不正确，请使用 YYYY-MM-DD：" + value);
+        }
     }
 
     private String normalizeReplacementStatus(String value) {

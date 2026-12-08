@@ -147,4 +147,24 @@ class AssetImportCommandLimitTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessage("Asset import requires between 1 and 5000 rows");
     }
+
+    @Test
+    void rejectsInvalidImportDateAsABusinessError() {
+        AssetRepository repository = mock(AssetRepository.class);
+        PortalReferenceCatalog references = mock(PortalReferenceCatalog.class);
+        when(references.categories()).thenReturn(Set.of("电脑"));
+        when(references.locationNames()).thenReturn(Set.of("总部"));
+        when(repository.findAll()).thenReturn(new ArrayList<>());
+        when(repository.findAllRecords()).thenReturn(new LinkedHashMap<>());
+        AssetService service = new AssetService(
+            repository, mapper, references, mock(AssetCodeGenerator.class), mock(AssetWorkflowPolicy.class),
+            mock(AssetOperationRepository.class));
+        ObjectNode draft = mapper.createObjectNode()
+            .put("id", "NEW-1").put("name", "新增资产").put("category", "电脑")
+            .put("location", "总部").put("purchaseDate", "2026/1//6");
+
+        assertThatThrownBy(() -> service.createMany(List.of(draft)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("日期格式不正确");
+    }
 }
