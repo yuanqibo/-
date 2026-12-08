@@ -22,7 +22,7 @@ const AssetDisposalCreateDrawer = defineAsyncComponent(() => import('../../dispo
 
 type Mode = 'list' | 'inbound' | 'receive-return' | 'borrow-return' | 'handover'
 type ColumnKey = 'id' | 'name' | 'category' | 'status' | 'owner' | 'department' | 'location' | 'brand' | 'model' | 'sn' | 'supplier' | 'price' | 'purchaseDate'
-type ListColumnKey = 'status' | 'code' | 'name' | 'category' | 'brand' | 'model' | 'sn' | 'location' | 'owner' | 'department' | 'employeeCode' | 'email' | 'phone' | 'price' | 'purchase' | 'rent' | 'supplier' | 'date'
+type ListColumnKey = 'status' | 'code' | 'name' | 'category' | 'brand' | 'model' | 'sn' | 'location' | 'owner' | 'department' | 'employeeCode' | 'email' | 'phone' | 'price' | 'purchase' | 'orderNo' | 'rent' | 'supplier' | 'date'
 type HandoverDocumentColumnKey = 'status' | 'order' | 'operator' | 'receiver' | 'receiverCompany' | 'receiverDepartment' | 'date' | 'handoverType' | 'targetLocation' | 'note' | 'signer' | 'signatureImage' | 'actions'
 type HandoverAssetColumnKey = 'assetImage' | 'assetId' | 'assetCategory' | 'assetName' | 'assetBrand' | 'assetModel' | 'assetSn' | 'assetOwnerCompany' | 'assetLocation' | 'handoverPerson' | 'handoverCompany' | 'handoverDepartment'
 type HandoverColumnKey = HandoverDocumentColumnKey | HandoverAssetColumnKey
@@ -264,6 +264,7 @@ const listColumns: ListColumnOption[] = [
   { key: 'department', label: '部门', width: 120 }, { key: 'employeeCode', label: '工号', width: 92 },
   { key: 'email', label: '电子邮箱', width: 118 }, { key: 'phone', label: '手机号', width: 92 },
   { key: 'price', label: '金额', width: 64 }, { key: 'purchase', label: '购置方式', width: 82 },
+  { key: 'orderNo', label: '订单号', width: 112 },
   { key: 'rent', label: '租金', width: 56 }, { key: 'supplier', label: '供应商', width: 104 },
   { key: 'date', label: '领用日期', width: 90 }
 ]
