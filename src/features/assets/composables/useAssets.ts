@@ -30,6 +30,7 @@ import {
   replaceAssets as replaceAssetsRequest,
   runAssetCommand as runAssetCommandRequest,
   saveAssetCodeSettings,
+  saveCategoryNotifySettings,
   saveCatalog,
   saveLabelSettings,
   withdrawStocktake as withdrawStocktakeRequest,
@@ -37,7 +38,7 @@ import {
   updateStocktakeDetail as updateStocktakeDetailRequest,
   deleteStocktake as deleteStocktakeRequest
 } from '../api/assets.api'
-import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, PortalStoreValues } from '../types/assets'
+import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, CategoryNotifyConfig, PortalStoreValues } from '../types/assets'
 import { connectAssetChangeStream, type AssetChangeStreamHandle } from './asset-change-stream'
 
 const isObjectRecord = (value: unknown): value is Record<string, unknown> => Boolean(
@@ -1284,6 +1285,11 @@ const saveCodeRules = async (value: Record<string, unknown>): Promise<void> => {
   state.store.assetPortalAssetCodeRuleSettingsV1 = value
 }
 
+const saveCategoryNotifyRules = async (value: CategoryNotifyConfig): Promise<void> => {
+  await saveCategoryNotifySettings(value)
+  state.store.assetCategoryNotifyConfigV1 = value
+}
+
 const saveLabels = async (key: string, value: unknown, operation: 'save' | 'reset' | 'create' | 'update' | 'delete'): Promise<void> => {
   await saveLabelSettings({ [key]: value }, operation)
   state.store[key] = value
@@ -1658,6 +1664,7 @@ export const useAssets = (options: { autoRefresh?: boolean } = {}) => {
     patchAssets,
     saveCatalogValue,
     saveCodeRules,
+    saveCategoryNotifyRules,
     saveLabels,
     createStocktake,
     updateStocktake,

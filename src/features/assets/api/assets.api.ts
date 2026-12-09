@@ -1,6 +1,6 @@
 import { apiRequest } from '../../../shared/api/http'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
-import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, DirectoryPerson, PortalStoreValues, StocktakeScope } from '../types/assets'
+import type { AssetCommand, AssetDraft, AssetOperationRecord, AssetRecord, BusinessRecord, CategoryNotifyConfig, DirectoryPerson, PortalStoreValues, StocktakeScope } from '../types/assets'
 
 export type AssetCatalogResponse = {
   items: AssetRecord[]
@@ -300,6 +300,12 @@ export const saveCatalog = async (domain: 'categories' | 'locations', value: unk
 
 export const saveAssetCodeSettings = async (value: unknown): Promise<unknown> => {
   const saved = await apiRequest('/api/config/settings/asset-code', { method: 'PUT', body: { value } })
+  invalidateReads('store')
+  return saved
+}
+
+export const saveCategoryNotifySettings = async (value: CategoryNotifyConfig): Promise<unknown> => {
+  const saved = await apiRequest('/api/config/settings/category-notify', { method: 'PUT', body: { value } })
   invalidateReads('store')
   return saved
 }

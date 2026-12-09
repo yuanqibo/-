@@ -4,11 +4,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import team.acg.access.assets.asset.AssetOperationRepository;
+import team.acg.access.assets.asset.AssetRepository;
 import team.acg.access.assets.auth.RequestIdentityService;
 import team.acg.access.assets.ecp.EcpDirectoryUserService;
 import team.acg.access.assets.ecp.EcpRequestOperatorService;
@@ -40,17 +42,33 @@ public class AssetActionNotificationService {
     private final AssetOperationRepository operations;
     private final ObjectProvider<EcpDirectoryUserService> directoryUsers;
     private final ObjectProvider<EcpRequestOperatorService> requestOperators;
+    private final AssetCategoryNotifyResolver categoryNotifyResolver;
+    private final AssetRepository assetRepository;
 
+    @Autowired
     public AssetActionNotificationService(ObjectProvider<FeishuActionNotifier> notifier,
                                           FeishuActionProperties properties,
                                           AssetOperationRepository operations,
                                           ObjectProvider<EcpDirectoryUserService> directoryUsers,
-                                          ObjectProvider<EcpRequestOperatorService> requestOperators) {
+                                          ObjectProvider<EcpRequestOperatorService> requestOperators,
+                                          AssetCategoryNotifyResolver categoryNotifyResolver,
+                                          AssetRepository assetRepository) {
         this.notifier = notifier;
         this.properties = properties;
         this.operations = operations;
         this.directoryUsers = directoryUsers;
         this.requestOperators = requestOperators;
+        this.categoryNotifyResolver = categoryNotifyResolver;
+        this.assetRepository = assetRepository;
+    }
+
+    /** Keeps existing focused unit tests and non-Spring callers source-compatible. */
+    public AssetActionNotificationService(ObjectProvider<FeishuActionNotifier> notifier,
+                                          FeishuActionProperties properties,
+                                          AssetOperationRepository operations,
+                                          ObjectProvider<EcpDirectoryUserService> directoryUsers,
+                                          ObjectProvider<EcpRequestOperatorService> requestOperators) {
+        this(notifier, properties, operations, directoryUsers, requestOperators, null, null);
     }
 
     /**
@@ -107,10 +125,20 @@ public class AssetActionNotificationService {
         String operatorName = first(fields == null ? "" : fields.path("operator").asText(),
             operator == null ? "" : operator.name(), "资产管理员");
         String date = LocalDate.now().toString();
-        int count = items == null ? 0 : items.size();
-        if (count == 0 && assetIds != null) count = assetIds.size();
         JsonNode operation = latestOperation(assetIds, spec.operationType(), spec.operationStatuses());
         String orderId = operation == null ? "" : text(operation.path("id").asText());
+        List<JsonNode> notificationItems = items;
+        if (!spec.notifyType().isBlank()
+            && (notificationItems == null || notificationItems.isEmpty())) {
+            notificationItems = loadAssets(assetIds);
+        }
+        if (spec.adminRecipient()
+            && sendCategorizedAdminNotifications(feishu, spec, notificationItems, operator, operatorName,
+                date, orderId, sendImmediately)) {
+            return;
+        }
+        int count = notificationItems == null ? 0 : notificationItems.size();
+        if (count == 0 && assetIds != null) count = assetIds.size();
 
         List<Recipient> recipients;
         if (spec.operationParty()) {
@@ -146,9 +174,74 @@ public class AssetActionNotificationService {
                 + "，共 " + count + " 项资产" + orderSuffix(orderId) + "，请知悉。"
             : "您有 " + operatorName + " 于 " + date + " 办理的" + spec.label()
                 + orderSuffix(orderId) + (spec.completion() ? "，请知悉。" : "，请及时处理。");
-        String detail = detail(count, items);
+        String detail = detail(count, notificationItems);
         sendAfterCommit(feishu, new FeishuActionNotifier.Notification(
             spec.title(), content, detail, spec.path(), emails), sendImmediately);
+
+        // Completion notices keep their employee-facing message, while category
+        // administrators additionally receive a copy for the assets they own.
+        if (!spec.adminRecipient() && spec.operationParty() && !spec.notifyType().isBlank()) {
+            sendCategorizedAdminNotifications(feishu, spec, notificationItems, operator, operatorName,
+                date, orderId, sendImmediately);
+        }
+    }
+
+    /**
+     * Sends one notification per configured recipient group. The return value
+     * tells the caller whether the category configuration owned the decision:
+     * true means no administrator-wide notification should be sent afterwards.
+     */
+    private boolean sendCategorizedAdminNotifications(FeishuActionNotifier feishu, ActionSpec spec,
+                                                      List<JsonNode> assets, RequestIdentityService.Identity operator,
+                                                      String operatorName, String date, String orderId,
+                                                      boolean sendImmediately) {
+        if (categoryNotifyResolver == null || spec.notifyType().isBlank()) return false;
+        AssetCategoryNotifyResolver.Resolution resolution =
+            categoryNotifyResolver.resolve(assets == null ? List.of() : assets, spec.notifyType());
+        if (!resolution.configured()) return false;
+        List<JsonNode> fallback = new ArrayList<>(resolution.fallbackAssets());
+        for (AssetCategoryNotifyResolver.Assignment assignment : resolution.assignments()) {
+            AssetCategoryNotifyResolver.Recipient recipient = assignment.recipient();
+            List<String> emails = resolveEmails(List.of(new Recipient(
+                recipient.subject(), recipient.name(), recipient.email())));
+            if (emails.isEmpty()) {
+                log.warn("Category notification recipient unresolved; falling back to administrators: subject={}, name={}",
+                    recipient.subject(), recipient.name());
+                fallback.addAll(assignment.assets());
+                continue;
+            }
+            sendAdminNotice(feishu, spec, assignment.assets(), operatorName, date, orderId, emails, sendImmediately);
+        }
+        if (!fallback.isEmpty()) {
+            List<String> emails = resolveEmails(adminRecipients(operator));
+            if (emails.isEmpty()) {
+                log.info("Category notification fallback skipped: no resolvable administrator emails, action={}",
+                    spec.notifyType());
+            } else {
+                sendAdminNotice(feishu, spec, fallback, operatorName, date, orderId, emails, sendImmediately);
+            }
+        }
+        return true;
+    }
+
+    private void sendAdminNotice(FeishuActionNotifier feishu, ActionSpec spec, List<JsonNode> assets,
+                                 String operatorName, String date, String orderId, List<String> emails,
+                                 boolean sendImmediately) {
+        int count = assets == null ? 0 : assets.size();
+        String content = operatorName + " 于 " + date + " 办理了" + spec.label()
+            + "，共 " + count + " 项资产" + orderSuffix(orderId) + "，请知悉。";
+        sendAfterCommit(feishu, new FeishuActionNotifier.Notification(
+            spec.title(), content, detail(count, assets), spec.path(), emails), sendImmediately);
+    }
+
+    private List<JsonNode> loadAssets(List<String> assetIds) {
+        if (assetRepository == null || assetIds == null || assetIds.isEmpty()) return List.of();
+        try {
+            return assetRepository.findByIds(assetIds);
+        } catch (RuntimeException error) {
+            log.warn("Asset lookup for category notification failed: {}", error.getMessage());
+            return List.of();
+        }
     }
 
     public void notifyRequestCreated(ObjectNode item, RequestIdentityService.Identity operator) {
@@ -167,6 +260,19 @@ public class AssetActionNotificationService {
         if (OA_ONLY_TYPES.contains(type) || !REQUEST_TYPES.contains(type)) return;
         if ("OA".equalsIgnoreCase(text(item.path("approvalProvider").asText()))) return;
 
+        List<JsonNode> requestAssets = loadAssets(readAssetIds(item));
+        if (categoryNotifyResolver != null && !requestAssets.isEmpty()) {
+            String notifyType = requestNotifyType(type);
+            if (!notifyType.isBlank()) {
+                AssetCategoryNotifyResolver.Resolution resolution =
+                    categoryNotifyResolver.resolve(requestAssets, notifyType);
+                if (resolution.configured()) {
+                    sendCategorizedRequestNotifications(feishu, item, type, resolution, operator);
+                    return;
+                }
+            }
+        }
+
         List<String> emails = resolveEmails(adminRecipients(operator));
         if (emails.isEmpty()) {
             log.info("Feishu request notification skipped: no resolvable recipient emails, request={}",
@@ -183,6 +289,65 @@ public class AssetActionNotificationService {
         if (!department.isEmpty()) detail = "**申请部门**：" + safe(department);
         sendAfterCommit(feishu, new FeishuActionNotifier.Notification(
             requestTitle(type), content, detail, text(properties.getRequestsPath()), emails));
+    }
+
+    private void sendCategorizedRequestNotifications(FeishuActionNotifier feishu, ObjectNode item, String type,
+                                                    AssetCategoryNotifyResolver.Resolution resolution,
+                                                    RequestIdentityService.Identity operator) {
+        List<JsonNode> fallback = new ArrayList<>(resolution.fallbackAssets());
+        for (AssetCategoryNotifyResolver.Assignment assignment : resolution.assignments()) {
+            AssetCategoryNotifyResolver.Recipient recipient = assignment.recipient();
+            List<String> emails = resolveEmails(List.of(new Recipient(
+                recipient.subject(), recipient.name(), recipient.email())));
+            if (emails.isEmpty()) {
+                log.warn("Request notification category recipient unresolved; falling back to administrators: "
+                        + "subject={}, name={}", recipient.subject(), recipient.name());
+                fallback.addAll(assignment.assets());
+                continue;
+            }
+            sendRequestNotice(feishu, item, type, assignment.assets(), emails);
+        }
+        if (!fallback.isEmpty()) {
+            List<String> emails = resolveEmails(adminRecipients(operator));
+            if (!emails.isEmpty()) sendRequestNotice(feishu, item, type, fallback, emails);
+        }
+    }
+
+    private void sendRequestNotice(FeishuActionNotifier feishu, ObjectNode item, String type,
+                                   List<JsonNode> assets, List<String> emails) {
+        String applicant = first(item.path("applicant").asText(), "员工");
+        String date = LocalDate.now().toString();
+        String content = applicant + " 于 " + date + " 提交的" + type
+            + "，申请单号：" + text(item.path("id").asText()) + "，请及时处理。";
+        List<String> lines = new ArrayList<>();
+        String department = text(item.path("department").asText());
+        if (!department.isEmpty()) lines.add("**申请部门**：" + safe(department));
+        String assetDetail = detail(assets.size(), assets);
+        if (!assetDetail.isBlank()) lines.add(assetDetail);
+        sendAfterCommit(feishu, new FeishuActionNotifier.Notification(
+            requestTitle(type), content, String.join("\n", lines), text(properties.getRequestsPath()), emails));
+    }
+
+    private List<String> readAssetIds(JsonNode item) {
+        if (item == null) return List.of();
+        JsonNode ids = item.path("assetIds");
+        if (!ids.isArray()) ids = item.path("details").path("assetIds");
+        if (!ids.isArray()) return List.of();
+        List<String> values = new ArrayList<>();
+        for (JsonNode id : ids) {
+            String value = text(id.asText());
+            if (!value.isEmpty() && !values.contains(value)) values.add(value);
+        }
+        return List.copyOf(values);
+    }
+
+    private String requestNotifyType(String type) {
+        return switch (type) {
+            case "资产借用" -> "request-borrow";
+            case "资产归还", "资产退还" -> "request-return";
+            case "资产交接" -> "request-handover";
+            default -> "";
+        };
     }
 
     private void sendAfterCommit(FeishuActionNotifier feishu, FeishuActionNotifier.Notification notification) {
@@ -206,22 +371,22 @@ public class AssetActionNotificationService {
     private ActionSpec spec(String action) {
         return switch (text(action)) {
             case "return" -> new ActionSpec("退库提醒", "资产退库", "RETURN", Set.of("已完成"),
-                false, true, true, "", "", text(properties.getReceiveReturnPath()));
+                false, true, true, "", "", text(properties.getReceiveReturnPath()), "return");
             case "borrow" -> new ActionSpec("借用提醒", "资产借用", "BORROW", Set.of("待签字", "待归还"),
-                false, false, false, "borrowerSubject", "borrower", text(properties.getBorrowReturnPath()));
+                false, false, false, "borrowerSubject", "borrower", text(properties.getBorrowReturnPath()), "");
             case "borrow-return" -> new ActionSpec("借用归还提醒", "借用归还", "BORROW_RETURN", Set.of("已完成"),
-                false, true, true, "", "", text(properties.getBorrowReturnPath()));
+                false, true, true, "", "", text(properties.getBorrowReturnPath()), "borrow-return");
             case "handover" -> new ActionSpec("交接提醒", "资产交接", "HANDOVER", Set.of("待签字", "已完成"),
-                false, false, false, "receiverSubject", "receiver", text(properties.getHandoverPath()));
+                false, false, false, "receiverSubject", "receiver", text(properties.getHandoverPath()), "");
             // receipt-sign was used by older clients to sign a handover and
             // persisted the record as 已签字. Accept both states so the
             // receiver is still resolved instead of falling back to admins.
             case "handover-sign" -> new ActionSpec("交接完成提醒", "交接签字", "HANDOVER", Set.of("已完成", "已签字"),
-                true, false, true, "", "", text(properties.getHandoverPath()));
+                true, false, true, "", "", text(properties.getHandoverPath()), "handover-complete");
             case "handover-reject" -> new ActionSpec("交接退回提醒", "交接退回", "HANDOVER", Set.of("已打回"),
-                true, false, true, "", "", text(properties.getHandoverPath()));
+                true, false, true, "", "", text(properties.getHandoverPath()), "handover-reject");
             case "handover-cancel" -> new ActionSpec("交接取消提醒", "交接取消", "HANDOVER", Set.of("已取消", "已终止"),
-                true, false, true, "", "", text(properties.getHandoverPath()));
+                true, false, true, "", "", text(properties.getHandoverPath()), "handover-cancel");
             default -> null;
         };
     }
@@ -355,5 +520,5 @@ public class AssetActionNotificationService {
 
     private record ActionSpec(String title, String label, String operationType, Set<String> operationStatuses,
                               boolean adminRecipient, boolean operationParty, boolean completion,
-                              String subjectField, String nameField, String path) {}
+                              String subjectField, String nameField, String path, String notifyType) {}
 }

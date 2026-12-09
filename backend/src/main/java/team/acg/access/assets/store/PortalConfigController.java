@@ -27,7 +27,8 @@ public class PortalConfigController {
         "locations", new ConfigDomain("assetLocationTree", "asset:location_settings:update"));
     private static final Map<String, ConfigDomain> SETTINGS = Map.of(
         "asset-code", new ConfigDomain("assetPortalAssetCodeRuleSettingsV1", "asset:code_rules:update"),
-        "self-service", new ConfigDomain("assetPortalSelfServiceSettingsV9", "asset:self_service:update"));
+        "self-service", new ConfigDomain("assetPortalSelfServiceSettingsV9", "asset:self_service:update"),
+        "category-notify", new ConfigDomain("assetCategoryNotifyConfigV1", "asset:category_settings:update"));
 
     private final AppStoreRepository repository;
     private final PortalDocumentValidator validator;
@@ -80,7 +81,8 @@ public class PortalConfigController {
     @PutMapping("/settings/{domain}")
     @RequireAnyPermission({
         @PermissionSpec("asset:code_rules:update"),
-        @PermissionSpec("asset:self_service:update")
+        @PermissionSpec("asset:self_service:update"),
+        @PermissionSpec("asset:category_settings:update")
     })
     public Map<String, Object> saveSettings(@PathVariable String domain, @RequestBody ConfigWrite request,
                                             HttpServletRequest servletRequest) {

@@ -257,6 +257,25 @@ export type CatalogNode = {
   children: CatalogNode[]
 }
 
+export type CategoryNotifyRecipient = {
+  subject: string
+  name: string
+  email?: string
+}
+
+export type CategoryNotifyRule = {
+  categoryIds: string[]
+  categoryNames: string[]
+  recipients: CategoryNotifyRecipient[]
+  notifyTypes: string[]
+  inheritChildren: boolean
+}
+
+export type CategoryNotifyConfig = {
+  version: number
+  rules: CategoryNotifyRule[]
+}
+
 export type PortalStoreValues = {
   assetCategoryTree?: CatalogNode[]
   assetLocationTree?: CatalogNode[]
@@ -264,6 +283,7 @@ export type PortalStoreValues = {
   assetLabelPrintSettingsV2?: Record<string, unknown>
   assetLabelCustomTemplatesV1?: Array<Record<string, unknown>>
   assetPortalSelfServiceSettingsV9?: Record<string, unknown>
+  assetCategoryNotifyConfigV1?: CategoryNotifyConfig
   [key: string]: unknown
 }
 

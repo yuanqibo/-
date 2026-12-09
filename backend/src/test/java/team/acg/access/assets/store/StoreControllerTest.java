@@ -86,7 +86,36 @@ class StoreControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.values.assetCategoryTree[0].id").value("cat-1"));
         mvc.perform(put("/api/config/security/users").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"value\":[{\"account\":\"user\",\"name\":\"用户\",\"roleCode\":\"employee\"}]}"))
+            .content("{\"value\":[{\"account\":\"user\",\"name\":\"用户\",\"roleCode\":\"employee\"}]}"))
             .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void persistsCategoryNotificationRulesAndRejectsUnknownTypes() throws Exception {
+        mvc.perform(put("/api/config/settings/category-notify").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"value":{"version":1,"rules":[{
+                      "categoryIds":["cat-it","cat-admin"],"categoryNames":["IT设备","行政资产"],"inheritChildren":true,
+                      "notifyTypes":["request-borrow","handover-complete"],
+                      "recipients":[{"subject":"it-admin","name":"IT管理员","email":"it@example.com"}]
+                    }]}}
+                    """))
+            .andExpect(status().isOk());
+
+        mvc.perform(get("/api/store"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.values.assetCategoryNotifyConfigV1.rules[0].categoryIds[0]").value("cat-it"))
+            .andExpect(jsonPath("$.values.assetCategoryNotifyConfigV1.rules[0].categoryIds[1]").value("cat-admin"))
+            .andExpect(jsonPath("$.values.assetCategoryNotifyConfigV1.rules[0].recipients[0].email")
+                .value("it@example.com"));
+
+        mvc.perform(put("/api/config/settings/category-notify").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"value":{"version":1,"rules":[{
+                      "categoryIds":["cat-it"],"categoryNames":["IT设备"],"notifyTypes":["unknown-event"],
+                      "recipients":[{"subject":"it-admin","name":"IT管理员","email":"it@example.com"}]
+                    }]}}
+                    """))
+            .andExpect(status().isBadRequest());
     }
 }

@@ -5,17 +5,21 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import AssetQrGraphic from './AssetQrGraphic.vue'
 import AccessLabelArtwork from './AccessLabelArtwork.vue'
+import AssetCategoryNotifyDrawer from './AssetCategoryNotifyDrawer.vue'
 import { buildCatalogWorkbook, mergeCatalogRows, parseCatalogWorkbook } from '../composables/catalogWorkbook'
 import { useAssets } from '../composables/useAssets'
 import { matchesPinyinSearch } from '../../../shared/search/pinyin-search'
 import { useHistoryOverlays } from '../../../shared/useHistoryOverlay'
-import type { CatalogNode } from '../types/assets'
+import type { CatalogNode, CategoryNotifyRule } from '../types/assets'
 
 const route = useRoute()
 const { user } = usePortalSession()
-const { state, assets, store, load, saveCatalogValue, saveCodeRules, saveLabels } = useAssets()
+const { state, assets, store, load, saveCatalogValue, saveCodeRules, saveCategoryNotifyRules, saveLabels } = useAssets()
 const saving = ref(false)
 const catalogBusy = ref(false)
+const notifyDrawer = ref(false)
+const notifyRules = ref<CategoryNotifyRule[]>([])
+const notifySaving = ref(false)
 const downloadUrl = ref('')
 const downloadName = ref('')
 const downloadLink = ref<HTMLAnchorElement>()
@@ -28,7 +32,8 @@ const templateDialog = ref(false)
 const templateForm = reactive({ key: '', name: '' })
 useHistoryOverlays([
   { key: 'asset-settings-catalog', isOpen: () => catalogDialog.value, close: () => { catalogDialog.value = false } },
-  { key: 'asset-settings-template', isOpen: () => templateDialog.value, close: () => { templateDialog.value = false } }
+  { key: 'asset-settings-template', isOpen: () => templateDialog.value, close: () => { templateDialog.value = false } },
+  { key: 'asset-category-notify', isOpen: () => notifyDrawer.value, close: () => { notifyDrawer.value = false } }
 ])
 const catalogQuery = ref('')
 const labelLogoInput = ref<HTMLInputElement>()
@@ -441,6 +446,25 @@ const removeCustomTemplate = async (template: Record<string, unknown>): Promise<
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '模板删除失败') }
 }
 
+const openNotifyDrawer = (): void => {
+  notifyRules.value = clone(store.value.assetCategoryNotifyConfigV1?.rules || [])
+  notifyDrawer.value = true
+}
+
+const saveNotifyRules = async (rules: CategoryNotifyRule[]): Promise<void> => {
+  notifySaving.value = true
+  try {
+    await saveCategoryNotifyRules({ version: 1, rules })
+    notifyRules.value = clone(rules)
+    notifyDrawer.value = false
+    ElMessage.success('提醒接收人已保存')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '提醒接收人保存失败')
+  } finally {
+    notifySaving.value = false
+  }
+}
+
 onMounted(async () => { await load(); syncFromStore() })
 </script>
 
@@ -451,7 +475,7 @@ onMounted(async () => { await load(); syncFromStore() })
 
     <section v-else-if="kind === 'locations' || kind === 'categories'" v-loading="catalogBusy" class="location-settings-shell" :class="{ 'asset-category-settings-shell': kind === 'categories' }">
       <aside class="location-settings-tree-panel" :class="{ 'asset-category-tree-panel': kind === 'categories' }"><h2>{{ kind === 'locations' ? '位置' : '分类' }}</h2><label class="location-search"><input v-model="catalogQuery" type="search" :placeholder="kind === 'locations' ? '模糊查询' : '模糊搜索'"><span aria-hidden="true"><span class="asset-search-icon"></span></span></label><div class="location-tree-list" :class="{ 'asset-category-tree-list': kind === 'categories' }"><el-tree :data="catalog" node-key="id" :default-expand-all="kind === 'locations'" highlight-current :expand-on-click-node="false" @current-change="selectedNode = $event"><template #default="{ data }"><span>{{ data.name }}</span></template></el-tree></div></aside>
-      <article class="location-settings-table-panel" :class="{ 'asset-category-table-panel': kind === 'categories' }"><div class="location-settings-toolbar" :class="{ 'asset-category-toolbar': kind === 'categories' }"><div class="asset-list-actions"><button v-if="canCatalog('create')" class="table-action primary" type="button" @click="openCatalogDialog()">＋ 新增</button><el-dropdown v-if="canCatalog('template') || canCatalog('import') || canCatalog('export')" placement="bottom-start" trigger="click"><button class="table-action has-caret" type="button">导入/导出<span class="action-caret" aria-hidden="true"></span></button><template #dropdown><el-dropdown-menu><el-dropdown-item v-if="canCatalog('template')" @click="downloadCatalogTemplate">下载模板</el-dropdown-item><el-dropdown-item v-if="canCatalog('import')"><label><input type="file" accept=".xlsx" hidden @change="importCatalog">导入{{ kind === 'locations' ? '位置' : '分类' }}</label></el-dropdown-item><el-dropdown-item v-if="canCatalog('export')" @click="exportCatalog">导出{{ kind === 'locations' ? '位置' : '分类' }}</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div></div>
+      <article class="location-settings-table-panel" :class="{ 'asset-category-table-panel': kind === 'categories' }"><div class="location-settings-toolbar" :class="{ 'asset-category-toolbar': kind === 'categories' }"><div class="asset-list-actions"><button v-if="canCatalog('create')" class="table-action primary" type="button" @click="openCatalogDialog()">＋ 新增</button><el-dropdown v-if="canCatalog('template') || canCatalog('import') || canCatalog('export')" placement="bottom-start" trigger="click"><button class="table-action has-caret" type="button">导入/导出<span class="action-caret" aria-hidden="true"></span></button><template #dropdown><el-dropdown-menu><el-dropdown-item v-if="canCatalog('template')" @click="downloadCatalogTemplate">下载模板</el-dropdown-item><el-dropdown-item v-if="canCatalog('import')"><label><input type="file" accept=".xlsx" hidden @change="importCatalog">导入{{ kind === 'locations' ? '位置' : '分类' }}</label></el-dropdown-item><el-dropdown-item v-if="canCatalog('export')" @click="exportCatalog">导出{{ kind === 'locations' ? '位置' : '分类' }}</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div><button v-if="kind === 'categories' && can('asset:category_settings:view')" class="table-action category-notify-entry" type="button" @click="openNotifyDrawer"><span class="notify-dot" aria-hidden="true"></span>飞书提醒设置</button></div>
         <div class="location-table-wrap" :class="{ 'asset-category-table-wrap': kind === 'categories' }"><table v-resizable-columns="`assets:settings:${kind}`" class="location-settings-table" :class="{ 'asset-category-settings-table': kind === 'categories' }"><thead><tr v-if="kind === 'locations'"><th>位置名称</th><th>位置编码</th><th>上级位置</th><th>资产编码开关</th><th>操作</th></tr><tr v-else><th>分类编码</th><th>分类名称</th><th>上级分类</th><th>使用期限</th><th>计量单位</th><th>资产编码开关 ⓘ</th><th>操作</th></tr></thead><tbody><tr v-for="row in catalogRows" :key="row.id"><template v-if="kind === 'locations'"><td>{{ row.name }}</td><td>{{ row.code || '-' }}</td><td>{{ row.parentName }}</td><td><button class="asset-code-switch-button" type="button" :disabled="!canCatalog('toggleCode') || togglingNodeIds.has(row.id)" :aria-label="`${row.enabled === false ? '开启' : '关闭'}${row.name}位置编码`" :aria-pressed="row.enabled !== false" :aria-busy="togglingNodeIds.has(row.id)" :title="canCatalog('toggleCode') ? `${row.enabled === false ? '开启' : '关闭'}${row.name}位置编码` : '无切换位置编码权限'" @click="toggleNode(row)"><span class="asset-code-switch" :class="{ off: row.enabled === false, saving: togglingNodeIds.has(row.id) }"><i></i></span></button></td><td><button class="link" type="button" @click="openCatalogDialog(row)">编辑</button><span class="action-separator">|</span><button class="link" type="button" @click="removeNode(row)">删除</button></td></template><template v-else><td>{{ row.code || '-' }}</td><td>{{ row.name }}</td><td>{{ row.parentName }}</td><td>{{ row.usefulLife || '0' }}</td><td>{{ row.unit || '台' }}</td><td><button class="asset-code-switch-button" type="button" :disabled="!canCatalog('toggleCode') || togglingNodeIds.has(row.id)" :aria-label="`${row.enabled === false ? '开启' : '关闭'}${row.name}分类编码`" :aria-pressed="row.enabled !== false" :aria-busy="togglingNodeIds.has(row.id)" :title="canCatalog('toggleCode') ? `${row.enabled === false ? '开启' : '关闭'}${row.name}分类编码` : '无切换分类编码权限'" @click="toggleNode(row)"><span class="asset-code-switch" :class="{ off: row.enabled === false, saving: togglingNodeIds.has(row.id) }"><i></i></span></button></td><td><button class="link" type="button" @click="openCatalogDialog(row)">编辑</button><span class="action-separator">|</span><button class="link" type="button" @click="removeNode(row)">删除</button></td></template></tr><tr v-if="!catalogRows.length"><td :colspan="kind === 'locations' ? 5 : 7" class="empty-cell">暂无匹配{{ kind === 'locations' ? '位置' : '分类' }}</td></tr></tbody></table></div>
       </article>
     </section>
@@ -522,5 +546,13 @@ onMounted(async () => { await load(); syncFromStore() })
       </form>
     </el-dialog>
     <el-dialog v-model="templateDialog" :title="templateForm.key ? '重命名自定义模板' : '保存为自定义模板'" width="min(480px, 94vw)" append-to-body><el-form label-position="top"><el-form-item label="模板名称" required><el-input v-model="templateForm.name" maxlength="30" /></el-form-item></el-form><template #footer><el-button @click="templateDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveCustomTemplate">保存</el-button></template></el-dialog>
+    <AssetCategoryNotifyDrawer
+      v-model="notifyDrawer"
+      :categories="catalog"
+      :rules="notifyRules"
+      :can-edit="can('asset:category_settings:update')"
+      :saving="notifySaving"
+      @save="saveNotifyRules"
+    />
   </section>
 </template>

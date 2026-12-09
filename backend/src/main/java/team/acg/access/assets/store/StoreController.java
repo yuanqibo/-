@@ -32,7 +32,8 @@ public class StoreController {
         "assetPortalAssetCodeRuleSettingsV1", Set.of("asset:code_rules:view"),
         "assetLabelPrintSettingsV2", Set.of("asset:label_template_settings:view"),
         "assetLabelCustomTemplatesV1", Set.of("asset:label_template_settings:view"),
-        "assetPortalSelfServiceSettingsV9", Set.of("asset:self_service:view"));
+        "assetPortalSelfServiceSettingsV9", Set.of("asset:self_service:view"),
+        "assetCategoryNotifyConfigV1", Set.of("asset:category_settings:view"));
     private static final Set<String> LABEL_DOCUMENTS = Set.of(
         "assetLabelPrintSettingsV2", "assetLabelCustomTemplatesV1");
     private static final String PRINT_SETTINGS_KEY = "assetLabelPrintSettingsV2";

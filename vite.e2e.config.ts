@@ -12,6 +12,15 @@ const browserQaApi = (): Plugin => {
     users: [], capabilities: { sync: false, syncConfiguration: false, accountSetSettings: false, unavailableReason: null }, warnings: [], fetchedAt: null
   }
   const disposals: Array<Record<string, unknown>> = []
+  const qaCategoryNotify: { value?: unknown } = {}
+  const qaDirectoryUsers = [
+    { subject: 'qa-zhang', name: '张三', employeeNo: 'QA0001', email: 'zhangsan@example.com', departments: [{ name: '研发部' }], company: { name: '示例公司' } },
+    { subject: 'qa-employee-2', name: '员工2', employeeNo: 'QA0002', email: 'employee2@example.com', departments: [{ name: '综合部' }], company: { name: '示例公司' } },
+    { subject: 'qa-employee-3', name: '员工3', employeeNo: 'QA0003', email: 'employee3@example.com', departments: [{ name: '研发部' }], company: { name: '示例公司' } },
+    { subject: 'qa-zhou', name: '周洲', employeeNo: 'QA0004', email: 'zhouzhou@example.com', departments: [{ name: '运维技术部' }], company: { name: '示例公司' } },
+    { subject: 'qa-chen', name: '陈红琴', employeeNo: 'QA0005', email: 'chenhongqin@example.com', departments: [{ name: 'OA运维部' }], company: { name: '示例公司' } },
+    { subject: 'qa-ma', name: '马宇丹', employeeNo: 'QA0006', email: 'mayudan@example.com', departments: [{ name: '行政管理' }], company: { name: '示例公司' } }
+  ]
   const json = (response: import('node:http').ServerResponse, value: unknown, status = 200): void => {
     response.statusCode = status
     response.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -65,8 +74,29 @@ const browserQaApi = (): Plugin => {
             handoverAsset: { enabled: true, approvalRequired: true, remarkRequired: false, remarkPrompt: '' },
             deviceRequest: { enabled: false, remarkRequired: false, remarkPrompt: '', allowEmployeeAddDevice: true },
             signSettings: {}
-          }
+          },
+          ...(qaCategoryNotify.value ? { assetCategoryNotifyConfigV1: qaCategoryNotify.value } : {})
         } })
+        if (path === '/api/config/settings/category-notify') {
+          if (request.method !== 'PUT') return next()
+          const draft = await body(request)
+          qaCategoryNotify.value = draft.value
+          return json(response, { ok: true })
+        }
+        if (path === '/api/ecp/directory/users' && request.method === 'GET') {
+          const url = new URL(String(request.url || '/'), 'http://127.0.0.1')
+          const query = (url.searchParams.get('query') || '').trim().toLowerCase()
+          const current = Number(url.searchParams.get('page') || 1)
+          const size = Number(url.searchParams.get('size') || 50)
+          const filtered = qaDirectoryUsers.filter((item) => !query
+            || [item.name, item.employeeNo, item.email, item.departments[0]?.name || '']
+              .some((value) => value.toLowerCase().includes(query)))
+          const start = (current - 1) * size
+          return json(response, {
+            items: filtered.slice(start, start + size), current, size, total: filtered.length,
+            totalPages: Math.ceil(filtered.length / size), hasNext: start + size < filtered.length
+          })
+        }
         if (path === '/api/ecp/request-operators/stocktake-managers' && request.method === 'GET') return json(response, {
           items: [
             { subject: 'qa-admin', name: '测试管理员', company: '示例公司', department: '信息部' },
