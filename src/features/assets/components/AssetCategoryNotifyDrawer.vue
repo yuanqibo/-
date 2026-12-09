@@ -41,6 +41,7 @@ const editorRef = ref<HTMLElement | null>(null)
 const editingIndex = ref(-1)
 const people = ref<DirectoryPerson[]>([])
 const peopleLoading = ref(false)
+let peopleRequestSeq = 0
 
 const blankEditor = (): CategoryNotifyRule => ({
   categoryIds: [],
@@ -124,14 +125,20 @@ const recipientOptions = computed(() => {
 
 const searchPeople = async (query: string): Promise<void> => {
   const keyword = query.trim()
+  const requestSeq = ++peopleRequestSeq
   peopleLoading.value = true
   try {
-    people.value = await searchDirectoryPeople(keyword)
+    const result = await searchDirectoryPeople(keyword)
+    if (requestSeq === peopleRequestSeq) people.value = result
   } catch {
-    ElMessage.warning('员工目录查询失败，请稍后重试')
+    if (requestSeq === peopleRequestSeq) ElMessage.warning('员工目录查询失败，请稍后重试')
   } finally {
-    peopleLoading.value = false
+    if (requestSeq === peopleRequestSeq) peopleLoading.value = false
   }
+}
+
+const onRecipientsChange = (): void => {
+  void searchPeople('')
 }
 
 const resetEditor = (): void => {
@@ -330,11 +337,13 @@ watch(() => props.modelValue, (open) => {
                   multiple
                   filterable
                   remote
+                  :reserve-keyword="false"
                   value-key="subject"
                   :remote-method="searchPeople"
                   :loading="peopleLoading"
                   placeholder="搜索姓名、工号或邮箱"
                   class="cn-full"
+                  @change="onRecipientsChange"
                 >
                   <el-option
                     v-for="person in recipientOptions"
