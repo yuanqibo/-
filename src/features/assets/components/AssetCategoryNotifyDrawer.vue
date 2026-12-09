@@ -259,10 +259,9 @@ watch(() => props.modelValue, (open) => {
     <template #header>
       <div class="cn-head">
         <div class="cn-head-text">
-          <h2>分类提醒设置</h2>
+          <h2>飞书提醒</h2>
           <p>按资产分类指定飞书动作提醒的接收人</p>
         </div>
-        <span v-if="draftRules.length" class="cn-cover-pill">覆盖 {{ coveredCategoryCount }} 个分类</span>
       </div>
     </template>
 
@@ -449,7 +448,6 @@ watch(() => props.modelValue, (open) => {
 .cn-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
 .cn-head-text h2 { margin: 0; color: #1f2937; font-size: 18px; font-weight: 600; letter-spacing: .2px; }
 .cn-head-text p { margin: 5px 0 0; color: #8a94a6; font-size: 12px; }
-.cn-cover-pill { display: inline-flex; align-items: center; height: 24px; padding: 0 11px; border: 1px solid #d3e7f5; border-radius: 12px; background: #f4fbff; color: #2a7aa3; font-size: 12px; font-weight: 500; white-space: nowrap; }
 
 .cn-body { color: #344054; }
 .cn-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }

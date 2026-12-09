@@ -12,7 +12,7 @@ test('configures category notification recipients from the category settings pag
 
   await page.getByRole('button', { name: '飞书提醒设置', exact: true }).click()
   const drawer = page.locator('.category-notify-drawer')
-  await expect(drawer.getByText('分类提醒设置', { exact: true })).toBeVisible()
+  await expect(drawer.getByText('飞书提醒', { exact: true })).toBeVisible()
   await expect(drawer.getByText('还没有分类提醒规则')).toBeVisible()
   await page.screenshot({ path: '/tmp/category-notify-empty.png' })
 

@@ -1900,13 +1900,6 @@ button {
   border-color: #6ec4e8;
 }
 
-.asset-category-toolbar .category-notify-entry .notify-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #1296db;
-}
-
 .asset-category-table-wrap {
   height: auto;
   max-height: none;
