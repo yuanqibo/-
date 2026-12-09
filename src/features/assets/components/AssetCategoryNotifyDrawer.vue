@@ -389,13 +389,14 @@ watch(() => props.modelValue, (open) => {
           </div>
 
           <el-table v-else :data="draftRules" class="cn-table">
-            <el-table-column label="资产分类" width="170">
+            <el-table-column label="资产分类" width="216">
               <template #default="{ row }">
                 <div class="cn-category-list">
                   <span
                     v-for="(name, index) in row.categoryNames"
                     :key="`${row.categoryIds[index]}-${index}`"
                     class="cn-category-chip"
+                    :class="{ 'is-wide': name.length > 5 }"
                     :title="categoryPath(row, index)"
                   >{{ name }}</span>
                 </div>
@@ -429,6 +430,41 @@ watch(() => props.modelValue, (open) => {
               </template>
             </el-table-column>
           </el-table>
+
+          <div v-if="draftRules.length" class="cn-rule-cards">
+            <article v-for="(row, index) in draftRules" :key="`rule-card-${index}`" class="cn-rule-card">
+              <div class="cn-category-list">
+                <span
+                  v-for="(name, nameIndex) in row.categoryNames"
+                  :key="`${row.categoryIds[nameIndex]}-card-${nameIndex}`"
+                  class="cn-category-chip"
+                  :class="{ 'is-wide': name.length > 5 }"
+                  :title="categoryPath(row, nameIndex)"
+                >{{ name }}</span>
+              </div>
+              <div class="cn-rule-card-fields">
+                <div class="cn-rule-card-field">
+                  <span class="cn-rule-card-label">接收人</span>
+                  <div class="cn-person-list">
+                    <span v-for="person in row.recipients" :key="person.subject" class="cn-person">{{ person.name }}</span>
+                  </div>
+                </div>
+                <div class="cn-rule-card-field">
+                  <span class="cn-rule-card-label">提醒范围</span>
+                  <span class="cn-scope" :class="{ 'is-all': isAllNotifyTypes(row) }" :title="scopeTitle(row)">{{ scopeLabel(row) }}</span>
+                </div>
+                <div class="cn-rule-card-field">
+                  <span class="cn-rule-card-label">子分类继承</span>
+                  <span class="cn-inherit" :class="{ 'is-on': row.inheritChildren }">{{ row.inheritChildren ? '继承' : '不继承' }}</span>
+                </div>
+              </div>
+              <div class="cn-row-actions cn-rule-card-actions">
+                <button class="link" type="button" :disabled="!canEdit" @click="startEdit(index)">编辑</button>
+                <span class="action-separator">|</span>
+                <button class="link danger" type="button" :disabled="!canEdit" @click="removeRule(index)">删除</button>
+              </div>
+            </article>
+          </div>
         </template>
       </div>
 
@@ -491,8 +527,19 @@ watch(() => props.modelValue, (open) => {
 .cn-table :deep(.el-table__row:hover > td) { background: #f8fbff; }
 .cn-table :deep(.el-table__inner-wrapper::before) { display: none; }
 .cn-table :deep(.cell) { padding-left: 12px; padding-right: 12px; }
-.cn-category-list { display: flex; flex-wrap: wrap; gap: 4px 6px; }
-.cn-category-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid #d8ecfb; border-radius: 6px; background: #eff8ff; color: #17608a; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cn-category-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; align-items: center; }
+.cn-category-chip { display: block; box-sizing: border-box; height: 24px; padding: 0 9px; border: 1px solid #d8ecfb; border-radius: 6px; background: #eff8ff; color: #17608a; font-size: 12px; font-weight: 600; line-height: 22px; text-align: center; white-space: nowrap; }
+.cn-category-chip.is-wide { grid-column: span 2; }
+.cn-rule-cards { display: none; }
+.cn-rule-card { padding: 12px; border: 1px solid #e9eef5; border-radius: 9px; background: #fff; }
+.cn-rule-card .cn-category-list { margin-bottom: 10px; }
+.cn-rule-card-fields { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.cn-rule-card-field { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.cn-rule-card-label { color: #8a95a5; font-size: 11.5px; }
+.cn-rule-card-actions { justify-content: flex-end; margin-top: 10px; padding-top: 9px; border-top: 1px solid #f1f4f9; }
+.cn-rule-card-actions .link { padding: 0; border: none; background: transparent; color: #17608a; font-size: 12px; cursor: pointer; }
+.cn-rule-card-actions .link.danger { color: #d14343; }
+.cn-rule-card-actions .link:disabled { color: #b8c2cf; cursor: not-allowed; }
 .cn-person-list { display: flex; flex-wrap: wrap; gap: 4px 5px; }
 .cn-person { display: inline-flex; align-items: center; height: 21px; padding: 0 7px; border-radius: 11px; background: #f4f7fa; color: #44576b; font-size: 11.5px; white-space: nowrap; }
 .cn-person::before { content: ''; width: 4px; height: 4px; margin-right: 4px; border-radius: 50%; background: #1296db; }
@@ -551,5 +598,14 @@ watch(() => props.modelValue, (open) => {
   .cn-footer { align-items: flex-start; flex-direction: column; }
   .cn-footer > span { line-height: 1.5; }
   .cn-footer > div { width: 100%; justify-content: flex-end; }
+}
+
+@media (max-width: 800px) {
+  .cn-table { display: none !important; }
+  .cn-rule-cards { display: grid; gap: 10px; }
+}
+
+@media (max-width: 520px) {
+  .cn-section-head { flex-wrap: wrap; }
 }
 </style>
