@@ -89,6 +89,8 @@ ECP 人员和组织目录通过 `EcpSelectableDirectoryService` 缓存快照；�
 
 飞书提醒使用应用凭据发送卡片，点击后通过 H5/应用链接进入对应业务页面。动作提醒和盘点提醒的凭据可独立配置，未配置时复用 `FEISHU_H5_APP_ID`/`FEISHU_H5_APP_SECRET`。
 
+动作提醒的收件人由 `AssetCategoryNotifyResolver` 在发送前解析，配置键为 `assetCategoryNotifyConfigV1`，规则结构为 `{ categoryIds[], categoryNames[], recipients[], notifyTypes[], inheritChildren }`；一条规则可同时覆盖多个分类，旧版单分类字段 `categoryId`/`categoryName` 仍可读取。资产记录只保存分类短名称，解析时优先用资产载荷中的 `categoryId`/`catalogId`，缺失时再按名称匹配分类树；因此同名分类不会互相误投。命中本分类后按 `inheritChildren` 沿父级向上查找最近一条规则；完全没有分类规则时保留原有审批/运营管理员兜底，命中规则但 `notifyTypes` 不含当前类型时不发送。一次通知涉及多个分类和收件人时，服务按收件人拆分资产明细，避免把无权限的分类信息发给对方。配置读取或解析失败只记录警告并回退管理员，不阻塞资产命令；员工本人的业务结果通知仍然单独发送。
+
 ## 容量与性能边界
 
 - 资产目录总量上限 10000 条；单次导入和全量替换最多 5000 行；单次资产命令最多 500 个资产 ID。
