@@ -124,7 +124,6 @@ const recipientOptions = computed(() => {
 
 const searchPeople = async (query: string): Promise<void> => {
   const keyword = query.trim()
-  if (!keyword) return
   peopleLoading.value = true
   try {
     people.value = await searchDirectoryPeople(keyword)
@@ -145,6 +144,7 @@ const startAdd = (): void => {
   Object.assign(editor, blankEditor())
   editingIndex.value = -1
   editorOpen.value = true
+  void searchPeople('')
 }
 
 const startEdit = (index: number): void => {
@@ -153,6 +153,7 @@ const startEdit = (index: number): void => {
   Object.assign(editor, normalizeRule(rule))
   editingIndex.value = index
   editorOpen.value = true
+  void searchPeople('')
 }
 
 const onCategoriesChange = (categoryIds: string[]): void => {
@@ -527,9 +528,9 @@ watch(() => props.modelValue, (open) => {
 .cn-form :deep(.el-select__wrapper.is-focused) { box-shadow: 0 0 0 1px #7cc7ea inset; }
 .cn-full { width: 100%; }
 .cn-types { width: 100%; }
-.cn-types :deep(.el-checkbox-group) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.cn-types :deep(.el-checkbox) { height: 32px; margin: 0; padding: 0 9px; border: 1px solid #e4eaf2; border-radius: 7px; background: #fff; transition: border-color .2s, background .2s; }
-.cn-types :deep(.el-checkbox__label) { color: #405066; font-size: 12px; }
+.cn-types :deep(.el-checkbox-group) { display: flex; flex-wrap: wrap; gap: 8px; }
+.cn-types :deep(.el-checkbox) { flex: 0 0 auto; height: 32px; margin: 0; padding: 0 12px; border: 1px solid #e4eaf2; border-radius: 7px; background: #fff; transition: border-color .2s, background .2s; }
+.cn-types :deep(.el-checkbox__label) { color: #405066; font-size: 12px; white-space: nowrap; }
 .cn-types :deep(.el-checkbox.is-checked) { border-color: #8ed0ee; background: #f3faff; }
 .cn-types :deep(.el-checkbox.is-checked .el-checkbox__label) { color: #0f6f96; font-weight: 600; }
 .cn-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0; padding: 11px 12px; border: 1px solid #edf1f7; border-radius: 9px; background: #fafbfd; }
@@ -540,7 +541,6 @@ watch(() => props.modelValue, (open) => {
   .cn-stats { grid-template-columns: 1fr; gap: 8px; }
   .cn-section-head { align-items: flex-start; }
   .cn-form-grid { grid-template-columns: 1fr; gap: 16px; }
-  .cn-types :deep(.el-checkbox-group) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cn-footer { align-items: flex-start; flex-direction: column; }
   .cn-footer > span { line-height: 1.5; }
   .cn-footer > div { width: 100%; justify-content: flex-end; }

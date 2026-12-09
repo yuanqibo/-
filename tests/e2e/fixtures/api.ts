@@ -73,8 +73,34 @@ const organization = {
 
 const storeValues = {
   assetCategoryTree: [
-    { id: 'cat-it', code: '01', name: 'IT设备', enabled: true, unit: '台', usefulLife: '36', children: [{ id: 'cat-laptop', code: '0101', name: '笔记本电脑', enabled: true, children: [] }, { id: 'cat-display', code: '0102', name: '显示器', enabled: true, children: [] }] },
-    { id: 'cat-admin', code: '08', name: '行政资产', enabled: true, children: [{ id: 'cat-furniture', code: '0801', name: '办公家具', enabled: true, children: [] }] }
+    { id: 'cat-it', code: '01', name: 'IT设备', enabled: true, unit: '台', usefulLife: '36', children: [
+      { id: 'cat-laptop', code: '0101', name: '笔记本电脑', enabled: true, unit: '台', usefulLife: '36', children: [] },
+      { id: 'cat-display', code: '0102', name: '显示器', enabled: true, unit: '台', usefulLife: '48', children: [] },
+      { id: 'cat-network', code: '0103', name: '网络设备', enabled: true, unit: '台', usefulLife: '60', children: [] },
+      { id: 'cat-printer', code: '0104', name: '打印复印设备', enabled: true, unit: '台', usefulLife: '48', children: [] },
+      { id: 'cat-mobile', code: '0105', name: '移动设备', enabled: true, unit: '台', usefulLife: '24', children: [] }
+    ] },
+    { id: 'cat-admin', code: '08', name: '行政资产', enabled: true, unit: '个', usefulLife: '60', children: [
+      { id: 'cat-furniture', code: '0801', name: '办公家具', enabled: true, unit: '件', usefulLife: '120', children: [] },
+      { id: 'cat-supplies', code: '0802', name: '办公用品', enabled: true, unit: '个', usefulLife: '12', children: [] },
+      { id: 'cat-appliance', code: '0803', name: '家电设备', enabled: true, unit: '台', usefulLife: '60', children: [] }
+    ] },
+    { id: 'cat-production', code: '09', name: '生产设备', enabled: true, unit: '台', usefulLife: '120', children: [
+      { id: 'cat-instrument', code: '0901', name: '测试仪器', enabled: true, unit: '台', usefulLife: '60', children: [] },
+      { id: 'cat-tooling', code: '0902', name: '生产工装', enabled: true, unit: '套', usefulLife: '84', children: [] }
+    ] },
+    { id: 'cat-vehicle', code: '10', name: '车辆资产', enabled: true, unit: '辆', usefulLife: '120', children: [
+      { id: 'cat-business-car', code: '1001', name: '公务用车', enabled: true, unit: '辆', usefulLife: '120', children: [] },
+      { id: 'cat-truck', code: '1002', name: '运输车辆', enabled: true, unit: '辆', usefulLife: '144', children: [] }
+    ] },
+    { id: 'cat-property', code: '11', name: '房产设施', enabled: true, unit: '处', usefulLife: '240', children: [
+      { id: 'cat-office', code: '1101', name: '办公场地', enabled: true, unit: '处', usefulLife: '240', children: [] },
+      { id: 'cat-warehouse', code: '1102', name: '仓储场地', enabled: true, unit: '处', usefulLife: '240', children: [] }
+    ] },
+    { id: 'cat-software', code: '12', name: '软件资产', enabled: true, unit: '套', usefulLife: '12', children: [
+      { id: 'cat-commercial', code: '1201', name: '商业软件', enabled: true, unit: '套', usefulLife: '12', children: [] },
+      { id: 'cat-inhouse', code: '1202', name: '自研系统', enabled: true, unit: '套', usefulLife: '36', children: [] }
+    ] }
   ],
   assetLocationTree: [{ id: 'loc-campus', code: 'HZ', name: '杭州园区', enabled: true, children: [{ id: 'loc-hz', code: 'HZ-WH', name: '杭州仓库', enabled: true, children: [] }, { id: 'loc-rd', code: 'HZ-RD', name: '研发办公室', enabled: true, children: [] }] }],
   assetPortalAssetCodeRuleSettingsV1: { selectedFields: ['categoryCode'], serialLength: 5, customTexts: { customText: '' } },
