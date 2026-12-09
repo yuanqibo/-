@@ -1854,8 +1854,6 @@ const printOrderNow = (): void => window.print()
 const detailText = (value: unknown): string => String(value ?? '').trim() || '-'
 const legacyDetailFields = (detail: AssetRecord): Array<[string, unknown]> => {
   const fields: Array<[string, unknown]> = []
-  if (String(detail.legacyAssetStatus ?? '').trim()) fields.push(['老系统状态码', detail.legacyAssetStatus])
-  if (String(detail.legacyQuoteStatus ?? '').trim()) fields.push(['老系统单据状态码', detail.legacyQuoteStatus])
   if (detail.legacyStatusVerified === false) fields.push(['状态核验', '待确认'])
   return fields
 }
