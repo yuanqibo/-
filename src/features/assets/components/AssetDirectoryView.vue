@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQueryRaw, type LocationQueryValue } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type TableInstance } from 'element-plus'
 import { usePortalSession } from '../../../core/auth/portal-session'
 import { useTerminalMode } from '../../../core/auth/terminal-mode'
@@ -90,6 +90,9 @@ const receiveReturnTab = ref<ReceiveReturnTab>(props.mode === 'handover' ? 'hand
 const borrowReturnTab = ref<BorrowReturnTab>('borrow')
 const selected = ref<AssetRecord[]>([])
 const detail = ref<AssetRecord | null>(null)
+const operationContentDialogOpen = ref(false)
+const operationContentDialogTitle = ref('操作内容')
+const operationContentDialogText = ref('')
 const ADMIN_ADJUSTABLE_STATUSES = new Set([
   '领用待签字', '借用待签字', '交接待签字',
   '审批中', '领用审批中', '借用审批中', '交接审批中', '退库审批中', '归还审批中', '维修审批中'
@@ -485,6 +488,83 @@ const defaultReceiveAdvanced = () => ({ status: '', id: '', dateRange: null as D
 const defaultBorrowAdvanced = () => ({ status: '', id: '', handler: '', borrower: '', borrowDateRange: null as DateRange, expectedReturnDateRange: null as DateRange, assetId: '', sn: '', company: '', department: '', employeeCode: '', phone: '', email: '', location: '' })
 const assetAdvanced = reactive(defaultAssetAdvanced())
 const assetAdvancedDraft = reactive(defaultAssetAdvanced())
+
+const ASSET_LIST_QUERY_PARAM_KEYS = [
+  'q', 'page', 'size',
+  'fstatus', 'fcategory', 'ftype',
+  'fid', 'fname', 'fmodel', 'fsn', 'fowner', 'fdepartment', 'flocation', 'fsupplier', 'frisk', 'ftag'
+] as const
+const cloneAssetAdvanced = (value: AssetAdvancedState): AssetAdvancedState => ({
+  ...value,
+  status: [...value.status],
+  category: [...value.category],
+  type: [...value.type]
+})
+const queryText = (value: LocationQueryValue | LocationQueryValue[] | undefined): string =>
+  String((Array.isArray(value) ? value[0] : value) || '').trim()
+const queryTextList = (value: LocationQueryValue | LocationQueryValue[] | undefined): string[] =>
+  (Array.isArray(value) ? value : [value])
+    .flatMap((item) => String(item || '').split(','))
+    .map((item) => item.trim())
+    .filter(Boolean)
+const buildAssetListRouteQuery = (): LocationQueryRaw => {
+  const next: LocationQueryRaw = { ...route.query }
+  ASSET_LIST_QUERY_PARAM_KEYS.forEach((key) => { delete next[key] })
+  const keyword = query.value.trim()
+  if (keyword) next.q = keyword
+  if (page.value > 1) next.page = String(page.value)
+  if (pageSize.value !== 20) next.size = String(pageSize.value)
+  const multiValues: ReadonlyArray<[string, readonly string[]]> = [
+    ['fstatus', assetAdvanced.status],
+    ['fcategory', assetAdvanced.category],
+    ['ftype', assetAdvanced.type]
+  ]
+  multiValues.forEach(([key, values]) => {
+    const selected = values.map((value) => String(value || '').trim()).filter(Boolean)
+    if (selected.length) next[key] = selected
+  })
+  assetAdvancedTextFields.forEach(({ key }) => {
+    const value = String(assetAdvanced[key] || '').trim()
+    if (value) next[`f${key}`] = value
+  })
+  return next
+}
+const applyAssetListQuery = (): void => {
+  if (props.mode !== 'list') return
+  query.value = queryText(route.query.q)
+  const requestedPage = Number.parseInt(queryText(route.query.page), 10)
+  page.value = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1
+  pageSize.value = Number.parseInt(queryText(route.query.size), 10) === 50 ? 50 : 20
+  const next = defaultAssetAdvanced()
+  next.status = queryTextList(route.query.fstatus)
+  next.category = queryTextList(route.query.fcategory)
+  next.type = queryTextList(route.query.ftype)
+  assetAdvancedTextFields.forEach(({ key }) => { next[key] = queryText(route.query[`f${key}`]) })
+  Object.assign(assetAdvanced, next)
+  Object.assign(assetAdvancedDraft, cloneAssetAdvanced(next))
+}
+applyAssetListQuery()
+
+let assetListQuerySyncTimer: ReturnType<typeof setTimeout> | null = null
+const clearAssetListQuerySyncTimer = (): void => {
+  if (!assetListQuerySyncTimer) return
+  clearTimeout(assetListQuerySyncTimer)
+  assetListQuerySyncTimer = null
+}
+const routeQuerySignature = (value: Record<string, unknown>): string =>
+  JSON.stringify(Object.keys(value).sort().map((key) => [key, value[key]]))
+const syncAssetListQuery = (): void => {
+  if (props.mode !== 'list') return
+  const next = buildAssetListRouteQuery()
+  if (routeQuerySignature(next) === routeQuerySignature(route.query)) return
+  void router.replace({ path: route.path, query: next })
+}
+const scheduleAssetListQuerySync = (): void => {
+  if (props.mode !== 'list') return
+  clearAssetListQuerySyncTimer()
+  assetListQuerySyncTimer = setTimeout(syncAssetListQuery, 250)
+}
+watch([query, page, pageSize, assetAdvanced], scheduleAssetListQuerySync, { deep: true })
 const inboundAdvanced = reactive(defaultInboundAdvanced())
 const inboundAdvancedDraft = reactive(defaultInboundAdvanced())
 const receiveAdvanced = reactive(defaultReceiveAdvanced())
@@ -929,7 +1009,7 @@ const clearAdvanced = (): void => {
   advancedOpen.value = false
 }
 
-const returnToAssetList = async (): Promise<void> => {
+const returnToAssetList = async (preserveListState = false): Promise<void> => {
   // The detail drawer keeps a snapshot of the row that opened it. Close it for
   // every flow page, not only the main list, so a completed action can never
   // leave an old status (and its action buttons) on screen.
@@ -938,20 +1018,24 @@ const returnToAssetList = async (): Promise<void> => {
   // A newly committed receive/return row is inserted at the top of the ledger.
   // Stay on the first page so it is visible immediately instead of leaving the
   // operator on a later page until a manual reload resets the view.
-  page.value = 1
+  if (!preserveListState) page.value = 1
   if (props.mode !== 'list') return
 
-  // AssetListPage is cached. Clear its local view state before returning so a
-  // completed operation never leaves the operator in a previous person's view.
-  query.value = ''
-  status.value = '全部'
-  category.value = '全部'
-  Object.assign(assetAdvanced, defaultAssetAdvanced())
-  Object.assign(assetAdvancedDraft, defaultAssetAdvanced())
-  jumpPage.value = undefined
+  // Flow actions reset the list so the operator never lands in a previous
+  // person's view. Edit and batch-edit keep the current search, filters and page.
+  if (!preserveListState) {
+    query.value = ''
+    status.value = '全部'
+    category.value = '全部'
+    Object.assign(assetAdvanced, defaultAssetAdvanced())
+    Object.assign(assetAdvancedDraft, defaultAssetAdvanced())
+    jumpPage.value = undefined
+  }
   advancedOpen.value = false
 
-  await router.replace('/assets')
+  await router.replace(preserveListState
+    ? { path: '/assets', query: buildAssetListRouteQuery() }
+    : '/assets')
 }
 
 const createDraft = reactive<AssetDraft>({
@@ -1431,7 +1515,7 @@ const submitEdit = async (): Promise<void> => {
     await command(editAction.value, editIds.value, fields)
     editOpen.value = false
     selected.value = []
-    await returnToAssetList()
+    await returnToAssetList(true)
     ElMessage.success(editAction.value === 'edit' ? '资产已更新' : '批量修改已完成')
   }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '修改资产失败') }
@@ -2089,6 +2173,32 @@ const detailOperationRows = (item: AssetRecord): DetailOperationRow[] => {
     return right.order - left.order
   })
 }
+const openOperationContent = (row: DetailOperationRow): void => {
+  operationContentDialogTitle.value = `${row.action} ${row.time}`
+  operationContentDialogText.value = row.content
+  operationContentDialogOpen.value = true
+}
+const copyOperationContent = async (): Promise<void> => {
+  if (!operationContentDialogText.value.trim()) return
+  const text = `${operationContentDialogTitle.value}\n\n${operationContentDialogText.value}`
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = text
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      textarea.remove()
+    }
+    ElMessage.success('操作内容已复制')
+  } catch {
+    ElMessage.error('复制失败，请手动选择内容复制')
+  }
+}
 const terminateReceipt = async (item: AssetRecord): Promise<void> => {
   try {
     const isHandover = item.operationType === 'HANDOVER'
@@ -2118,7 +2228,10 @@ onMounted(() => {
   if (props.mode === 'list') void Promise.all([loadAssets(), loadOperations(), loadStore()])
   else void load()
 })
-onBeforeUnmount(clearCreateValidationTimer)
+onBeforeUnmount(() => {
+  clearCreateValidationTimer()
+  clearAssetListQuerySyncTimer()
+})
 </script>
 
 <template>
@@ -2421,7 +2534,7 @@ onBeforeUnmount(clearCreateValidationTimer)
             <label v-for="field in ([['供应商', detail.supplier], ['联系人', detail.supplierContact || detail.contact], ['联系方式', detail.supplierPhone || detail.contactPhone || detail.phone || detail.email], ['维保到期时间', detail.warrantyDate === '未设置' ? '' : detail.warrantyDate]] as Array<[string, unknown]>)" :key="field[0]" class="asset-detail-form-item"><span>{{ field[0] }}：</span><div class="asset-detail-readonly"><strong>{{ detailText(field[1]) }}</strong></div></label>
             <label class="asset-detail-form-item wide"><span>维保说明：</span><div class="asset-detail-readonly tall"><strong>{{ detailText(detail.maintenanceNote || detail.repairNote) }}</strong></div></label>
           </div></section>
-          <section class="asset-detail-section asset-detail-operations"><h3>操作记录</h3><div class="asset-detail-table-wrap"><table v-resizable-columns="'assets:detail:operations'" class="asset-detail-operation-table"><thead><tr><th>操作时间</th><th>操作人</th><th>渠道</th><th>操作类型</th><th>操作内容</th></tr></thead><tbody><tr v-for="(row, index) in detailOperationRows(detail)" :key="index"><td>{{ row.time }}</td><td>{{ row.operator }}</td><td>{{ row.channel }}</td><td>{{ row.action }}</td><td :title="row.content">{{ row.content }}</td></tr></tbody></table></div><div class="asset-detail-operation-footer"><span>共 {{ detailOperationRows(detail).length }} 条</span><button class="page-btn" type="button" disabled>‹</button><button class="page-btn active" type="button">1</button><button class="page-btn" type="button" disabled>›</button><el-select model-value="20" class="asset-page-size-select" aria-label="每页条数" disabled><el-option label="20 条/页" value="20" /></el-select></div></section>
+          <section class="asset-detail-section asset-detail-operations"><h3>操作记录</h3><div class="asset-detail-table-wrap"><table v-resizable-columns="'assets:detail:operations'" class="asset-detail-operation-table"><thead><tr><th>操作时间</th><th>操作人</th><th>渠道</th><th>操作类型</th><th>操作内容</th></tr></thead><tbody><tr v-for="(row, index) in detailOperationRows(detail)" :key="index"><td>{{ row.time }}</td><td>{{ row.operator }}</td><td>{{ row.channel }}</td><td>{{ row.action }}</td><td :title="row.content"><div class="asset-operation-content"><span class="asset-operation-content-text">{{ row.content }}</span><button v-if="row.content.length > 26" class="asset-operation-expand" type="button" aria-label="展开操作内容" @click.stop="openOperationContent(row)">展开</button></div></td></tr></tbody></table></div><div class="asset-detail-operation-footer"><span>共 {{ detailOperationRows(detail).length }} 条</span><button class="page-btn" type="button" disabled>‹</button><button class="page-btn active" type="button">1</button><button class="page-btn" type="button" disabled>›</button><el-select model-value="20" class="asset-page-size-select" aria-label="每页条数" disabled><el-option label="20 条/页" value="20" /></el-select></div></section>
         </div>
         <div class="asset-detail-footer-actions">
           <button v-if="detail.status === '空闲' && can('asset:item:receive')" class="table-action primary" type="button" @click="openAction(detail, 'receive')">领用</button>
@@ -2432,6 +2545,11 @@ onBeforeUnmount(clearCreateValidationTimer)
         </div>
       </div>
     </el-drawer>
+
+    <el-dialog v-model="operationContentDialogOpen" :title="operationContentDialogTitle" width="min(520px, 92vw)" append-to-body class="asset-operation-content-dialog">
+      <div class="asset-operation-content-detail">{{ operationContentDialogText }}</div>
+      <template #footer><el-button @click="copyOperationContent">复制</el-button><el-button type="primary" @click="operationContentDialogOpen = false">返回</el-button></template>
+    </el-dialog>
 
     <el-dialog v-model="pickerOpen" :title="`选择${actionLabel(pickerAction)}资产`" width="min(980px, 94vw)" append-to-body>
       <div class="asset-picker-toolbar"><span>共 {{ pickerCandidates.length }} 项可选资产</span></div>

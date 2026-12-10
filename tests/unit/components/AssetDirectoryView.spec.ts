@@ -1,21 +1,29 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 const useAssetsMock = vi.hoisted(() => vi.fn())
 const usePortalSessionMock = vi.hoisted(() => vi.fn())
 const useTerminalModeMock = vi.hoisted(() => vi.fn())
 const searchDirectoryPeopleMock = vi.hoisted(() => vi.fn())
+const routeMock = vi.hoisted(() => ({ path: '/assets', query: {} as Record<string, string | string[]> }))
+const replaceMock = vi.hoisted(() => vi.fn(() => Promise.resolve()))
 
 vi.mock('../../../src/features/assets/composables/useAssets', () => ({ useAssets: useAssetsMock }))
 vi.mock('../../../src/core/auth/portal-session', () => ({ usePortalSession: usePortalSessionMock }))
 vi.mock('../../../src/core/auth/terminal-mode', () => ({ useTerminalMode: useTerminalModeMock }))
 vi.mock('../../../src/features/assets/api/assets.api', () => ({ searchDirectoryPeople: searchDirectoryPeopleMock }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: {} }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() })
+  useRoute: () => routeMock,
+  useRouter: () => ({ push: vi.fn(), replace: replaceMock })
 }))
 
 import AssetDirectoryView from '../../../src/features/assets/components/AssetDirectoryView.vue'
+
+beforeEach(() => {
+  routeMock.path = '/assets'
+  routeMock.query = {}
+  replaceMock.mockClear()
+})
 
 const assets = Array.from({ length: 1832 }, (_, index) => ({
   id: `AST-${index + 1}`,
@@ -31,6 +39,18 @@ const operations = [
   { id: 'LY-1', type: 'RECEIVE', assetId: 'AST-1', status: '已完成', date: '2026-08-02', operator: '管理员', party: '张三', company: '示例公司', location: '办公室' },
   { id: 'TK-1', type: 'RETURN', assetId: 'AST-1', status: '已完成', date: '2026-08-03', operator: '管理员', party: '张三', company: '示例公司', location: '仓库' }
 ]
+
+const mountAssetList = async () => {
+  const wrapper = mount(AssetDirectoryView, {
+    props: { mode: 'list' },
+    global: {
+      stubs: { ElAlert: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElSelect: true, ElOption: true, ElDrawer: true, ElDialog: true, ElTable: true, ElTableColumn: true, ElPagination: true, ElForm: true, ElFormItem: true, ElInput: true, ElInputNumber: true, ElDatePicker: true, ElAutocomplete: true, ElButton: true, ElCheckbox: true, ElCheckboxGroup: true, ElRadio: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElTreeSelect: true, ElTooltip: true, ElIcon: true, ElAvatar: true, ElEmpty: true, ElResult: true, ElProgress: true, ElSkeleton: true, ElSwitch: true, ElTabs: true, ElTabPane: true, ElTag: true },
+      directives: { loading: {}, 'resizable-columns': {} }
+    }
+  })
+  await wrapper.vm.$nextTick()
+  return wrapper
+}
 
 describe('asset directory render smoke', () => {
   it.each(['inbound', 'receive-return'] as const)('mounts %s with production-shaped data', async (mode) => {
@@ -519,8 +539,14 @@ describe('asset directory render smoke', () => {
       openEdit: (items: Array<typeof editAsset>) => Promise<void>
       submitEdit: () => Promise<void>
       editForm: { purchaseDate: string; sn: string; image?: string; financeCode: string }
+      query: string
+      status: string
+      category: string
     } } }).$.setupState
     state.authorizedAdministrators = [{ subject: 'admin', name: '管理员', company: '示例公司', department: '运维技术部' }]
+    state.query = '待编辑'
+    state.status = '领用'
+    state.category = 'IT设备'
 
     await state.openEdit([editAsset])
     expect(state.editForm.purchaseDate).toBe('2026-08-01')
@@ -537,6 +563,86 @@ describe('asset directory render smoke', () => {
     expect(command).toHaveBeenCalledWith('edit', ['AST-EDIT-1'], expect.objectContaining({
       purchaseDate: '', sn: 'SN-EDITED', financeCode: 'FIN-EDITED', image: 'data:image/png;base64,iVBORw0KGgo='
     }))
+    expect(state.query).toBe('待编辑')
+    expect(state.status).toBe('领用')
+    expect(state.category).toBe('IT设备')
+    expect(replaceMock).toHaveBeenLastCalledWith({
+      path: '/assets',
+      query: expect.objectContaining({ q: '待编辑' })
+    })
+    wrapper.unmount()
+  })
+
+  it('restores the list state from URL query parameters', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    routeMock.query = { q: '资产1', page: '2', size: '50', fcategory: ['IT设备'], fowner: '张三' }
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: assets }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:item:advancedSearch', 'asset:item:columnSettings'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = await mountAssetList()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      query: string
+      page: number
+      pageSize: number
+      assetAdvanced: { category: string[]; owner: string }
+    } } }).$.setupState
+    expect(state.query).toBe('资产1')
+    expect(state.page).toBe(2)
+    expect(state.pageSize).toBe(50)
+    expect(state.assetAdvanced.category).toEqual(['IT设备'])
+    expect(state.assetAdvanced.owner).toBe('张三')
+    expect((wrapper.find('input[aria-label="搜索资产"]').element as HTMLInputElement).value).toBe('资产1')
+    wrapper.unmount()
+  })
+
+  it('writes the active search and filters back to the URL', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: assets }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:item:advancedSearch', 'asset:item:columnSettings'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = await mountAssetList()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      query: string
+      assetAdvanced: { category: string[] }
+      syncAssetListQuery: () => void
+    } } }).$.setupState
+    state.query = '显示器'
+    state.assetAdvanced.category = ['IT设备']
+    state.syncAssetListQuery()
+    expect(replaceMock).toHaveBeenLastCalledWith({
+      path: '/assets',
+      query: expect.objectContaining({ q: '显示器', fcategory: ['IT设备'] })
+    })
+    wrapper.unmount()
+  })
+
+  it('keeps the original operation content when opening the detail dialog', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: assets }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = await mountAssetList()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      openOperationContent: (row: { action: string; time: string; content: string }) => void
+      operationContentDialogTitle: string
+      operationContentDialogText: string
+    } } }).$.setupState
+    const content = '【资产编号】060100026；【资产名称】笔记本电脑；【所在位置】新加坡；资产进入资产台账'
+    state.openOperationContent({ action: '资产编辑', time: '2026-12-09 20:52', content })
+    expect(state.operationContentDialogTitle).toBe('资产编辑 2026-12-09 20:52')
+    expect(state.operationContentDialogText).toBe(content)
     wrapper.unmount()
   })
 })
