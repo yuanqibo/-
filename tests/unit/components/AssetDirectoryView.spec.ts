@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { ElMessageBox } from 'element-plus'
 
 const useAssetsMock = vi.hoisted(() => vi.fn())
 const usePortalSessionMock = vi.hoisted(() => vi.fn())
@@ -643,6 +644,85 @@ describe('asset directory render smoke', () => {
     state.openOperationContent({ action: '资产编辑', time: '2026-12-09 20:52', content })
     expect(state.operationContentDialogTitle).toBe('资产编辑 2026-12-09 20:52')
     expect(state.operationContentDialogText).toBe(content)
+    wrapper.unmount()
+  })
+
+  it('blocks single edit for multi-selection and opens batch edit separately', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const batchAssets = [assets[0], assets[1]]
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: batchAssets }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command: vi.fn()
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:item:update', 'asset:item:batchUpdate'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = await mountAssetList()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      authorizedAdministrators: Array<{ subject: string; name: string; company: string; department: string }>
+      openEdit: (items: Array<(typeof assets)[number]>, batch?: boolean) => Promise<void>
+      editOpen: boolean
+      editAction: 'edit' | 'batch-edit'
+      editIds: string[]
+      batchEditUsageCount: number
+      batchEditUsageLockedCount: number
+      batchEditUsageHint: string
+    } } }).$.setupState
+    state.authorizedAdministrators = [{ subject: 'admin', name: '管理员', company: '示例公司', department: '运维技术部' }]
+
+    await state.openEdit(batchAssets)
+    expect(state.editOpen).toBe(false)
+
+    await state.openEdit(batchAssets, true)
+    expect(state.editOpen).toBe(true)
+    expect(state.editAction).toBe('batch-edit')
+    expect(state.editIds).toEqual(['AST-1', 'AST-2'])
+    expect(state.batchEditUsageCount).toBe(1)
+    expect(state.batchEditUsageLockedCount).toBe(1)
+    expect(state.batchEditUsageHint).toContain('只对 1 个在用资产生效')
+    wrapper.unmount()
+  })
+
+  it('submits only supported fields for batch edit after confirmation', async () => {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: () => null, setItem: () => {}, removeItem: () => {} } })
+    const command = vi.fn().mockResolvedValue(undefined)
+    const batchAssets = [assets[0], assets[1]]
+    useAssetsMock.mockReturnValue({
+      state: { loading: false, errorMessage: '' }, assets: { value: batchAssets }, operations: { value: [] },
+      business: { value: { requests: [] } }, store: { value: { assetCategoryTree: [], assetLocationTree: [] } },
+      load: vi.fn(), loadAssets: vi.fn(), loadOperations: vi.fn(), loadStore: vi.fn(), create: vi.fn(), copy: vi.fn(), importMany: vi.fn(), replaceAll: vi.fn(), command
+    })
+    usePortalSessionMock.mockReturnValue({ user: { value: { name: '管理员', company: '示例公司', permissionCodes: ['asset:item:view', 'asset:item:update', 'asset:item:batchUpdate'] } } })
+    useTerminalModeMock.mockReturnValue({ isEmployeeTerminal: { value: false } })
+    const wrapper = await mountAssetList()
+    const state = (wrapper.vm as unknown as { $: { setupState: {
+      authorizedAdministrators: Array<{ subject: string; name: string; company: string; department: string }>
+      openEdit: (items: Array<(typeof assets)[number]>, batch?: boolean) => Promise<void>
+      submitEdit: () => Promise<void>
+      editForm: { company: string; department: string; name: string; condition: string }
+    } } }).$.setupState
+    state.authorizedAdministrators = [{ subject: 'admin', name: '管理员', company: '示例公司', department: '运维技术部' }]
+    await state.openEdit(batchAssets, true)
+    state.editForm.company = '新公司'
+    state.editForm.department = '新部门'
+    state.editForm.name = '不应提交'
+    state.editForm.condition = '故障'
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as never)
+
+    await state.submitEdit()
+
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining('已选 2 个资产'),
+      '确认批量修改',
+      expect.objectContaining({ confirmButtonText: '确认修改' })
+    )
+    expect(command).toHaveBeenCalledWith('batch-edit', ['AST-1', 'AST-2'], expect.objectContaining({
+      company: '新公司', department: '新部门'
+    }))
+    const fields = command.mock.calls[0][2] as Record<string, unknown>
+    expect(fields).not.toHaveProperty('name')
+    expect(fields).not.toHaveProperty('condition')
+    confirm.mockRestore()
     wrapper.unmount()
   })
 })

@@ -1463,8 +1463,33 @@ const EDIT_SUBMIT_FIELDS = new Set<keyof EditForm>([
   'name', 'category', 'company', 'department', 'ownerCompany', 'location', 'custodian', 'brand', 'model', 'sn', 'image',
   'price', 'purchaseDate', 'purchaseMethod', 'orderNo', 'unit', 'rent', 'financeCode', 'note'
 ])
+const BATCH_EDIT_FIELD_LABELS: Partial<Record<keyof EditForm, string>> = {
+  company: '使用公司',
+  department: '使用部门',
+  location: '所在位置',
+  custodian: '管理员',
+  category: '资产分类',
+  brand: '品牌',
+  ownerCompany: '所属/承租公司',
+  purchaseDate: '购置/起租日期',
+  purchaseMethod: '购置方式',
+  unit: '计量单位',
+  orderNo: '订单号',
+  note: '备注'
+}
+const BATCH_EDIT_FIELDS = new Set<string>(Object.keys(BATCH_EDIT_FIELD_LABELS))
 const editForm = reactive<EditForm>(emptyEditForm())
 const editSource = computed(() => assets.value.find((item) => item.id === editIds.value[0]))
+const BATCH_USAGE_UNAVAILABLE_STATUSES = new Set(['空闲', '闲置', '上架', '待验收', '处置中', '已处置', '已报废'])
+const batchEditAssets = computed(() => assets.value.filter((item) => editIds.value.includes(item.id)))
+const batchEditUsageCount = computed(() => batchEditAssets.value.filter((item) => !BATCH_USAGE_UNAVAILABLE_STATUSES.has(item.status || item.condition || '')).length)
+const batchEditUsageLockedCount = computed(() => batchEditAssets.value.length - batchEditUsageCount.value)
+const batchEditUsageHint = computed(() => {
+  if (editAction.value !== 'batch-edit' || !batchEditAssets.value.length) return ''
+  if (!batchEditUsageCount.value) return '所选资产均为空闲或处置状态，使用公司/使用部门由领用流程决定，本次不适用。'
+  if (!batchEditUsageLockedCount.value) return `使用公司/使用部门将同步更新到已选的 ${batchEditUsageCount.value} 个在用资产。`
+  return `使用公司/使用部门只对 ${batchEditUsageCount.value} 个在用资产生效；其余 ${batchEditUsageLockedCount.value} 个空闲或处置资产不适用。`
+})
 const resetEditForm = (source?: AssetRecord): void => {
   const form = emptyEditForm()
   if (source) {
@@ -1481,6 +1506,10 @@ const resetEditForm = (source?: AssetRecord): void => {
 }
 const openEdit = async (items: AssetRecord[], batch = false): Promise<void> => {
   if (!items.length) { ElMessage.warning('请先选择资产'); return }
+  if (!batch && items.length !== 1) {
+    ElMessage.warning('多选资产请使用“批量修改”，单条修改一次只能处理 1 个资产')
+    return
+  }
   await Promise.all([loadStore(), loadAuthorizedAdministrators()])
   editAction.value = batch ? 'batch-edit' : 'edit'
   editIds.value = items.map((item) => item.id)
@@ -1488,6 +1517,17 @@ const openEdit = async (items: AssetRecord[], batch = false): Promise<void> => {
   resetEditForm(batch ? undefined : source)
   editForm.location = normalizeLocation(editForm.location)
   editOpen.value = true
+}
+const openSingleEdit = async (): Promise<void> => {
+  if (selected.value.length !== 1) {
+    ElMessage.warning(selected.value.length > 1 ? '多选资产请使用“批量修改”' : '请先选择 1 个资产')
+    return
+  }
+  await openEdit(selected.value)
+}
+const openBatchEdit = async (): Promise<void> => {
+  if (!selected.value.length) { ElMessage.warning('请先勾选要批量修改的资产'); return }
+  await openEdit(selected.value, true)
 }
 const submitEdit = async (): Promise<void> => {
   editForm.location = normalizeLocation(editForm.location)
@@ -1497,7 +1537,7 @@ const submitEdit = async (): Promise<void> => {
     ElMessage.warning('所在位置已不在位置目录中，请重新选择')
     return
   }
-  const allowedBatchFields = new Set(['company', 'department', 'condition', 'location', 'purchaseMethod', 'note'])
+  const allowedBatchFields = BATCH_EDIT_FIELDS
   const entries = Object.entries(editForm).filter(([key, value]) =>
     (editAction.value === 'edit' ? EDIT_SUBMIT_FIELDS.has(key as keyof EditForm) : allowedBatchFields.has(key))
     && (editAction.value === 'edit' || value !== '' && value !== null && value !== undefined)
@@ -1507,6 +1547,20 @@ const submitEdit = async (): Promise<void> => {
     return
   }
   if (editAction.value === 'batch-edit' && !entries.length) { ElMessage.warning('请至少填写一个修改字段'); return }
+  if (editAction.value === 'batch-edit') {
+    const summary = entries.map(([key, value]) => {
+      const text = String(value ?? '').trim()
+      return `${BATCH_EDIT_FIELD_LABELS[key as keyof EditForm] ?? key}=${text.length > 24 ? `${text.slice(0, 24)}…` : text}`
+    }).join('；')
+    try {
+      await ElMessageBox.confirm(
+        `将对已选 ${editIds.value.length} 个资产统一修改：${summary}。未填写的字段保持不变。${batchEditUsageHint.value ? `\n${batchEditUsageHint.value}` : ''}`,
+        '确认批量修改',
+        { type: 'warning', confirmButtonText: '确认修改', cancelButtonText: '取消' }
+      )
+    } catch { return }
+  }
+  const targetCount = editIds.value.length
   submitting.value = true
   try {
     const fields = Object.fromEntries(entries)
@@ -1516,7 +1570,7 @@ const submitEdit = async (): Promise<void> => {
     editOpen.value = false
     selected.value = []
     await returnToAssetList(true)
-    ElMessage.success(editAction.value === 'edit' ? '资产已更新' : '批量修改已完成')
+    ElMessage.success(editAction.value === 'edit' ? '资产已更新' : `已批量更新 ${targetCount} 个资产`)
   }
   catch (error) { ElMessage.error(error instanceof Error ? error.message : '修改资产失败') }
   finally { submitting.value = false }
@@ -2257,10 +2311,10 @@ onBeforeUnmount(() => {
           <el-dropdown placement="bottom-start" trigger="click">
             <button class="table-action has-caret" type="button">编辑<span class="action-caret" aria-hidden="true"></span></button>
             <template #dropdown><el-dropdown-menu>
-              <el-dropdown-item v-if="can('asset:item:update')" @click="openEdit(selected)">修改</el-dropdown-item>
+              <el-dropdown-item v-if="can('asset:item:update')" :disabled="selected.length !== 1" @click="openSingleEdit">修改</el-dropdown-item>
               <el-dropdown-item v-if="can('asset:item:delete')" @click="removeAssets(selected)">删除</el-dropdown-item>
               <el-dropdown-item v-if="can('asset:item:copy')" @click="selected[0] ? openCreate(selected[0]) : ElMessage.warning('请先选择资产')">复制资产</el-dropdown-item>
-              <el-dropdown-item v-if="can('asset:item:batchUpdate')" @click="openEdit(selected, true)">批量修改</el-dropdown-item>
+              <el-dropdown-item v-if="can('asset:item:batchUpdate')" :disabled="!selected.length" @click="openBatchEdit">批量修改</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
           <el-dropdown placement="bottom-start" trigger="click">
@@ -2646,6 +2700,9 @@ onBeforeUnmount(() => {
     </el-dialog>
 
     <el-dialog v-model="editOpen" :title="editAction === 'edit' ? '编辑资产' : '批量修改资产'" width="min(1240px, 96vw)" class="asset-dialog asset-flow-dialog" :class="{ 'asset-edit-dialog': editAction === 'edit' }" append-to-body>
+      <el-alert v-if="editAction === 'batch-edit'" class="asset-batch-edit-hint" type="info" :closable="false" show-icon title="只修改填写的字段，留空保持不变。名称、型号、序列号、金额、租金和财务系统编码等标识或金额字段不支持批量修改。" />
+      <div v-if="editAction === 'batch-edit'" class="asset-batch-edit-summary">已选 {{ editIds.length }} 个资产</div>
+      <p v-if="editAction === 'batch-edit' && batchEditUsageHint" class="asset-batch-edit-usage-hint">{{ batchEditUsageHint }}</p>
       <el-form label-position="left" class="asset-create-form asset-edit-form">
         <template v-if="editAction === 'edit'">
           <section class="asset-form-section">
@@ -2698,17 +2755,23 @@ onBeforeUnmount(() => {
         </template>
         <section v-else class="asset-form-section">
           <div class="asset-form-section-head"><h3>批量修改</h3></div>
-          <div class="asset-form-grid">
-            <el-form-item class="field" label="使用公司"><el-select v-model="editForm.company" :class="{ 'has-value': Boolean(editForm.company) }" clearable filterable allow-create placement="bottom-start" placeholder="不修改"><el-option v-for="item in formCompanies" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-            <el-form-item class="field" label="使用部门"><el-select v-model="editForm.department" :class="{ 'has-value': Boolean(editForm.department) }" clearable filterable allow-create placement="bottom-start" placeholder="不修改"><el-option v-for="item in formDepartments" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-            <el-form-item class="field" label="资产状况"><el-select v-model="editForm.condition" :class="{ 'has-value': Boolean(editForm.condition) }" clearable placement="bottom-start" placeholder="不修改"><el-option v-for="item in assetConditions" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-            <el-form-item class="field" label="所在位置"><el-select v-model="editForm.location" :class="{ 'has-value': Boolean(editForm.location) }" clearable filterable placement="bottom-start" placeholder="不修改"><el-option v-for="item in managedLocations" :key="item.value" :label="item.label" :value="item.value" /></el-select></el-form-item>
-            <el-form-item class="field" label="购置方式"><el-select v-model="editForm.purchaseMethod" :class="{ 'has-value': Boolean(editForm.purchaseMethod) }" clearable placement="bottom-start" placeholder="不修改"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
-            <el-form-item class="field" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="2" placeholder="不修改" /></el-form-item>
+          <div class="asset-form-grid asset-batch-edit-grid">
+            <el-form-item class="field" label="使用公司"><el-select v-model="editForm.company" :disabled="!batchEditUsageCount" :class="{ 'has-value': Boolean(editForm.company) }" clearable filterable allow-create placement="bottom-start"><el-option v-for="item in formCompanies" :key="item" :label="item" :value="item" /></el-select></el-form-item>
+            <el-form-item class="field" label="使用部门"><el-select v-model="editForm.department" :disabled="!batchEditUsageCount" :class="{ 'has-value': Boolean(editForm.department) }" clearable filterable allow-create placement="bottom-start"><el-option v-for="item in formDepartments" :key="item" :label="item" :value="item" /></el-select></el-form-item>
+            <el-form-item class="field" label="所在位置"><el-tree-select v-model="editForm.location" class="asset-catalog-tree-select" :class="{ 'has-value': Boolean(editForm.location) }" popper-class="asset-catalog-tree-select-popper" :data="managedLocationTree" node-key="value" filterable check-strictly :default-expand-all="false" :default-expanded-keys="[]" :render-after-expand="false" placement="bottom-start" /></el-form-item>
+            <el-form-item class="field" label="管理员"><el-select v-model="editForm.custodian" :class="{ 'has-value': Boolean(editForm.custodian) }" filterable clearable :loading="authorizedAdministratorsLoading" placement="bottom-start"><el-option v-for="item in formAdministrators" :key="item" :label="item" :value="item" /></el-select></el-form-item>
+            <el-form-item class="field" label="资产分类"><el-tree-select v-model="editForm.category" class="asset-catalog-tree-select" :class="{ 'has-value': Boolean(editForm.category) }" popper-class="asset-catalog-tree-select-popper" :data="managedCategoryTree" node-key="value" filterable :default-expand-all="false" :default-expanded-keys="[]" :render-after-expand="false" placement="bottom-start" @change="applyCategoryDefaults($event, editForm)" /></el-form-item>
+            <el-form-item class="field" label="品牌"><el-input v-model="editForm.brand" /></el-form-item>
+            <el-form-item class="field" label="所属/承租公司"><el-select v-model="editForm.ownerCompany" :class="{ 'has-value': Boolean(editForm.ownerCompany) }" clearable filterable allow-create placement="bottom-start"><el-option v-for="item in formCompanies" :key="item" :label="item" :value="item" /></el-select></el-form-item>
+            <el-form-item class="field" label="购置/起租日期"><el-date-picker v-model="editForm.purchaseDate" value-format="YYYY-MM-DD" placeholder="" /></el-form-item>
+            <el-form-item class="field" label="购置方式"><el-select v-model="editForm.purchaseMethod" :class="{ 'has-value': Boolean(editForm.purchaseMethod) }" clearable placement="bottom-start"><el-option v-for="item in purchaseMethods" :key="item" :label="item" :value="item" /></el-select></el-form-item>
+            <el-form-item class="field" label="计量单位"><el-input v-model="editForm.unit" /></el-form-item>
+            <el-form-item class="field" label="订单号"><el-input v-model="editForm.orderNo" /></el-form-item>
+            <el-form-item class="field" label="备注"><el-input v-model="editForm.note" type="textarea" :rows="3" resize="none" /></el-form-item>
           </div>
         </section>
         <section v-if="editAction === 'batch-edit'" class="asset-flow-section">
-          <div class="asset-flow-tabs"><span>资产详情</span></div>
+          <div class="asset-flow-tabs asset-batch-detail-tabs"><span>资产详情</span></div>
           <div class="asset-flow-table-wrap"><table v-resizable-columns="'assets:edit:selected'" class="asset-flow-table"><thead><tr><th>资产编码</th><th>资产分类</th><th>资产名称</th><th>品牌</th><th>型号</th><th>设备序列号</th><th>金额</th><th>所属/承租公司</th><th>使用公司</th><th>使用部门</th><th>所在位置</th><th>使用人</th><th>管理员</th><th>购置方式</th><th>备注</th></tr></thead><tbody><tr v-for="item in assets.filter((asset) => editIds.includes(asset.id))" :key="item.id"><td><span class="asset-code-text">{{ displayAssetCode(item) }}</span></td><td>{{ item.category || '-' }}</td><td>{{ item.name }}</td><td>{{ item.brand || '-' }}</td><td>{{ item.model || '-' }}</td><td>{{ item.sn || '-' }}</td><td>{{ item.price || 0 }}</td><td>{{ item.ownerCompany || item.company || '-' }}</td><td>{{ item.company || '-' }}</td><td>{{ item.department || '-' }}</td><td>{{ item.location || '-' }}</td><td>{{ item.owner || '-' }}</td><td>{{ item.custodian || '-' }}</td><td>{{ item.purchaseMethod || '-' }}</td><td>{{ item.note || '-' }}</td></tr></tbody></table></div>
         </section>
       </el-form>

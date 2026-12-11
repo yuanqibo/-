@@ -38,6 +38,8 @@ src/
 - ECP 账号管理 workspace 由 SDK 直接注册 `/workspace` 路由并作为完整页面渲染，不再经过本地页面壳或 iframe 桥接。
 - `vue-tsc --noEmit` 同时校验 TypeScript 与 Vue 模板类型。
 - 资产列表通过 SSE 信号加增量接口保持同步；命令完成后先更新本地行，再以提交后的快照校准，避免旧快照覆盖新状态。
+- 资产编辑命令分为单条 `edit` 和批量 `batch-edit`：`edit` 一次只接受 1 个资产，`batch-edit` 只接受 `company`、`department`、`location`、`custodian`、`category`、`brand`、`ownerCompany`、`purchaseDate`、`purchaseMethod`、`unit`、`note`，避免多选误写名称、型号、序列号、金额、租金和财务系统编码等标识或金额字段。
+- 资产编辑/批量修改弹窗使用响应式栅格：宽屏三列，`≤1180px` 两列，`≤560px` 单列；弹窗高度受视口约束，正文独立滚动、底部操作区固定，避免窄屏或侧边栏展开时字段和按钮被截断。
 - 标签二维码内容由 `assetLabelScanText` 统一生成，包含资产编码、资产名称、序列号（有值时）和资产位置（有值时）。
 
 ## 后端分层

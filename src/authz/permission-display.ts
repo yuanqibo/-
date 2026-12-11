@@ -29,7 +29,7 @@ const exactPermissionNames: Record<string, string> = {
   'asset:item:borrowReturn': '归还借用资产',
   'asset:item:handover': '交接资产',
   'asset:item:copy': '复制资产',
-  'asset:item:batchUpdate': '批量编辑资产',
+  'asset:item:batchUpdate': '批量修改资产',
   'asset:item:assetImport': '导入新增资产',
   'asset:item:updateImport': '导入更新资产',
   'asset:item:receiveImport': '导入领用资产',

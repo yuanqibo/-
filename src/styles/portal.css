@@ -16953,6 +16953,40 @@ body.is-resizing-column * {
   padding-top: 8px;
 }
 
+.asset-batch-edit-hint {
+  margin-bottom: 14px;
+}
+
+.asset-batch-edit-summary {
+  margin: 0 0 6px;
+  color: #475569;
+  font-size: 13px;
+}
+
+.asset-batch-edit-usage-hint {
+  margin: 0 0 14px;
+  color: #b45309;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.asset-batch-edit-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 20px;
+}
+
+.asset-flow-tabs.asset-batch-detail-tabs span {
+  border-bottom: 0;
+}
+
+.asset-batch-edit-grid textarea {
+  resize: none;
+}
+
+.asset-batch-edit-grid .el-select__placeholder.is-transparent {
+  visibility: hidden;
+}
+
 /* Keep asset entry and editing grids compact, with a consistent field width. */
 .asset-create-dialog,
 .asset-edit-dialog {
@@ -20687,4 +20721,72 @@ body:has(.mobile-self-service-page) {
   .stocktake-employee-count-field,
   .stocktake-employee-serial { max-width: none; }
   .stocktake-employee-ownership { align-items: flex-start; flex-direction: column; gap: 10px; }
+}
+
+/* Batch edit keeps two usable columns on narrow laptops/tablets instead of
+   collapsing every control into one oversized full-width field. */
+@media (max-width: 1180px) {
+  .asset-batch-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .el-dialog.asset-dialog,
+  .asset-create-dialog,
+  .asset-edit-dialog {
+    max-height: calc(100vh - 32px);
+    margin-top: 16px;
+    margin-bottom: 16px;
+  }
+}
+
+@media (max-width: 780px) {
+  .asset-batch-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px;
+  }
+
+  .asset-batch-edit-grid .field,
+  .asset-batch-edit-grid .field.wide,
+  .asset-batch-edit-grid .field.full {
+    grid-column: auto;
+  }
+
+  .el-dialog.asset-dialog,
+  .asset-create-dialog,
+  .asset-edit-dialog {
+    max-height: calc(100vh - 20px);
+    margin-top: 10px;
+    margin-bottom: 10px;
+  }
+
+  .asset-dialog .el-dialog__header,
+  .asset-create-dialog .el-dialog__header,
+  .asset-edit-dialog .el-dialog__header {
+    padding: 14px 16px;
+  }
+
+  .asset-dialog .el-dialog__body,
+  .asset-create-dialog .el-dialog__body,
+  .asset-edit-dialog .el-dialog__body {
+    padding: 16px;
+    overscroll-behavior: contain;
+  }
+
+  .asset-dialog .el-dialog__footer,
+  .asset-create-dialog .el-dialog__footer,
+  .asset-edit-dialog .el-dialog__footer {
+    padding: 12px 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .asset-batch-edit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .asset-batch-edit-grid .field,
+  .asset-batch-edit-grid .field.wide,
+  .asset-batch-edit-grid .field.full {
+    grid-column: 1 / -1;
+  }
 }

@@ -771,6 +771,9 @@ public class AssetService {
         }
         Set<String> requestedIds = new LinkedHashSet<>(assetIds);
         if (requestedIds.size() != assetIds.size()) throw new IllegalArgumentException("Asset command contains duplicate asset ids");
+        if ("edit".equals(action) && requestedIds.size() != 1) {
+            throw new IllegalArgumentException("单条编辑一次只能修改一个资产，多选请使用批量修改");
+        }
         Map<String, JsonNode> importOperations = isImportAction(action)
             ? importOperations(requestedIds, fields)
             : Map.of();
@@ -1261,13 +1264,23 @@ public class AssetService {
                     throw new IllegalArgumentException(
                         "Workflow fields must be changed through a dedicated asset command: " + suppliedForbiddenFields);
                 }
-                Set<String> allowed = new java.util.LinkedHashSet<>(Set.of("company", "companyUnionId",
-                    "department", "departmentUnionId", "name", "category", "type", "custodian", "brand", "model",
-                    "ownerCompany", "location", "price", "purchaseDate", "purchaseMethod", "orderNo", "unit", "rent",
-                    "financeCode", "note"));
-                if ("edit".equals(action)) {
-                    allowed.add("sn");
-                    allowed.add("image");
+                Set<String> allowed;
+                if ("batch-edit".equals(action)) {
+                    allowed = new java.util.LinkedHashSet<>(Set.of(
+                        "company", "department", "location", "custodian", "category", "brand", "ownerCompany",
+                        "purchaseDate", "purchaseMethod", "unit", "orderNo", "note"));
+                    Set<String> unsupported = new java.util.LinkedHashSet<>();
+                    fields.fieldNames().forEachRemaining(field -> {
+                        if (!"date".equals(field) && !allowed.contains(field)) unsupported.add(field);
+                    });
+                    if (!unsupported.isEmpty()) {
+                        throw new IllegalArgumentException("批量修改不支持字段: " + unsupported);
+                    }
+                } else {
+                    allowed = new java.util.LinkedHashSet<>(Set.of("company", "companyUnionId",
+                        "department", "departmentUnionId", "name", "category", "type", "custodian", "brand", "model",
+                        "ownerCompany", "location", "price", "purchaseDate", "purchaseMethod", "orderNo", "unit", "rent",
+                        "financeCode", "note", "sn", "image"));
                     if (fields.has("image")) validateAssetImage(fields);
                 }
                 allowed.forEach(field -> {
