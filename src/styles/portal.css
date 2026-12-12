@@ -9349,6 +9349,14 @@ button.self-service-category-chip.more:hover {
   flex: 0 0 auto;
 }
 
+.approval-oa-withdraw-tag {
+  cursor: help;
+}
+
+.approval-oa-withdraw-alert {
+  margin-bottom: 16px;
+}
+
 .approval-detail-drawer {
   width: min(1120px, 96vw);
 }

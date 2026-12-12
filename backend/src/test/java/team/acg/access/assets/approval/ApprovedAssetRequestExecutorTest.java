@@ -15,9 +15,13 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -40,7 +44,7 @@ class ApprovedAssetRequestExecutorTest {
         verify(assets).requireApprovalReservationForApprovedRequest(
             List.of("A-1"), "", Set.of("空闲", "领用审批中"));
         verify(assets).releaseApprovalReservation(List.of("A-1"), "");
-        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture());
+        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture(), eq(true));
         verifyNoInteractions(parties);
         assertThat(fields.getValue().path("receiver").asText()).isEqualTo("李雷");
         assertThat(fields.getValue().path("receiverSubject").asText()).isEqualTo("user-1");
@@ -64,7 +68,7 @@ class ApprovedAssetRequestExecutorTest {
         executor.execute(request, ApprovedAssetRequestExecutor.Operator.oa());
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
-        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture());
+        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture(), eq(true));
         assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
         assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("user-1");
         assertThat(fields.getValue().path("approver").asText()).isEqualTo("OA审批");
@@ -88,7 +92,7 @@ class ApprovedAssetRequestExecutorTest {
             "费翔", "feixiang", "applicant-sub", "applicant-sub"));
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
-        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture());
+        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture(), eq(true));
         assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
         assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("user-1");
         assertThat(fields.getValue().path("approver").asText()).isEqualTo("费翔");
@@ -113,7 +117,7 @@ class ApprovedAssetRequestExecutorTest {
             "李雷", "lilei", "user-1", "account-1"));
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
-        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture());
+        verify(assets).execute(eq("receive"), eq(List.of("A-1")), fields.capture(), eq(true));
         assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
         assertThat(fields.getValue().path("approver").asText()).isEqualTo("系统自动审批");
         assertThat(fields.getValue().path("approverSubject").asText()).isEmpty();
@@ -138,7 +142,7 @@ class ApprovedAssetRequestExecutorTest {
             "郁嘉诚", "yujiacheng", "applicant-sub", "applicant-sub"));
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
-        verify(assets).execute(eq("handover"), eq(List.of("A-1")), fields.capture());
+        verify(assets).execute(eq("handover"), eq(List.of("A-1")), fields.capture(), eq(true));
         assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
         assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("user-1");
         assertThat(fields.getValue().path("approver").asText()).isEqualTo("郁嘉诚");
@@ -162,7 +166,7 @@ class ApprovedAssetRequestExecutorTest {
             "宋晓青", "songxiaoqing", "applicant-sub", "applicant-sub"));
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
-        verify(assets).execute(eq("return"), eq(List.of("A-1")), fields.capture());
+        verify(assets).execute(eq("return"), eq(List.of("A-1")), fields.capture(), eq(true));
         assertThat(fields.getValue().path("operator").asText()).isEqualTo("李雷");
         assertThat(fields.getValue().path("operatorSubject").asText()).isEqualTo("user-1");
         assertThat(fields.getValue().path("approver").asText()).isEqualTo("宋晓青");
@@ -187,7 +191,7 @@ class ApprovedAssetRequestExecutorTest {
         verify(assets).requireApprovalReservationForApprovedRequest(
             List.of("A-1"), "", Set.of("空闲", "借用审批中"));
         verify(assets).releaseApprovalReservation(List.of("A-1"), "");
-        verify(assets).execute(eq("borrow"), eq(List.of("A-1")), fields.capture());
+        verify(assets).execute(eq("borrow"), eq(List.of("A-1")), fields.capture(), eq(true));
         verifyNoInteractions(parties);
         assertThat(fields.getValue().path("borrower").asText()).isEqualTo("李雷");
         assertThat(fields.getValue().path("borrowerSubject").asText()).isEqualTo("user-1");
@@ -213,7 +217,7 @@ class ApprovedAssetRequestExecutorTest {
         verify(assets).requireOwnedForApprovedRequest(List.of("A-1"), Set.of("account-1", "user-1"),
             Set.of("领用", "借用", "借用中"));
         verify(parties).normalizeCommand(eq("handover"), any(ObjectNode.class));
-        verify(assets).execute(eq("handover"), eq(List.of("A-1")), any(ObjectNode.class));
+        verify(assets).execute(eq("handover"), eq(List.of("A-1")), any(ObjectNode.class), eq(true));
     }
 
     @Test
@@ -230,7 +234,7 @@ class ApprovedAssetRequestExecutorTest {
         request.put("handoverDate", "2026-07-21");
         request.put("handoverType", "员工交接");
         ObjectNode executed = mapper.createObjectNode().put("id", "A-1").put("assetCode", "ACG-001");
-        when(assets.execute(eq("handover"), eq(List.of("A-1")), any(ObjectNode.class)))
+        when(assets.execute(eq("handover"), eq(List.of("A-1")), any(ObjectNode.class), eq(true)))
             .thenReturn(List.of(executed));
 
         executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
@@ -253,7 +257,7 @@ class ApprovedAssetRequestExecutorTest {
         request.put("handoverDate", "2026-07-21");
         request.put("handoverType", "员工交接");
         ObjectNode executed = mapper.createObjectNode().put("id", "A-1").put("assetCode", "ACG-001");
-        when(assets.execute(eq("handover"), eq(List.of("A-1")), any(ObjectNode.class)))
+        when(assets.execute(eq("handover"), eq(List.of("A-1")), any(ObjectNode.class), eq(true)))
             .thenReturn(List.of(executed));
 
         TransactionSynchronizationManager.initSynchronization();
@@ -282,7 +286,7 @@ class ApprovedAssetRequestExecutorTest {
         executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
 
         verify(assets).requireOwnedForApprovedRequest(List.of("A-1"), Set.of("account-1", "user-1"), Set.of("领用"));
-        verify(assets).execute(eq("return"), eq(List.of("A-1")), any(ObjectNode.class));
+        verify(assets).execute(eq("return"), eq(List.of("A-1")), any(ObjectNode.class), eq(true));
     }
 
     @Test
@@ -302,7 +306,7 @@ class ApprovedAssetRequestExecutorTest {
         executor.restoreRejectedReceive(request, ApprovedAssetRequestExecutor.Operator.oa());
 
         ArgumentCaptor<ObjectNode> fields = ArgumentCaptor.forClass(ObjectNode.class);
-        verify(assets).execute(eq("return"), eq(List.of("A-1")), fields.capture());
+        verify(assets).execute(eq("return"), eq(List.of("A-1")), fields.capture(), eq(true));
         assertThat(fields.getValue().path("operator").asText()).isEqualTo("OA审批");
         assertThat(fields.getValue().path("location").asText()).isEqualTo("一楼");
         assertThat(fields.getValue().path("note").asText()).contains("审批驳回");
@@ -323,7 +327,124 @@ class ApprovedAssetRequestExecutorTest {
 
         executor.restoreRejectedReceive(request, ApprovedAssetRequestExecutor.Operator.oa());
 
-        verify(assets).execute(eq("receipt-cancel"), eq(List.of("A-1")), any(ObjectNode.class));
+        verify(assets).execute(eq("receipt-cancel"), eq(List.of("A-1")), any(ObjectNode.class), eq(true));
+    }
+
+    @Test
+    void archivesAReturnThatWasAlreadyCompletedDirectlyFromTheAssetPage() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产退还", "A-1");
+        request.put("returnLocation", "一楼");
+        request.put("returnDate", "2026-07-21");
+        ObjectNode asset = mapper.createObjectNode()
+            .put("id", "A-1").put("status", "空闲").put("owner", "未分配").put("ownerSubject", "");
+        when(assets.findByIds(List.of("A-1"))).thenReturn(List.of(asset));
+
+        executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
+
+        verify(assets, never()).requireOwnedForApprovedRequest(anyList(), any(), any());
+        verify(assets, never()).execute(anyString(), anyList(), any(ObjectNode.class), anyBoolean());
+    }
+
+    @Test
+    void executesOnlyTheAssetsThatHaveNotBeenReturnedYet() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产退还", "A-1");
+        request.putArray("assetIds").add("A-2");
+        request.put("returnLocation", "一楼");
+        request.put("returnDate", "2026-07-21");
+        ObjectNode returned = mapper.createObjectNode()
+            .put("id", "A-1").put("status", "空闲").put("owner", "未分配").put("ownerSubject", "");
+        ObjectNode stillOwned = mapper.createObjectNode()
+            .put("id", "A-2").put("status", "领用").put("owner", "李雷").put("ownerSubject", "user-1");
+        when(assets.findByIds(List.of("A-1", "A-2"))).thenReturn(List.of(returned, stillOwned));
+
+        executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
+
+        verify(assets).requireOwnedForApprovedRequest(List.of("A-2"), Set.of("account-1", "user-1"),
+            Set.of("领用"));
+        verify(assets).execute(eq("return"), eq(List.of("A-2")), any(ObjectNode.class), eq(true));
+    }
+
+    @Test
+    void skipsAReceiveThatTheApplicantAlreadyCompleted() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产领用", "A-1");
+        request.put("receiveLocation", "一楼");
+        request.put("receiveDate", "2026-07-21");
+        ObjectNode asset = mapper.createObjectNode()
+            .put("id", "A-1").put("status", "领用").put("owner", "李雷").put("ownerSubject", "user-1");
+        when(assets.findByIds(List.of("A-1"))).thenReturn(List.of(asset));
+
+        executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
+
+        verify(assets, never()).requireApprovalReservationForApprovedRequest(anyList(), anyString(), any());
+        verify(assets, never()).execute(anyString(), anyList(), any(ObjectNode.class), anyBoolean());
+    }
+
+    @Test
+    void skipsAReceiveThatIsWaitingForTheApplicantSignature() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产领用", "A-1");
+        request.put("receiveLocation", "一楼");
+        request.put("receiveDate", "2026-07-21");
+        ObjectNode asset = mapper.createObjectNode()
+            .put("id", "A-1").put("status", "领用待签字").put("owner", "未分配").put("ownerSubject", "");
+        asset.set("pendingReceipt", mapper.createObjectNode()
+            .put("action", "receive").put("owner", "李雷").put("ownerSubject", "user-1"));
+        when(assets.findByIds(List.of("A-1"))).thenReturn(List.of(asset));
+
+        executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
+
+        verify(assets, never()).execute(anyString(), anyList(), any(ObjectNode.class), anyBoolean());
+    }
+
+    @Test
+    void stillExecutesAReceiveWhenAnotherUserOwnsTheAsset() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产领用", "A-1");
+        request.put("receiveLocation", "一楼");
+        request.put("receiveDate", "2026-07-21");
+        ObjectNode asset = mapper.createObjectNode()
+            .put("id", "A-1").put("status", "领用").put("owner", "王五").put("ownerSubject", "user-2");
+        when(assets.findByIds(List.of("A-1"))).thenReturn(List.of(asset));
+
+        executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
+
+        verify(assets).requireApprovalReservationForApprovedRequest(List.of("A-1"), "", Set.of("空闲", "领用审批中"));
+        verify(assets).execute(eq("receive"), eq(List.of("A-1")), any(ObjectNode.class), eq(true));
+    }
+
+    @Test
+    void skipsAHandoverWhenTheReceiverAlreadyOwnsTheAsset() {
+        AssetService assets = mock(AssetService.class);
+        AssetPartyResolver parties = mock(AssetPartyResolver.class);
+        ApprovedAssetRequestExecutor executor = new ApprovedAssetRequestExecutor(assets, parties, mapper);
+        ObjectNode request = baseRequest("资产交接", "A-1");
+        request.put("receiverSubject", "user-2");
+        request.put("receiverName", "韩梅梅");
+        request.put("handoverLocation", "二楼");
+        request.put("handoverDate", "2026-07-21");
+        request.put("handoverType", "员工交接");
+        ObjectNode asset = mapper.createObjectNode()
+            .put("id", "A-1").put("status", "领用").put("owner", "韩梅梅").put("ownerSubject", "user-2");
+        when(assets.findByIds(List.of("A-1"))).thenReturn(List.of(asset));
+
+        executor.execute(request, ApprovedAssetRequestExecutor.Operator.ecp());
+
+        verify(assets, never()).requireOwnedForApprovedRequest(anyList(), any(), any());
+        verify(assets, never()).execute(anyString(), anyList(), any(ObjectNode.class), anyBoolean());
+        verifyNoInteractions(parties);
     }
 
     private ObjectNode baseRequest(String type, String assetId) {

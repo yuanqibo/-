@@ -58,6 +58,15 @@ public class AssetService {
         "领用待签字", "借用待签字", "交接待签字",
         "审批中", "领用审批中", "借用审批中", "交接审批中", "退库审批中", "归还审批中", "维修审批中");
     private static final Set<String> PENDING_SIGNATURE_STATUSES = Set.of("领用待签字", "借用待签字", "交接待签字");
+    /**
+     * Commands that change who holds an asset. A pending approval for the same
+     * asset is no longer actionable once one of these succeeds directly from the
+     * asset page, so the related requests are closed in the same transaction.
+     * Approval execution suppresses this hook to keep its request-then-asset lock
+     * order and to avoid closing the request it is currently executing.
+     */
+    private static final Set<String> APPROVAL_RECOVERY_ACTIONS = Set.of(
+        "receive", "borrow", "return", "borrow-return", "handover", "admin-status", "receive-import");
     private static final Set<String> OPEN_OPERATION_STATUSES = Set.of(
         "待签字", "待归还", "审批中", "待审批", "待执行", "待确认");
     private static final Set<String> CURRENT_USAGE_FIELDS = Set.of(
@@ -282,14 +291,14 @@ public class AssetService {
             asset -> asset.path("id").asText(), asset -> asset));
         for (String assetId : assetIds) {
             JsonNode asset = assets.get(assetId);
-            if (asset == null) throw new IllegalArgumentException("Requested asset was not found: " + assetId);
+            if (asset == null) throw new IllegalArgumentException("审批单中的资产不存在或已被删除：" + assetId);
             if (!stableOwnerSubjects.contains(asset.path("ownerSubject").asText())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Requested asset owner changed before approval: " + assetId);
+                throw approvalConflict(asset,
+                    "的使用人已变更，无法按原申请执行；请驳回该申请后重新提交");
             }
             if (!allowedStatuses.contains(asset.path("status").asText())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Requested asset status changed before approval: " + assetId);
+                throw approvalConflict(asset,
+                    "当前状态为「" + asset.path("status").asText() + "」，无法按原申请执行；请驳回该申请后重新提交");
             }
         }
     }
@@ -301,10 +310,10 @@ public class AssetService {
             asset -> asset.path("id").asText(), asset -> asset));
         for (String assetId : assetIds) {
             JsonNode asset = assets.get(assetId);
-            if (asset == null) throw new IllegalArgumentException("Requested asset was not found: " + assetId);
+            if (asset == null) throw new IllegalArgumentException("审批单中的资产不存在或已被删除：" + assetId);
             if (!allowedStatuses.contains(asset.path("status").asText())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Requested asset status changed before approval: " + assetId);
+                throw approvalConflict(asset,
+                    "当前状态为「" + asset.path("status").asText() + "」，无法按原申请执行；请驳回该申请后重新提交");
             }
         }
     }
@@ -341,11 +350,11 @@ public class AssetService {
             String reservedFor = asset.path("approvalRequestId").asText("").trim();
             if (!reservedFor.isEmpty() && !reservedFor.equals(reservationId)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Asset is already reserved by another request: " + assetId);
+                    "资产「" + assetLabel(asset) + "」已被其他申请占用，请刷新后重新选择");
             }
             if (!ASSIGNABLE.contains(asset.path("status").asText())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Asset is not available for a new request: " + assetId);
+                    "资产「" + assetLabel(asset) + "」当前不可申请，请刷新后重新选择");
             }
             asset.put("status", pendingStatus);
             asset.put("approvalRequestId", reservationId);
@@ -482,18 +491,30 @@ public class AssetService {
             .collect(Collectors.toMap(asset -> asset.path("id").asText(), asset -> asset));
         for (String assetId : assetIds) {
             JsonNode asset = assets.get(assetId);
-            if (asset == null) throw new IllegalArgumentException("Requested asset was not found: " + assetId);
+            if (asset == null) throw new IllegalArgumentException("审批单中的资产不存在或已被删除：" + assetId);
             String status = asset.path("status").asText();
             if (!allowedStatuses.contains(status)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Requested asset status changed before approval: " + assetId);
+                throw approvalConflict(asset,
+                    "当前状态为「" + status + "」，无法按原申请执行；请驳回该申请后重新提交");
             }
             if (Set.of("领用审批中", "借用审批中").contains(status)
                 && !reservationId.equals(asset.path("approvalRequestId").asText("").trim())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Requested asset is reserved by another request: " + assetId);
+                throw approvalConflict(asset, "已被其他审批单占用，无法重复审批");
             }
         }
+    }
+
+    private ResponseStatusException approvalConflict(JsonNode asset, String detail) {
+        return new ResponseStatusException(HttpStatus.CONFLICT, "资产「" + assetLabel(asset) + "」" + detail);
+    }
+
+    private String assetLabel(JsonNode asset) {
+        String name = asset.path("name").asText("").trim();
+        String code = asset.path("assetCode").asText("").trim();
+        if (!name.isEmpty() && !code.isEmpty()) return name + "（" + code + "）";
+        if (!name.isEmpty()) return name;
+        if (!code.isEmpty()) return code;
+        return asset.path("id").asText("").trim();
     }
 
     private Set<String> collectAssetIds(Collection<String> assetIds) {
@@ -548,7 +569,7 @@ public class AssetService {
             JsonNode asset = assets.get(assetId);
             if (!selfServiceAssetScope.allows(asset, applicant, policy, settingKey)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Requested asset is outside the current self-service scope: " + assetId);
+                    "资产「" + assetLabel(asset) + "」不在当前自助申请范围内，请刷新后重新选择");
             }
         }
     }
@@ -761,6 +782,17 @@ public class AssetService {
 
     @Transactional
     public List<JsonNode> execute(String action, List<String> assetIds, JsonNode fields) {
+        return execute(action, assetIds, fields, false);
+    }
+
+    /**
+     * @param suppressApprovalRecovery approval execution passes {@code true}: it
+     *        already holds the request row lock and must not close the request it
+     *        is executing or take another request lock in the opposite order.
+     */
+    @Transactional
+    public List<JsonNode> execute(String action, List<String> assetIds, JsonNode fields,
+                                  boolean suppressApprovalRecovery) {
         if (action == null || action.isBlank()) throw new IllegalArgumentException("Asset action is required");
         boolean delegated = legacyOperationGateway != null && legacyOperationGateway.supports(action);
         boolean localDisposalWorkflow = isLocalDisposalWorkflow(action);
@@ -778,7 +810,8 @@ public class AssetService {
             ? importOperations(requestedIds, fields)
             : Map.of();
         Map<String, Integer> cancellationResult = Map.of();
-        if (!delegated && "admin-status".equals(action) && approvalRecovery != null) {
+        if (!delegated && !suppressApprovalRecovery && approvalRecovery != null
+            && APPROVAL_RECOVERY_ACTIONS.contains(action)) {
             String operator = fields == null ? "" : fields.path("operator").asText("").trim();
             String note = fields == null ? "" : fields.path("note").asText("").trim();
             // Approval execution locks the request first and the asset second. Close

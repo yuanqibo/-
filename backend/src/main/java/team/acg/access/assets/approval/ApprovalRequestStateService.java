@@ -176,7 +176,7 @@ public class ApprovalRequestStateService {
 
     private void requireOpen(ObjectNode item) {
         if (!OPEN_STATUSES.contains(item.path("status").asText())) {
-            throw new IllegalArgumentException("Request is already finalized");
+            throw new IllegalArgumentException("该申请已处理完成，请刷新列表后查看最新状态");
         }
     }
 

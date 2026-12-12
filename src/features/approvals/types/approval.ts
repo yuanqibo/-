@@ -51,6 +51,11 @@ export type ApprovalRecord = {
   decisionSubmittedAt?: string
   decisionReason?: string
   decisionOperator?: string
+  adminCancelled?: boolean
+  adminCancelledAt?: string
+  adminCancelledBy?: string
+  adminCancelledReason?: string
+  adminCancellationNotice?: string
   [key: string]: unknown
 }
 

@@ -1,8 +1,10 @@
 package team.acg.access.assets.approval;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -39,6 +41,7 @@ public class AssetApprovalRecoveryService {
         String actor = text(operator);
         if (actor.isEmpty()) actor = "管理员";
         String note = text(reason);
+        if (note.isEmpty()) note = "管理员已直接处理资产";
         Instant now = Instant.now();
         Map<String, Integer> cancelledByAsset = new LinkedHashMap<>();
         for (ApprovalRequestRepository.RequestRecord record : records) {
@@ -57,7 +60,15 @@ public class AssetApprovalRecoveryService {
             if ("OA".equalsIgnoreCase(text(target.path("approvalProvider").asText("")))) {
                 target.put("adminCancellationNotice", "OA 审批流程需在 OA 侧撤回");
             }
-            repository.update(record, target);
+            try {
+                repository.update(record, target);
+            } catch (IllegalStateException conflict) {
+                // A reviewer decided the same request concurrently. Abort the asset
+                // command so the administrator can refresh and retry instead of
+                // reporting an opaque 500.
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "关联审批单状态已变化，请刷新后重试");
+            }
             target.path("assetIds").forEach(value -> {
                 String assetId = text(value.asText(""));
                 if (requested.contains(assetId)) cancelledByAsset.merge(assetId, 1, Integer::sum);

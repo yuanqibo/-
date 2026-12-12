@@ -440,7 +440,7 @@ public class BusinessDataController {
         if (approvalIntegration.enabled() && !target.path("approvalNo").asText("").isBlank()) {
             if (currentIdentity == null) throw new IllegalStateException("ECP identity is required to decide an approval");
             if (!Set.of("审批中", "待审批", "待执行").contains(target.path("status").asText())) {
-                throw new IllegalArgumentException("Request is already finalized");
+                throw new IllegalArgumentException("该申请已处理完成，请刷新列表后查看最新状态");
             }
             approvalIntegration.decide(target.path("approvalNo").asText(), command.decision(),
                 currentIdentity.directorySubject(), command.reason());

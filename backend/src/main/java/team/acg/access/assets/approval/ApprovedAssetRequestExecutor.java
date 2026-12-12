@@ -15,8 +15,10 @@ import team.acg.access.assets.feishu.AssetActionNotificationService;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -59,16 +61,25 @@ public class ApprovedAssetRequestExecutor {
         };
         ObjectNode fields = mapper.createObjectNode();
         List<String> assetIds = requestAssetIds(item);
+        // An administrator can complete the same move directly (for example return
+        // the asset from the asset page) while the approval is still pending. When
+        // the approver later confirms it, the command has already run and replaying
+        // it fails with a 409 even though the business result is exactly what was
+        // requested. Drop those assets and archive the request without a duplicate
+        // lifecycle entry or notification. Genuinely conflicting assets stay in the
+        // list so the existing ownership/status checks still reject them.
+        List<String> executableIds = excludeCompletedAssets(action, item, assetIds);
+        if (executableIds.isEmpty()) return;
         if (Set.of("receive", "borrow").contains(action)) {
             String requestId = text(item.path("id").asText());
             Set<String> allowedStatuses = "receive".equals(action)
                 ? Set.of("空闲", "领用审批中") : Set.of("空闲", "借用审批中");
-            assetService.requireApprovalReservationForApprovedRequest(assetIds, requestId, allowedStatuses);
+            assetService.requireApprovalReservationForApprovedRequest(executableIds, requestId, allowedStatuses);
             // Execution itself moves the asset into its final state, so drop the
             // reservation before the scope check: self-service scope is defined for
             // idle assets, and the reservation is part of this same transaction.
-            assetService.releaseApprovalReservation(assetIds, requestId);
-            assetService.requireSelfServiceScopeForApprovedRequest(assetIds, item);
+            assetService.releaseApprovalReservation(executableIds, requestId);
+            assetService.requireSelfServiceScopeForApprovedRequest(executableIds, item);
         }
         // The lifecycle actor is the employee who initiated the request. The
         // handling operator chosen by the administrator and the approver who
@@ -114,14 +125,14 @@ public class ApprovedAssetRequestExecutor {
                 fields.put("expectedReturnDate", requiredField(item, "expectedReturnDate"));
             }
             case "borrow-return", "return" -> {
-                assetService.requireOwnedForApprovedRequest(assetIds,
+                assetService.requireOwnedForApprovedRequest(executableIds,
                     applicantSubjects(item),
                     "borrow-return".equals(action) ? Set.of("借用", "借用中") : Set.of("领用"));
                 fields.put("location", requiredField(item, "returnLocation"));
                 fields.put("date", requestDate(item, "returnDate"));
             }
             case "handover" -> {
-                assetService.requireOwnedForApprovedRequest(assetIds,
+                assetService.requireOwnedForApprovedRequest(executableIds,
                     applicantSubjects(item), Set.of("领用", "借用", "借用中"));
                 String handoverType = item.path("handoverType").asText("员工交接");
                 if (!"公共交接".equals(handoverType)) {
@@ -138,10 +149,80 @@ public class ApprovedAssetRequestExecutor {
         // authenticated ECP session. Only handover targets originate in request input
         // and therefore require a second directory lookup before asset assignment.
         if ("handover".equals(action)) assetPartyResolver.normalizeCommand(action, fields);
-        List<JsonNode> items = assetService.execute(action, assetIds, fields);
+        List<JsonNode> items = assetService.execute(action, executableIds, fields, true);
         if (("handover".equals(action) || "return".equals(action)) && actionNotifications != null) {
-            notifyCommandAfterCommit(action, fields, assetIds, items);
+            notifyCommandAfterCommit(action, fields, executableIds, items);
         }
+    }
+
+    /**
+     * Returns only the asset ids whose requested move has not happened yet. An
+     * empty result means the whole request is already satisfied. If the catalog
+     * read does not return an asset, keep it in the list so the normal validation
+     * reports the missing row instead of silently archiving the request.
+     */
+    private List<String> excludeCompletedAssets(String action, ObjectNode item, List<String> assetIds) {
+        List<JsonNode> assets = assetService.findByIds(assetIds);
+        if (assets == null || assets.isEmpty()) return assetIds;
+        Map<String, JsonNode> byId = new HashMap<>();
+        for (JsonNode asset : assets) {
+            if (asset == null || !asset.isObject()) continue;
+            byId.put(text(asset.path("id").asText("")), asset);
+        }
+        List<String> pending = new ArrayList<>();
+        for (String assetId : assetIds) {
+            JsonNode asset = byId.get(assetId);
+            if (asset == null || !isRequestedMoveCompleted(action, item, asset)) pending.add(assetId);
+        }
+        return List.copyOf(pending);
+    }
+
+    private boolean isRequestedMoveCompleted(String action, ObjectNode item, JsonNode asset) {
+        String status = text(asset.path("status").asText(""));
+        return switch (action) {
+            case "receive" -> Set.of("领用", "领用待签字").contains(status)
+                && applicantOwns(item, asset);
+            case "borrow" -> Set.of("借用", "借用中", "借用待签字").contains(status)
+                && applicantOwns(item, asset);
+            case "return", "borrow-return" -> Set.of("空闲", "闲置", "上架", "待验收").contains(status)
+                && isUnassigned(asset);
+            case "handover" -> handoverAlreadyCompleted(item, asset);
+            default -> false;
+        };
+    }
+
+    /** The applicant is the current holder or the holder of a pending signature. */
+    private boolean applicantOwns(ObjectNode item, JsonNode asset) {
+        Set<String> subjects = applicantSubjects(item);
+        String applicantName = text(item.path("applicant").asText(""));
+        if (heldBy(asset, subjects, applicantName)) return true;
+        JsonNode pending = asset.path("pendingReceipt");
+        return pending.isObject() && heldBy(pending, subjects, applicantName);
+    }
+
+    private boolean heldBy(JsonNode holder, Set<String> subjects, String applicantName) {
+        String subject = text(holder.path("ownerSubject").asText(""));
+        if (!subject.isBlank()) return subjects.contains(subject);
+        String owner = text(holder.path("owner").asText(""));
+        return !applicantName.isBlank() && applicantName.equals(owner) && !"未分配".equals(owner);
+    }
+
+    private boolean isUnassigned(JsonNode asset) {
+        String subject = text(asset.path("ownerSubject").asText(""));
+        String owner = text(asset.path("owner").asText(""));
+        return subject.isBlank() && (owner.isBlank() || "未分配".equals(owner));
+    }
+
+    private boolean handoverAlreadyCompleted(ObjectNode item, JsonNode asset) {
+        String target = "公共交接".equals(text(item.path("handoverType").asText("员工交接")))
+            ? AssetPartyResolver.PUBLIC_AREA_SUBJECT
+            : text(item.path("receiverSubject").asText(""));
+        if (target.isBlank()) return false;
+        if (target.equals(text(asset.path("ownerSubject").asText("")))) return true;
+        JsonNode pending = asset.path("pendingReceipt");
+        return pending.isObject()
+            && "handover".equals(text(pending.path("action").asText("")))
+            && target.equals(text(pending.path("ownerSubject").asText("")));
     }
 
     /**
@@ -205,7 +286,7 @@ public class ApprovedAssetRequestExecutor {
             fields.put("operator", operator.name());
             fields.put("reason", "领用审批驳回");
             fields.put("note", "领用审批驳回自动恢复");
-            assetService.execute("receipt-cancel", cancelReceiptIds, fields);
+            assetService.execute("receipt-cancel", cancelReceiptIds, fields, true);
         }
         if (!returnIds.isEmpty()) {
             ObjectNode fields = mapper.createObjectNode();
@@ -215,7 +296,7 @@ public class ApprovedAssetRequestExecutor {
             fields.put("location", location.isBlank() ? "库房" : location);
             fields.put("reason", "领用审批驳回");
             fields.put("note", "领用审批驳回自动恢复");
-            assetService.execute("return", returnIds, fields);
+            assetService.execute("return", returnIds, fields, true);
         }
     }
 

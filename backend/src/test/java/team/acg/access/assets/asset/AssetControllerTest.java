@@ -1334,6 +1334,48 @@ class AssetControllerTest {
             .andExpect(jsonPath("$.error").value("Asset location is not present in the server catalog: 不存在的位置"));
     }
 
+    @Test
+    void closesPendingReturnApprovalWhenAnAdministratorReturnsTheAssetDirectly() throws Exception {
+        mvc.perform(post("/api/assets").contentType(MediaType.APPLICATION_JSON).content("""
+            {"item":{"id":"PC-APPROVAL-RETURN","name":"待审批退库电脑","category":"电脑","location":"总部"}}
+            """))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/assets/commands/receive").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-APPROVAL-RETURN"],"fields":{"receiver":"李雷","receiverSubject":"user-1",
+              "location":"总部","date":"2026-12-01"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("领用"));
+
+        var request = mapper.createObjectNode()
+            .put("id", "REQ-APPROVAL-RETURN").put("type", "资产退还").put("status", "待审批")
+            .put("applicant", "李雷").put("applicantSubject", "user-1")
+            .put("applicantDirectorySubject", "user-1").put("approvalNo", "AP-APPROVAL-RETURN")
+            .put("bizNo", "REQ-APPROVAL-RETURN").put("approvalProvider", "LOCAL")
+            .put("executionStatus", "PENDING");
+        request.putArray("assetIds").add("PC-APPROVAL-RETURN");
+        request.put("returnLocation", "总部").put("returnDate", "2026-12-12");
+        jdbc.update("INSERT INTO approval_request_record (request_id, request_type, request_status, "
+                + "applicant_subject, applicant_directory_subject, approval_no, biz_no, approval_provider, "
+                + "execution_status, document, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "REQ-APPROVAL-RETURN", "资产退还", "待审批", "user-1", "user-1", "AP-APPROVAL-RETURN",
+            "REQ-APPROVAL-RETURN", "LOCAL", "PENDING", request.toString(), 1L,
+            java.sql.Timestamp.from(java.time.Instant.now()), java.sql.Timestamp.from(java.time.Instant.now()));
+
+        mvc.perform(post("/api/assets/commands/return").contentType(MediaType.APPLICATION_JSON).content("""
+            {"assetIds":["PC-APPROVAL-RETURN"],"fields":{"location":"总部","date":"2026-12-12","operator":"管理员"}}
+            """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items[0].status").value("空闲"));
+
+        var persisted = mapper.readTree(jdbc.queryForObject(
+            "SELECT document FROM approval_request_record WHERE request_id = ?", String.class, "REQ-APPROVAL-RETURN"));
+        assertThat(persisted.path("status").asText()).isEqualTo("已取消");
+        assertThat(persisted.path("executionStatus").asText()).isEqualTo("NOT_REQUIRED");
+        assertThat(persisted.path("adminCancelled").asBoolean()).isTrue();
+        assertThat(persisted.path("adminCancelledReason").asText()).isEqualTo("管理员已直接处理资产");
+    }
+
     private void insertAsset(String id, String name, String location, String status) throws Exception {
         insertAsset(id, name, location, status, "电脑");
     }
