@@ -1,4 +1,5 @@
 import { afterEach, vi } from 'vitest'
+import { ReadableStream as NodeReadableStream } from 'node:stream/web'
 
 class ResizeObserverStub {
   observe(): void {}
@@ -55,9 +56,9 @@ class ResponseStub {
   readonly status: number
   readonly ok: boolean
   readonly headers: HeadersStub
-  private body: string | null
+  readonly body: unknown
 
-  constructor(body: string | null = null, init: { status?: number; headers?: HeadersInit } = {}) {
+  constructor(body: unknown = null, init: { status?: number; headers?: HeadersInit } = {}) {
     this.body = body
     this.status = init.status ?? 200
     this.ok = this.status >= 200 && this.status < 300
@@ -65,14 +66,26 @@ class ResponseStub {
   }
 
   async text(): Promise<string> {
-    if (this.body === null) return ''
-    return this.body
+    return typeof this.body === 'string' ? this.body : ''
   }
 
   async json(): Promise<unknown> {
-    if (this.body === null) throw new SyntaxError('Unexpected end of JSON input')
-    return JSON.parse(this.body) as unknown
+    const text = await this.text()
+    if (!text) throw new SyntaxError('Unexpected end of JSON input')
+    return JSON.parse(text) as unknown
   }
+}
+
+// Node 16 does not expose the web streams and fetch globals that the browser
+// build relies on. Provide the real ReadableStream from stream/web and a
+// spy-able fetch placeholder so the same unit tests run under the project's
+// pinned Node version.
+if (typeof globalThis.ReadableStream === 'undefined') {
+  vi.stubGlobal('ReadableStream', NodeReadableStream)
+}
+
+if (typeof globalThis.fetch === 'undefined') {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('fetch is not mocked'))))
 }
 
 if (typeof globalThis.Headers === 'undefined') {
